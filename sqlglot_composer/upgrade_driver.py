@@ -5,26 +5,26 @@ copied in. The steps are in upgrades.py.
 
 from __future__ import annotations
 
-import contextlib
-import sys
+import datetime
+import traceback
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import unchecked, upgrade_tables, upgrades
+from . import unchecked, upgrade_proof, upgrade_tables, upgrades
+from .core.conditions import today
 from .core.refusals import (
     callers_frame, refuse, warn_newer_toolbox_needed, warn_upgrade_needed,
 )
-from .sql_builder.core.shared import in_words, split_table_name
+from .sql_builder.core.shared import counted, in_words, shortened, singular_or_plural
 from .core.tables import Table
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
-from .project_files import LOGIC_OF, table_notebook, working_folder
+from .project_files import file_text, working_folder
 from .project_log import ROWS_FROM_BEFORE, logged_rows, project_on_either_layout
-from .project_shared import ProjectReport, log_call, one_line_message, this_toolbox_version
-from .running import warehouse_closed_for_upgrade
-from .table_logic import run_logic
+from .project_shared import ProjectReport, log_call, this_toolbox_version
 from .upgrade_files import SENT_HEADER
 from .upgrade_notebooks import (
     ADMIN_NOTEBOOKS, WORKFLOW_PATH_LINES, admin_notebook_cells, notebook_cells, notebook_path,
@@ -94,39 +94,64 @@ def upgrade_in(root: Path, toolbox: str) -> ProjectReport:
         done = f"{moved} Nothing else to" if moved else "nothing to"
         return ProjectReport([f"The Project is at {toolbox} already, as this Toolbox is: "
                               f"{done} upgrade."])
-    when = unchecked.now()
     lines = [] if put_back is None else [put_back]
     lines.append(f"Upgraded the Project from {start_from} to {toolbox}.")
+    if "9.0" not in versions:
+        return _run_the_steps(root, call, start_from, versions, lines)
+    day = today()
+    moving: set[tuple[str, str]] = set()
+    while True:
+        before: dict[str, upgrade_proof.TableGiven] = {}
+        try:
+            with upgrades.put_back_unless_finished(root):
+                before = upgrade_proof.given_before(root, day)
+                check = _TableCheck(before, day, moving)
+                return _run_the_steps(root, call, start_from, versions, list(lines), check)
+        except upgrade_proof.TablesChanged as changed:
+            # The files are the old ones again. What they give otherwise by themselves, such as
+            # the time now, is no fault of the Upgrade's: leave it out, and start again.
+            again = upgrade_proof.given_before(root, day)
+            moved = upgrade_proof.moving_parts(changed.changes, before, again)
+            if {(change.table, change.part) for change in changed.changes} - moved:
+                upgrade_proof.refuse_changes(changed, moved, root)
+            moving |= moved
+
+
+class _TableCheck(NamedTuple):
+    """What the end of the Upgrade to 9 compares each table and Building block with: what the
+    old files gave, on which day, and the parts that move of themselves, each its table and its
+    name."""
+
+    before: dict[str, upgrade_proof.TableGiven]
+    day: datetime.date
+    moving: set[tuple[str, str]]
+
+
+def _run_the_steps(root: Path, call: str, start_from: str, versions: list[str],
+                   lines: list[str], check: _TableCheck | None = None) -> ProjectReport:
+    """Run each step in turn, and give the report, which starts with `lines`. `check` is there
+    when the Upgrade ends at 9."""
+    when = unchecked.now()
+    toolbox = versions[-1]
     reports: list[str] = []
-    to_9 = "9.0" in versions
-    rollback = contextlib.nullcontext()
-    if to_9:
-        rollback = upgrades.put_back_unless_finished(root)
-    with rollback:
-        for upgraded_from, version in zip([start_from, *versions], versions):
-            archive = root / "admin" / "removed" / (
-                f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
-            step = upgrades.Upgrade(root, version, archive, add_files_start_lacks,
-                                    target=toolbox)
-            if version == "9.0":
-                broken_before = _tables_broken_before_9(root)
-            upgrades.STEPS[version](step)
-            if version == "9.0":
-                broken_lines = _broken_table_lines_or_refuse(step, broken_before)
-                step.changed += broken_lines
-                lines += broken_lines
-                _record_upgrade_to_9(step, start_from)
-                step.decisions_waiting = _decisions_waiting_count(root)
-                step.tables_to_settle, step.settle_count = _older_conversion_lines(root)
-            step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
-            if not to_9:
-                marked = [f"marked {mark}" for mark in step.marks]
-                wrote_version = f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"
-                log_call(root, call, [],
-                         [*step.changed, *marked, f"wrote {step.checklist_path}",
-                          wrote_version], callers_frame())
-            lines.append(step.report_line())
-            reports.append(step.checklist_path)
+    for upgraded_from, version in zip([start_from, *versions], versions):
+        archive = root / "admin" / "removed" / (
+            f"{when.strftime(unchecked.TIME_IN_A_NAME)}-upgrade_{version}")
+        step = upgrades.Upgrade(root, version, archive, add_files_start_lacks, target=toolbox)
+        upgrades.STEPS[version](step)
+        if version == "9.0" and check is not None:
+            lines += _check_the_tables(step, check)
+            _record_upgrade_to_9(step, start_from)
+            step.decisions_waiting = _decisions_waiting_count(root)
+            step.tables_to_settle, step.settle_count = _older_conversion_lines(root)
+        step.finish(upgraded_from, when.strftime(unchecked.TIME_SHOWN))
+        if check is None:
+            marked = [f"marked {mark}" for mark in step.marks]
+            wrote_version = f"wrote {upgrades.PROJECT_VERSION.as_posix()}: {version}"
+            log_call(root, call, [], [*step.changed, *marked, f"wrote {step.checklist_path}",
+                                      wrote_version], callers_frame())
+        lines.append(step.report_line())
+        reports.append(step.checklist_path)
     lines.append(_checklists_line(reports))
     return ProjectReport(lines)
 
@@ -182,7 +207,7 @@ def _older_conversion_lines(root: Path) -> tuple[list[str], int]:
     """What older_conversion_lines says of the upgraded Project's tables, with nothing sent."""
     from .lineage.project_lineage import table_files
 
-    with warehouse_closed_for_upgrade():
+    with upgrade_proof.as_a_new_process(root):
         return older_conversion_lines(root, table_files(root).tables)
 
 
@@ -203,108 +228,145 @@ def older_conversion_lines(root: Path, tables: list[Table],
     return lines_to_settle(root, tables, query)
 
 
-def _error_line(error: Exception) -> str:
-    """An error on one line, after its type, such as "FileNotFoundError: ..."."""
-    return f"{type(error).__name__}: {one_line_message(error)}"
-
-
-def _tables_broken_before_9(root: Path) -> set[str]:
-    """Each table whose Table reference or logic already stops when Python runs it, so the
-    Upgrade can tell those from a table it would break itself."""
-    broken = set()
-    names = upgrade_tables.reference_names(root)
-    with warehouse_closed_for_upgrade():
-        for stem, name in names.items():
-            table = split_table_name(name)[1]
-            notebook = root / table_notebook(stem)
-            try:
-                run_logic(root, f"from references.{stem} import {table}", "upgrade")
-                if notebook.is_file():
-                    logic = upgrade_tables.notebook_logic(notebook)
-                    run_logic(root, logic, f"{LOGIC_OF}{name}")
-            # Whatever stops the table, it stopped before this Upgrade.
-            except Exception:  # noqa: BLE001
-                broken.add(name)
-    return broken
-
-
-def _file_that_stopped(root: Path, error: Exception, file: str) -> str:
-    """The Project's own file the error comes from, the last it passed through after `file`,
-    the one being imported."""
-    traceback = error.__traceback__
-    while traceback is not None:
-        path = Path(traceback.tb_frame.f_code.co_filename)
-        if path.is_relative_to(root) and not path.is_relative_to(root / "sqlglot_composer"):
-            file = path.relative_to(root).as_posix()
-        traceback = traceback.tb_next
+def _where_it_stopped(root: Path, error: BaseException, file: str) -> tuple[str, str]:
+    """The Project's own file an error comes from, the last it passed through after `file`, the
+    one being imported; and what to say of it: the error, and the code it stopped at."""
+    code = ""
+    for frame in traceback.extract_tb(error.__traceback__):
+        path = Path(frame.filename)
+        if (path.is_relative_to(root) and not path.is_relative_to(root / "sqlglot_composer")
+                and "site-packages" not in path.parts):
+            file, code = path.relative_to(root).as_posix(), frame.line or ""
     if isinstance(error, SyntaxError) and error.filename:
         path = Path(error.filename)
         if path.is_relative_to(root):
-            file = path.relative_to(root).as_posix()
-    return file
+            file, code = path.relative_to(root).as_posix(), (error.text or "").strip()
+    said = f"{file}: {upgrade_proof.error_line(error)}"
+    return file, f"{said}, at `{shortened(code, 100)}`" if code else said
 
 
-def _stopped_in(error: Exception, function: Callable[..., object]) -> bool:
-    """Whether an error was raised in a function, or in what it called."""
-    traceback = error.__traceback__
-    while traceback is not None:
-        if traceback.tb_frame.f_code is function.__code__:
-            return True
-        traceback = traceback.tb_next
-    return False
+def _check_the_tables(step: upgrades.Upgrade, check: _TableCheck) -> list[str]:
+    """A line for each table the Upgrade couldn't compare, once every other gives in its new
+    file what it gave in its old ones, and so does each Building block. Refuse if one that
+    worked before can't be imported, even one that stops because it reads a table that was
+    broken: only that table's reference was read. Raise TablesChanged if one gives something
+    else."""
+    lines: list[str] = []
+    stopped: dict[str, BaseException] = {}
+    changes: list[upgrade_proof.Change] = []
+    same = 0
+    for name, before in check.before.items():
+        after = upgrade_proof.given_after(step.root, name, check.day, before)
+        if after.stopped is not None or before.stopped is not None:
+            line = _line_of_a_stop(step, name, before.stopped, after.stopped)
+            if line is None:
+                stopped[name] = after.stopped
+            lines += [line] if line else []
+            continue
+        not_compared = upgrade_proof.lines_not_compared(name, before, after, check.moving)
+        changed = [change for change in upgrade_proof.what_changed(name, before, after)
+                   if (change.table, change.part) not in check.moving]
+        changes += changed
+        lines += not_compared
+        same += bool(before.hive) and not not_compared and not changed
+    if stopped:
+        _refuse_stopped_tables(step, stopped)
+    if changes:
+        blocks = {name: [name] for name in check.before if name not in step.planned_tables}
+        raise upgrade_proof.TablesChanged(changes, step.planned_tables | blocks)
+    step.changed += lines
+    if same:
+        step.changed.append(
+            "built create(), session_settings() and write() of each table from its old files "
+            f"and from its new one: {counted(same, 'table')} "
+            f"{singular_or_plural(same, 'gives', 'give')} the same Hive")
+    return lines
 
 
-def _broken_table_lines_or_refuse(step: upgrades.Upgrade,
-                                  broken_before: set[str]) -> list[str]:
-    """A line for each table that was broken before the Upgrade, once each table it made a file
-    for is imported. Refuse if one that worked before is missing or stops now, even one that
-    stops because it reads a table that was broken: only that table's reference was read. One
-    that uses the warehouse as it is imported may well work, so it gets a line too."""
+def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | None,
+                    error: BaseException | None) -> str | None:
+    """What to say of a table or a Building block that stopped as it was imported: its old
+    files with `before`, its new one with `error`. None where that is the Upgrade's doing, and
+    stops it; "" where there is nothing to say."""
     from . import project
-    from .lineage.project_lineage import table_files
 
-    root = step.root
-    with warehouse_closed_for_upgrade():
-        # The stand-in that refuses each call to the warehouse during the Upgrade.
-        closed_query = sys.modules["warehouse"].query
-        found = table_files(root)
-    imported = {table._name for table in found.tables}
+    is_a_table = name in step.planned_tables
+    is_the_upgrades = error is not None and upgrade_proof.is_the_upgrades(before, error)
+    if not is_a_table and not is_the_upgrades:
+        return ""
+    if error is None:
+        return (f"{name} wasn't compared with what it gave before, since its old files "
+                f"stopped: {upgrade_proof.error_line(before)}")
+    file = project.table_file_path(name) if is_a_table else name
+    _, problem = _where_it_stopped(step.root, error, file)
+    if is_the_upgrades:
+        if is_a_table or upgrades.is_named_elsewhere(step.root, name):
+            return None
+        return (f"Nothing names {name}, which stops in Toolbox 9. Mend it before you use it, "
+                f"or delete it. {problem}")
+    if upgrade_proof.uses_the_warehouse(error):
+        return (f"{name} wasn't checked, since importing it uses the warehouse, which an "
+                "Upgrade keeps closed. It may well work: import it once in "
+                f"admin/workbench.ipynb to see. {problem}")
+    return f"{name} didn't work before the Upgrade either, so it is yours to fix. {problem}"
+
+
+def _refuse_stopped_tables(step: upgrades.Upgrade, stopped: dict[str, BaseException]
+                           ) -> NoReturn:
+    """Refuse tables and Building blocks that worked before and can't be imported now."""
+    from . import project
+
     made_from = {project.table_file_path(name): in_words(files)
                  for name, files in step.planned_tables.items()}
-    lines = []
-    stopped = []
-    for name in step.planned_tables:
-        if name in imported:
-            continue
-        file = project.table_file_path(name)
-        error = found.not_imported.get(name)
-        if error is None:
-            stopped.append(f"{file}: no table named {name}")
-            continue
-        from_file = _file_that_stopped(root, error, file)
-        problem = f"{from_file}: {_error_line(error)}"
-        if _stopped_in(error, closed_query):
-            lines.append(f"{name} wasn't checked, since importing it uses the warehouse, "
-                         "which an Upgrade keeps closed. It may well work: import it once "
-                         f"in admin/workbench.ipynb to see. {problem}")
-        elif name in broken_before:
-            lines.append(f"{name} didn't work before the Upgrade either, so it is "
-                         f"yours to fix. {problem}")
+    # One file can stop every table that imports it, so each problem is said once.
+    stops: dict[str, list[str]] = {}
+    steps = []
+    for name, error in stopped.items():
+        file = project.table_file_path(name) if name in step.planned_tables else name
+        from_file, problem = _where_it_stopped(step.root, error, file)
+        if from_file in made_from:
+            problem += f" (the Upgrade made {from_file} from {made_from[from_file]})"
+            steps.append(_step_for(step.root, error, from_file, made_from[from_file]))
         else:
-            table_file = from_file if from_file in made_from else file
-            whose = "" if from_file == file else f"{name} can't be imported: "
-            stopped.append(f"{whose}{problem} (the Upgrade made {table_file} from "
-                           f"{made_from[table_file]})")
-    if stopped:
-        refuse(what="project.upgrade() stopped, since a table that worked before can't be "
-               f"imported in Toolbox 9. {'; '.join(dict.fromkeys(stopped))}.",
-               why="The Upgrade imports each table before it finishes, so no table is lost. "
-               "The Project is as it was before this call.",
-               fix="Change the code the error names. A file in tables/ named above is gone "
-               "again, so make the change in the files it was made from; change a Building "
-               "block in its own file. Then run project.upgrade() again.",
-               error=ValueError)
-    return lines
+            steps.append(_step_for(step.root, error, from_file, from_file))
+            # A file of your own, which the Upgrade marked: each mark says what to write.
+            steps += [f"{mark.rstrip('.')}." for mark in step.marks
+                      if mark.startswith(f"{from_file}, ")]
+        stops.setdefault(problem, []).extend([] if from_file == file else [name])
+    said = [f"{problem}{f', which stops {in_words(names)}' if names else ''}"
+            for problem, names in stops.items()]
+    refuse(what="project.upgrade() stopped, since code that worked before can't be "
+           f"imported in Toolbox 9. {'; '.join(said)}.",
+           why="The Upgrade imports each table before it finishes, so no table is lost. "
+           "The Project is as it was before this call.",
+           fix="Change the code the error names. A file in tables/ named above is gone "
+           "again, so make the change in the files it was made from; change a Building "
+           "block, or a file of your own, where it is. "
+           f"{' '.join([*filter(None, dict.fromkeys(steps)), 'Then'])} run "
+           "project.upgrade() again.",
+           error=ValueError)
+
+
+def _step_for(root: Path, error: BaseException, table_file: str, made_from: str) -> str:
+    """What to change for an error the Upgrade knows the cause of, or ""."""
+    from . import project
+
+    if isinstance(error, AttributeError) and error.name == "load":
+        return (f"In {made_from.split(' and ')[-1]}, call project.load itself, with the "
+                'table\'s name in quotes, as in project.load("mart.job_day"): the Upgrade '
+                "makes each such call an import.")
+    if isinstance(error, AttributeError) and error.obj is project:
+        return upgrade_tables.project_action_mark(error.name, None)
+    if isinstance(error, ImportError) and (error.name or "").startswith("sqlglot_composer"):
+        return (f"Toolbox 9 has no {error.name} as 8.x had it, and it was never a name for you "
+                f"to import: take that import, and what uses it, out of {made_from}, or write "
+                "what it did in a Building block of your own.")
+    if isinstance(error, (ImportError, FileNotFoundError)) and (
+            "__file__" in file_text(root / table_file)):
+        return (f"That code works out a path from __file__, and {table_file} is one folder "
+                f"deeper than {made_from}: move the code into a file in building_blocks/, "
+                "which stays where it is, and import what it gives from there.")
+    return ""
 
 
 def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
@@ -312,7 +374,7 @@ def _record_upgrade_to_9(step: upgrades.Upgrade, start_from: str) -> None:
     from . import lineage, project  # project imports this module
 
     call = upgrades.RECORDED_BY.format(version=step.version)
-    with warehouse_closed_for_upgrade():
+    with upgrade_proof.as_a_new_process(step.root):
         recorded = lineage.record_lineage_state(step.root, call, by_upgrade=True)
     step.changed += recorded
     project.log_action(step.root, "upgrade", "", f"from {start_from} to {step.version}")

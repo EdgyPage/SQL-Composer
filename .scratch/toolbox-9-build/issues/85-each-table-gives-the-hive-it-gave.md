@@ -1,7 +1,7 @@
 # The Upgrade proves each table gives the Hive it gave
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 72
 Size: L
 
@@ -236,3 +236,52 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
 - `upgrade_tables.py`, `upgrade_driver.py`, `running.py`
 
 ## Comments
+
+### Built (2026-12-25)
+
+**The net** is `upgrade_proof.py`, a new file, called by `upgrade_driver.py`. Before any step runs,
+each table's Table reference and logic cell run as 8.x ran them, and once the new files are written
+each is imported, one table at a time, as a new process would find it: Python's path, the working
+folder, the environment, the Load limit and the modules loaded from the Project all start afresh. The
+Hive of `create()`, `session_settings()` and `write()` must be the same.
+
+Where it does more than Settled asks, or otherwise:
+
+- **It compares the value of each name too**, those the logic reads and those another file may import.
+  A `totals()` a Scheduled run sends, or a Run value's function, is never called by an Upgrade, so its
+  Hive alone would not show a constant that changed.
+- **The old files run with 8.x's names**: its star import without the names since added, a stand-in for
+  each name 9 took out, `project.load`, and the files 9 moved. Otherwise both builds would be wrong
+  alike.
+- **A value that moves** is told apart only once something differs: the files are put back, the old ones
+  are built again, and what they give otherwise by themselves is left out and said. Two builds in a row
+  at the start would give the same time in seconds, and stop a good Project each time.
+- **Building blocks are compared too.** One that no longer imports stops the Upgrade where other code
+  names it, and is a line in the checklist where none does.
+
+The causes, where the answer differs from the ticket's:
+
+- **A block that hands on `from references import mart, ops`** is not refused: each table that reads
+  one through it gets the import itself, and the net proves it. With a common block that would have
+  been every logic cell to edit by hand. A Scheduled run that reads one so is refused with the line to
+  write, as 84 leaves a run's code alone.
+- **TAGS in the logic** is Script tags where a `script_tag(TAGS[...])` or `tag_text(...)` reads it:
+  8.4 and later wrote it there, as the in-use Project shows, not in the reference alone.
+- **The setup cell** still gives its functions and its values written out, which open nothing.
+- **A name 9 took out** leaves the import, and only a function that calls it is marked.
+- Imports sharing a line, and a reference's `from .ops__jobs import jobs`, no longer stop the Upgrade.
+
+Replayed: the first round's scripts for tables, on a copy of this branch. Each gives the same Hive and
+rows, or a refusal whose step was then followed and gives them, but for the shapes ticket 86 has:
+leftover and unfilled files, other encodings, two Tables in a file, `sc.Table`, a constants module in
+`references/`, an Alias in a Database's file. The frozen Example projects come out the same but for
+blank lines and one line in the checklist.
+
+What stays: a table that asks the warehouse as it is imported can't be compared, and is said so. A
+table named as a Toolbox function, such as `mart.rank`, whose star import stands below other code, is
+stopped by the net.
+
+Outside Files: `upgrades.py` (the plan, the marks and the runs' star import), `table_logic.py`
+(`load` takes the Project's folder), `tools/toolbox_registry.py` (the new file's name), the README and
+how-to 28 (a paragraph each), and `docs/main/how_to.html`, written again by its tool. The snapshot isn't
+written: new messages show at teardown.

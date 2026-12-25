@@ -14575,6 +14575,7 @@ project = Project(&quot;.&quot;)</pre>
 <pre class="python">project.upgrade()</pre>
 <p class="label">Python shows</p><pre class="output">The Project is at 9.0 already, as this Toolbox is: nothing to upgrade.</pre>
 <p>This page&#x27;s Project was made with 9.0, so there is nothing to do. If yours was last written by 8.13, say, it prints <code>Upgraded the Project from 8.13 to 9.0.</code> instead, then what it left to you, and the checklist it wrote, admin/upgrade_9.0.md. From an older version it may name more than one checklist.</p>
+<p>The Upgrade to 9 builds each table&#x27;s Hive twice, from its old files and from its new one. If a line differs, it stops, names the table and shows the line, so no table starts to write other rows without a word. If it couldn&#x27;t compare one, as when its write asks the warehouse for a day, it says which: read that table&#x27;s Hive once.</p>
 <p>If a step fails, it puts the Project&#x27;s files back as they were, and says why. If the kernel dies partway, run it again: it puts them back, then upgrades.</p>
 <p>Done when it names your Toolbox&#x27;s version. Then step 5.</p>
 <h5>5. Read each checklist</h5>

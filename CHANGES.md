@@ -59,6 +59,16 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   writes the two notebooks. What 9.0 has no use for goes to `admin/removed/`, in
   a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a
   step fails, it puts your files back as they were.
+- **The Upgrade proves that each table gives the Hive it gave.** It builds each table's `create()`,
+  `session_settings()` and `write()` twice, from its old files and from its new one. If one line
+  differs, it stops, names the table, shows the line as it was and as it would be, and puts your
+  files back. It names each table it couldn't compare, such as one whose `write()` asks the
+  warehouse or holds the time now.
+- **Code written in a hurry gives what it gave**: an import below a constant of the same name, a
+  trial cell above `# logic`, tables a Building block hands on to each table that imports it, your
+  own `days_between` beside the one 9.0 adds, Windows line ends in a cell. A `seed()` an older
+  `convert` wrote goes, as 9.0 has no Seed. A connection your setup cell opened is not copied into
+  a table's file: the function that used it gets a mark.
 - **Your Scheduled runs stay at their paths**, in `scheduled_runs/`, so your scheduler keeps
   running them. Only lines inside them change: each `project.load(...)` becomes an import.
 - **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes 9.0's code.

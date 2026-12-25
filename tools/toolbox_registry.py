@@ -126,8 +126,9 @@ PYTHON_FILES = ("__init__.py", "admin.py", "column_changes.py", "comparisons.py"
                 "project_templates.py", "public.py", "python_steps.py", "running.py",
                 "saved_tables.py", "scheduled_runs.py", "table_files.py", "table_logic.py",
                 "unchecked.py", "upgrade_admin.py", "upgrade_driver.py", "upgrade_files.py",
-                "upgrade_notebooks.py", "upgrade_runs.py", "upgrade_tables.py",
-                "upgrade_templates.py", "upgrade_workflows.py", "upgrades.py", "upkeep.py")
+                "upgrade_notebooks.py", "upgrade_proof.py", "upgrade_runs.py",
+                "upgrade_tables.py", "upgrade_templates.py", "upgrade_workflows.py",
+                "upgrades.py", "upkeep.py")
 # The workbook reader (Toolbox 8.9, ticket 01; ADR 0016), the one reader of an Excel workbook,
 # and the one file outside the folder that loads it. That file writes a workbook as text for a
 # Copilot chat with nothing but Python, so it loads the reader alone, by its folder's path,

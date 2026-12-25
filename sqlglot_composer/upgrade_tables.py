@@ -1,7 +1,8 @@
 """Read an 8.13 table's Python as text for the Upgrade to 9.
 
-A Table notebook is never run. Its logic and the definitions it uses keep their original
-source. Only imports, the table constructor and the Decisions need to change.
+Nothing is run here: upgrade_proof.py runs the old files and the new ones, and compares what
+they give. The logic and the definitions it uses keep their original source. Only imports, the
+table constructor and the Decisions need to change.
 """
 
 from __future__ import annotations
@@ -11,15 +12,17 @@ import io
 import keyword
 import re
 import symtable
+import sys
 import tokenize
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
 from . import project_files
 from .core.refusals import refuse
-from .sql_builder.core.shared import split_table_name
+from .sql_builder.core.shared import in_words, split_table_name
 from .notebooks import LOGIC, first_line, read_cells
+from .table_files import function_called
 
 # Each comment a Table reference of 8.13 holds above a Decision's lines, which the Upgrade to 9
 # takes out.
@@ -83,6 +86,24 @@ SEED_COMMENT = (
     '# {"from": ..., "to": ...}; or a list, those values alone; {} loads every Partition. A',
     "# Rebuilt table has no Seed.",
 )
+TOOLBOX = "sqlglot_composer"
+# The names `from sqlglot_composer import *` gives since each version that 8.10's didn't give.
+NAMES_ADDED = {
+    "8.13": ("as_day", "as_of", "days_between", "earliest_partition", "run_log", "today_in"),
+    "9.0": ("Project", "SQLBuilder", "SavedTable", "check_columns", "script_tag_answers",
+            "script_tag_function", "with_result_names"),
+}
+# The names 8.x's gave that 9 took out, with what to do where one is called.
+NAMES_TAKEN_OUT = {
+    "export_hive": "A table's export() writes its Hive to the .hql beside its file",
+    "seed_copy": ("Nothing takes its place: give a Scheduled run's loop the days to fill in "
+                  "its days = line"),
+    "write_table_reference": 'onboarding.add_table("ops.jobs", query) writes a table\'s file',
+}
+# Where the helpers and the logic start in a table's text, until its file is written.
+_PART_STARTS = "# --- project.upgrade(): the next part of the file starts here ---\n"
+# The Decision lines of a Table reference, which are the table's own, never another's.
+_DECISION_LINES = ("KIND", "WRITE", "VERSION", "SEED", "TAGS")
 
 
 def _stop_table_upgrade(
@@ -170,7 +191,12 @@ def _globals_read(scope: symtable.SymbolTable) -> set[str]:
     return names
 
 
-def _bound_names(node: ast.stmt) -> set[str]:
+def names_read(text: str, file: str) -> set[str]:
+    """Each name code reads that its module has to give it, the names of functions too."""
+    return _globals_read(symtable.symtable(text, file, "exec"))
+
+
+def bound_names(node: ast.stmt) -> set[str]:
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return {node.name}
     if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -226,16 +252,54 @@ def _possible_changes(statement: ast.stmt) -> set[str]:
     return changed
 
 
+def _is_the_setup_cell(tree: ast.Module) -> bool:
+    """Whether a cell connects to the warehouse, as connect(conn) or my_api.connect() does."""
+    called = [node.func for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    return any(getattr(function, "attr", getattr(function, "id", "")) == "connect"
+               for function in called)
+
+
+def _one_import_a_name(node: ast.Import | ast.ImportFrom) -> list[tuple[set[str], str]]:
+    """An import as one line for each name, so a helper brings the names it reads alone. A name
+    9 took out is left out: its import would stop the whole file."""
+    return [({binding_name(alias)}, _import_of(node, [alias])) for alias in node.names
+            if not _is_taken_out(node, alias)]
+
+
+def _is_worked_out(node: ast.stmt) -> bool:
+    """Whether a statement of the setup cell does something as it runs, as
+    conn = my_api.connect() does. A function's def and a value written out do nothing."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return bool(node.decorator_list)
+    assignment = one_assignment(node)
+    if assignment is None:
+        return not isinstance(node, (ast.Import, ast.ImportFrom))
+    try:
+        ast.literal_eval(assignment[1])
+    except (TypeError, ValueError):
+        return True
+    return False
+
+
 def _other_definitions(text: str, *, later: bool) -> list[tuple[set[str], str | None]]:
-    """Definitions, or None where copying a definition alone could give the wrong value."""
+    """Definitions, or None where copying a definition alone could give the wrong value. A value
+    the setup cell works out, such as conn, is none: it would open a connection each time the
+    table is imported."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return []
     definitions = []
-    lines = text.splitlines(keepends=True)
+    is_setup = _is_the_setup_cell(tree)
+    # Python ends a line at \n alone, where splitlines() ends one at a pasted U+2028 too.
+    lines = text.split("\n")
     for node in tree.body:
-        names = _bound_names(node)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            definitions += _one_import_a_name(node)
+            continue
+        if is_setup and _is_worked_out(node):
+            continue
+        names = bound_names(node)
         if not names:
             if not later:
                 definitions.append((_possible_changes(node), None))
@@ -249,18 +313,22 @@ def _other_definitions(text: str, *, later: bool) -> list[tuple[set[str], str | 
         if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                 and node.decorator_list):
             first = node.decorator_list[0].lineno
-        source = "".join(lines[first - 1:node.end_lineno]).rstrip()
+        source = "\n".join(lines[first - 1:node.end_lineno]).rstrip()
         if len(ast.parse(source).body) > 1:
             source = ast.get_source_segment(text, node)
         definitions.append((names, source))
     return definitions
 
 
-def _needed_helpers(logic: str, before: list[str], after: list[str], file: str) -> str:
-    """Follow the logic's reads back through other definitions, in notebook order."""
+def _needed_helpers(logic: str, before: list[str], after: list[str], file: str,
+                    root: Path) -> str:
+    """Follow the logic's reads back through other definitions, in notebook order. A name the
+    logic gives itself, by a star import too, never comes from another cell: 8.x ran the logic
+    cell alone."""
     scope = symtable.symtable(logic, file, "exec")
     defined = {item.get_name() for item in scope.get_symbols()
                if item.is_assigned() or item.is_imported()}
+    defined.update(_names_star_imported(ast.parse(logic), root))
     needed = _globals_read(scope) - defined
     definitions = []
     available = set()
@@ -279,7 +347,7 @@ def _needed_helpers(logic: str, before: list[str], after: list[str], file: str) 
         for number, (names, source) in enumerate(definitions):
             if number in chosen or not names & needed:
                 continue
-            if source is None or names & carried:
+            if source is None or names & (carried | defined):
                 helper = sorted(names & needed)[0]
                 _stop_table_upgrade(file, f"The logic uses {helper}. Give {helper} its final "
                                     "value in one definition before the # logic cell.")
@@ -290,18 +358,78 @@ def _needed_helpers(logic: str, before: list[str], after: list[str], file: str) 
     return "\n\n".join(chosen[number] for number in sorted(chosen))
 
 
-def notebook_logic(notebook: Path) -> str:
+def _notebook_code(notebook: Path) -> list[str]:
+    """Each code cell's text, its lines ended as Python ends them: a cell pasted on Windows can
+    hold two characters there, which a file written on Windows would make into two ends."""
+    return [text.replace("\r\n", "\n").replace("\r", "\n")
+            for kind, text in read_cells(notebook) if kind == "code"]
+
+
+def names_the_setup_cell_made(notebook: Path) -> set[str]:
+    """Each name the setup cell worked out, such as conn, which no table's file holds."""
+    names: set[str] = set()
+    for text in _notebook_code(notebook):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        if _is_the_setup_cell(tree) and first_line(text) != LOGIC:
+            for node in tree.body:
+                if _is_worked_out(node):
+                    names.update(bound_names(node))
+    return names
+
+
+def notebook_logic(notebook: Path, root: Path) -> str:
     """The logic and the definitions it takes from other cells, without running any of them."""
-    cells = [text for kind, text in read_cells(notebook) if kind == "code"]
+    cells = _notebook_code(notebook)
     logic = [text for text in cells if first_line(text) == LOGIC]
     if len(logic) != 1:
         _stop_table_upgrade(notebook.name, "It needs one code cell starting with # logic.")
     _upgrade_tree(logic[0], notebook.name)
     index = cells.index(logic[0])
-    helpers = _needed_helpers(logic[0], cells[:index], cells[index + 1:], notebook.name)
-    code = logic[0].strip().removeprefix(LOGIC).lstrip("\n")
+    code = _without_an_older_seed(logic[0], notebook.name)
+    helpers = _needed_helpers(code, cells[:index], cells[index + 1:], notebook.name, root)
+    code = code.strip().removeprefix(LOGIC).lstrip("\n")
     code = code.removeprefix("# 2. The logic: imports, the rows it reads, and functions only\n")
-    return f"{helpers}\n\n{code}" if helpers else code
+    return f"{helpers}\n\n{_PART_STARTS}{code}" if helpers else code
+
+
+def _names_loaded(node: ast.AST) -> set[str]:
+    return {each.id for each in ast.walk(node)
+            if isinstance(each, ast.Name) and isinstance(each.ctx, ast.Load)}
+
+
+def _without_an_older_seed(logic: str, file: str) -> str:
+    """The logic without the seed() a convert before 8.10 wrote, which called seed_copy, and
+    without the imports it alone read: 9 has no Seed."""
+    tree = _upgrade_tree(logic, file)
+    seeds = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+             and node.name == "seed" and "seed_copy" in _names_loaded(node)]
+    read_elsewhere: set[str] = set()
+    read_by_seed: set[str] = set()
+    for node in tree.body:
+        (read_by_seed if node in seeds else read_elsewhere).update(_names_loaded(node))
+    if not seeds or "seed" in read_elsewhere:
+        return logic
+    edits: dict[ast.stmt | ast.expr | ast.alias, str] = dict.fromkeys(seeds, "")
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            kept = [alias for alias in node.names
+                    if binding_name(alias) not in read_by_seed - read_elsewhere]
+            if len(kept) < len(node.names):
+                edits[node] = _import_of(node, kept)
+    return edited_python(logic, edits)
+
+
+def _import_of(node: ast.Import | ast.ImportFrom, names: list[ast.alias]) -> str:
+    """The import with only these of its names; "" with none."""
+    if not names:
+        return ""
+    line = f"import {', '.join(ast.unparse(alias) for alias in names)}"
+    if isinstance(node, ast.Import):
+        return line
+    return f"from {'.' * node.level}{node.module or ''} {line}"
 
 
 def _script_tag_decisions(tags: ast.expr, text: str, taken: set[str], file: str) -> str:
@@ -435,8 +563,293 @@ def _rewrite_database_import(database: str, local: str, tree: ast.Module, names:
     return imports
 
 
-def reference_tree(text: str, file: str, root: Path) -> ast.Module:
-    """Give a Database's star import the table names its __all__ actually exports."""
+# --- What an import gives ---------------------------------------------------------------------
+
+
+def names_given_in_8(version: str) -> list[str]:
+    """The names `from sqlglot_composer import *` gave in an 8.x version, such as "8.10"."""
+    from . import public, upgrades  # both import this file
+
+    added: set[str] = set()
+    for since, names in NAMES_ADDED.items():
+        if upgrades.is_older(version, than=since):
+            added.update(names)
+    names = dict.fromkeys(["TOOLBOX_VERSION", "VERSION", *public.__all__, *NAMES_TAKEN_OUT])
+    return [name for name in names if name not in added]
+
+
+def _version_of(root: Path) -> str:
+    from . import upgrades  # it imports this file
+
+    return upgrades.project_version(root) or upgrades.FIRST_UPGRADABLE
+
+
+def _is_in_the_toolbox(name: str) -> bool:
+    """Whether 9 has a public name, or a module such as admin, of this name."""
+    return hasattr(sys.modules[__package__], name)
+
+
+def _is_taken_out(node: ast.Import | ast.ImportFrom, alias: ast.alias) -> bool:
+    return (isinstance(node, ast.ImportFrom) and node.module == TOOLBOX
+            and alias.name in NAMES_TAKEN_OUT and not _is_in_the_toolbox(alias.name))
+
+
+def _module_named(node: ast.ImportFrom, module: str) -> str:
+    """The module an import names, in full, where the code in `module` writes `from .dates`."""
+    if not node.level:
+        return node.module or ""
+    package = module.split(".")[:-node.level]
+    return ".".join([*package, node.module or ""]).rstrip(".")
+
+
+def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None,
+                within: tuple[str, ...] = ()) -> dict[str, str]:
+    """Each name `from <module> import *` gives, with the import that gives it alone, such as
+    {"FIRST_DAY": "from building_blocks.dates import FIRST_DAY"}. The Project's own files are
+    read as text and never run, one in `rewritten`, by its path, as its new text. What another
+    module gives isn't known here, so it gives none."""
+    if module == TOOLBOX:
+        return {name: f"from {TOOLBOX} import {name}"
+                for name in names_given_in_8(_version_of(root))}
+    path = root.joinpath(*module.split("."))
+    path = path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
+    if module in within or not path.is_file():
+        return {}
+    text: str | bytes = path.read_bytes()
+    text = (rewritten or {}).get(path.relative_to(root).as_posix(), text)
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return {}  # it gives nothing in Python either
+    given: dict[str, str] = {}
+    exported = None
+    for node in _statements_run_on_import(tree.body):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            given.update(_names_imported(node, module, root, rewritten, (*within, module)))
+            continue
+        given.update({name: f"from {module} import {name}" for name in bound_names(node)})
+        assignment = one_assignment(node)
+        if assignment and assignment[0] == "__all__":
+            exported = [item.value for item in ast.walk(assignment[1])
+                        if isinstance(item, ast.Constant)]
+    if exported is not None:
+        return {name: given[name] for name in exported if name in given}
+    return {name: line for name, line in given.items() if not name.startswith("_")}
+
+
+def _names_imported(node: ast.Import | ast.ImportFrom, module: str, root: Path,
+                    rewritten: dict[str, str] | None = None, within: tuple[str, ...] = ()
+                    ) -> dict[str, str]:
+    """Each name an import in `module` gives, a star import's too, with the import that gives
+    it alone."""
+    given: dict[str, str] = {}
+    for alias in node.names:
+        if isinstance(node, ast.Import):
+            given[binding_name(alias)] = f"import {ast.unparse(alias)}"
+        elif alias.name == "*":
+            given.update(names_given(_module_named(node, module), root, rewritten, within))
+        else:
+            given[binding_name(alias)] = (f"from {_module_named(node, module)} import "
+                                          f"{ast.unparse(alias)}")
+    return given
+
+
+def _is_star(node: ast.AST) -> bool:
+    return isinstance(node, ast.ImportFrom) and node.names[0].name == "*"
+
+
+def _names_star_imported(tree: ast.Module, root: Path) -> dict[str, str]:
+    """Each name the star imports of a logic cell give, with the import that gives it alone."""
+    given: dict[str, str] = {}
+    for node in _statements_run_on_import(tree.body):
+        if isinstance(node, ast.ImportFrom) and _is_star(node):
+            given.update(_names_imported(node, "", root))
+    return given
+
+
+def _reads_references(line: str) -> bool:
+    return line.startswith(("from references", "import references"))
+
+
+def _with_edits_in_place(text: str, tree: ast.Module,
+                         edits: dict[ast.stmt | ast.expr | ast.alias, str]) -> str:
+    """The code with each edit made; an import taken out of a function or a try leaves pass, as
+    it may have been all there was."""
+    for node in edits:
+        if not edits[node] and isinstance(node, ast.stmt) and node not in tree.body:
+            edits[node] = "pass"
+    return edited_python(text, edits) if edits else text
+
+
+def with_tables_named(text: str, module: str, file: str, root: Path) -> str:
+    """The code with an import of its own for each table and Database it read through a
+    Building block, in `from building_blocks.common import *`: in 9 a file imports each table
+    it reads, and a Database is no module to hand on."""
+    tree = _upgrade_tree(text, file)
+    unbound = names_read(text, file).difference(*(bound_names(node) for node in tree.body))
+    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        source = _module_named(node, module)
+        if source.split(".")[0] in ("references", TOOLBOX):
+            continue
+        given = names_given(source, root)
+        kept, lines = [], []
+        for alias in node.names:
+            if alias.name == "*":
+                kept.append(alias)
+                lines += [given[name] for name in sorted(unbound & given.keys())
+                          if _reads_references(given[name])]
+            elif _reads_references(given.get(alias.name, "")):
+                table = ast.parse(given[alias.name]).body[0]
+                table.names[0].asname = binding_name(alias)
+                lines.append(ast.unparse(table))
+            else:
+                kept.append(alias)
+        if lines:
+            joined = "\n" + " " * node.col_offset
+            edits[node] = joined.join(filter(None, [_import_of(node, kept), *lines]))
+    return _with_edits_in_place(text, tree, edits)
+
+
+def with_toolbox_imports_mended(text: str, file: str) -> str:
+    """The code with its imports of the Toolbox's names as 9 gives them. A name from a file 9
+    moved, such as sqlglot_composer.conditions, comes from sqlglot_composer itself, if it is a
+    public one: the proof stops at any other. A name 9 took out leaves the import, which would
+    stop the whole file: only a function that calls it stops, and it gets a mark."""
+    tree = _upgrade_tree(text, file)
+    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        kept = [alias for alias in node.names if not _is_taken_out(node, alias)]
+        if len(kept) < len(node.names):
+            edits[node] = _import_of(node, kept)
+        folder, _, moved = (node.module or "").partition(".")
+        if (folder == TOOLBOX and moved and not is_a_toolbox_file(moved)
+                and all(_is_in_the_toolbox(alias.name) for alias in node.names)):
+            names = ", ".join(ast.unparse(alias) for alias in node.names)
+            edits[node] = f"from {TOOLBOX} import {names}"
+    return _with_edits_in_place(text, tree, edits)
+
+
+def is_a_toolbox_file(module: str) -> bool:
+    """Whether 9's Toolbox has a file or folder of this name, such as running."""
+    path = Path(__file__).parent.joinpath(*module.split("."))
+    return path.is_dir() or path.with_suffix(".py").is_file()
+
+
+class StarImport(NamedTuple):
+    """An `from sqlglot_composer import *` of code from 8.x, under names of yours that 9's gives
+    too, such as days_between: which text it is in, the import, each such name with the import
+    that gives yours, and each one the code above makes itself, with its line."""
+
+    index: int
+    node: ast.ImportFrom
+    yours: dict[str, str]
+    made: dict[str, int]
+
+
+def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[StarImport]:
+    """Each star import of the Toolbox in one file's texts, a notebook's cells or its whole
+    text, that takes the place of a name of yours. 8.x's didn't give it, so yours was read."""
+    from .upgrades import without_magics
+
+    added = set().union(*NAMES_ADDED.values()) - set(names_given_in_8(_version_of(root)))
+    yours: dict[str, str] = {}
+    made: dict[str, int] = {}
+    found = []
+    for index, text in enumerate(texts):
+        try:
+            tree = ast.parse(without_magics(text))
+        except SyntaxError:
+            continue  # a cell in another language
+        for node in _statements_run_on_import(tree.body):
+            if isinstance(node, ast.ImportFrom) and _is_star(node) and node.module == TOOLBOX:
+                if yours or made:
+                    found.append(StarImport(index, node, yours.copy(), made.copy()))
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for name, line in _names_imported(node, module, root).items():
+                    if name in added and not line.startswith(f"from {TOOLBOX}"):
+                        yours[name] = line
+            else:
+                made.update(dict.fromkeys(bound_names(node) & added, node.lineno))
+    return found
+
+
+def with_your_names_kept(texts: list[str], module: str, file: str, root: Path) -> list[str]:
+    """The texts of one file, with each name of yours that 9's star import gives too imported
+    again under it. One the file makes itself is refused, as no import gives it back."""
+    edits: dict[int, dict[ast.stmt | ast.expr | ast.alias, str]] = {}
+    for index, node, yours, made in star_imports_over_yours(texts, module, root):
+        for name, line in made.items():
+            _stop_table_upgrade(
+                file, f"Line {line} makes {name}, and from sqlglot_composer import * under it "
+                f"now gives a {name} of the Toolbox's own.",
+                why="The code below the import would read the Toolbox's in place of yours.",
+                fix=f"Rename {name} in {file}, everywhere it is used")
+        joined = "\n" + " " * node.col_offset
+        edits.setdefault(index, {})[node] = joined.join(
+            [ast.unparse(node), *sorted(yours.values())])
+    return [edited_python(text, edits[index]) if index in edits else text
+            for index, text in enumerate(texts)]
+
+
+def marks_for_star_imports(texts: list[str], module: str, root: Path
+                           ) -> list[tuple[int, int, str]]:
+    """The mark for each star import of a script of yours that takes the place of a name of
+    yours, as (which text, line, mark)."""
+    marks = []
+    for index, node, yours, made in star_imports_over_yours(texts, module, root):
+        names = in_words(sorted([*yours, *made]))
+        write = " and ".join(f"`{line}`" for line in sorted(yours.values()))
+        what = f"write {write} under it" if yours else "rename yours"
+        marks.append((index, node.lineno, f"In Toolbox 9 this import gives {names} too, in "
+                      f"place of yours. To keep yours, {what}."))
+    return marks
+
+
+def reads_no_longer_given(texts: list[str], module: str, root: Path,
+                          blocks: dict[str, str]) -> list[tuple[int, int, str, str, str]]:
+    """Each table or Database the texts of one file read through a Building block that no
+    longer gives it, once `blocks` hold their new text, by path: which text, the line of the
+    block's import, the name, the block's module, and the 8.x import that gives it."""
+    from .upgrades import without_magics
+
+    trees = []
+    for text in texts:
+        try:
+            trees.append(ast.parse(without_magics(text)))
+        except SyntaxError:
+            trees.append(ast.Module(body=[], type_ignores=[]))
+    read, bound = set(), set()
+    for tree in trees:
+        read |= _names_loaded(tree)
+        for node in tree.body:
+            bound |= bound_names(node)
+    lost = []
+    for index, tree in enumerate(trees):
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            source = _module_named(node, module)
+            before = names_given(source, root)
+            after = names_given(source, root, blocks)
+            wanted = {alias.name for alias in node.names}
+            if "*" in wanted:
+                wanted = read - bound
+            lost += [(index, node.lineno, name, source, before[name])
+                     for name in sorted(wanted & (before.keys() - after.keys()))
+                     if _reads_references(before[name])]
+    return lost
+
+
+def reference_tree(text: str, file: str, root: Path, reads: set[str] | None = None
+                   ) -> ast.Module:
+    """Write out what a star import from references/ gives: a Database's, the tables its
+    __all__ names, only those in `reads` when it is given; a Table reference's, the names the
+    reference holds. Its table's new file holds the logic too, whose names it never gave."""
     tree = _upgrade_tree(text, file)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or node.names[0].name != "*":
@@ -445,7 +858,15 @@ def reference_tree(text: str, file: str, root: Path) -> ast.Module:
             continue
         database = node.module.removeprefix("references.")
         path = root / project_files.REFERENCE.shown(database)
-        if not path.is_file() or not project_files.is_database_module(path):
+        if not path.is_file():
+            continue
+        if not project_files.is_database_module(path):
+            given = names_given(node.module, root)
+            handed_on = {name for name, line in given.items() if name not in _DECISION_LINES
+                         and not line.startswith(f"from {TOOLBOX}")}
+            handed_on |= (reads or set()) - {"Table"}
+            node.names = [ast.copy_location(ast.alias(name=name), node)
+                          for name in given if name in handed_on]
             continue
         module = _upgrade_tree(path.read_text(encoding="utf-8-sig"), path.name)
         for statement in module.body:
@@ -458,7 +879,8 @@ def reference_tree(text: str, file: str, root: Path) -> ast.Module:
             if all(isinstance(item, ast.Constant) and isinstance(item.value, str)
                    for item in exports.elts):
                 node.names = [ast.copy_location(ast.alias(name=item.value), node)
-                              for item in exports.elts]
+                              for item in exports.elts
+                              if reads is None or item.value in reads]
                 break
         else:
             _stop_table_upgrade(file, f"Name each table you import from {node.module} "
@@ -504,13 +926,15 @@ def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str
                                ) -> dict[ast.stmt | ast.expr, str]:
     """Edits for Table reference imports in a Building block or a table's code."""
     edits: dict[ast.stmt | ast.expr, str] = {}
+    # In a function or a try, an import may be all there is.
+    nothing = dict.fromkeys(ast.walk(tree), "pass") | dict.fromkeys(tree.body, "")
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
         join = "\n" + " " * node.col_offset
         if isinstance(node, ast.ImportFrom):
             if node.module and node.module.startswith("references."):
-                edits[node] = join.join(_from_reference(node, names, own))
+                edits[node] = join.join(_from_reference(node, names, own)) or nothing[node]
                 continue
             if node.module != "references":
                 continue
@@ -528,7 +952,7 @@ def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str
                 local = alias.asname or alias.name
                 lines += _rewrite_database_import(stem, local, tree, names, own, edits,
                                                   taken, file)
-        edits[node] = join.join(lines)
+        edits[node] = join.join(lines) or nothing[node]
     return edits
 
 
@@ -579,29 +1003,37 @@ def _current_comments(text: str, name: str) -> str:
     return "\n".join(line for i, line in enumerate(lines) if i not in omitted)
 
 
-def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
-                 name: str) -> dict[ast.stmt | ast.expr | ast.alias, str]:
-    """Change the table's class, remove SEED and expose the Script tag Decisions."""
-    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
-    constructor = "SavedTable" if saved else "Table"
-    tags = False
-    changed_import = False
+def _saved_table_import(tree: ast.Module) -> dict[ast.stmt | ast.expr | ast.alias, str]:
+    """The edit that has the Table reference import SavedTable for Table. A later import of
+    Table is the user's own logic's, such as for a hint."""
     for node in tree.body:
-        if (saved and not changed_import and isinstance(node, ast.ImportFrom)
-                and node.module == "sqlglot_composer"):
+        if isinstance(node, ast.ImportFrom) and node.module == TOOLBOX:
             for alias in node.names:
                 if alias.name == "Table":
                     local_name = f" as {alias.asname}" if alias.asname else ""
-                    edits[alias] = f"SavedTable{local_name}"
-                    # A later import of Table is the user's own logic's, such as for a hint.
-                    changed_import = True
+                    return {alias: f"SavedTable{local_name}"}
+    return {}
+
+
+def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
+                 name: str, keeps_seed: bool) -> dict[ast.stmt | ast.expr | ast.alias, str]:
+    """Change the table's class, remove SEED unless some code reads it, and expose the Script
+    tag Decisions, which TAGS holds: always in the Table reference, and in the logic where a
+    script_tag(TAGS[...]) reads it. Any other TAGS of the logic is the user's own."""
+    edits = _saved_table_import(tree) if saved else {}
+    holds_tags = len(text.split("\n"))
+    if not _reads_script_tags(tree):
+        holds_tags = len(text.partition(_PART_STARTS)[0].split("\n"))
+    constructor = "SavedTable" if saved else "Table"
+    tags = False
+    for node in tree.body:
         assignment = one_assignment(node)
         if not assignment:
             continue
         target, value = assignment
-        if target == "SEED":
+        if target == "SEED" and not keeps_seed:
             edits[node] = ""
-        elif target == "TAGS":
+        elif target == "TAGS" and node.lineno <= holds_tags:
             if tags:
                 _stop_table_upgrade(name, "There are two TAGS assignments.")
             edits[node] = _script_tag_decisions(value, text, taken, name)
@@ -612,36 +1044,62 @@ def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
     return edits
 
 
+def _reads_script_tags(tree: ast.Module) -> bool:
+    """Whether code gives an answer in TAGS to script_tag or tag_text, as convert writes it."""
+    return any(isinstance(node, ast.Call) and "TAGS" in _names_loaded(node)
+               and function_called(node) in ("script_tag", "tag_text")
+               for node in ast.walk(tree))
+
+
+def _opening_imports(statements: list[ast.stmt]) -> list[ast.stmt]:
+    """The imports above any other statement. One that shares its line with other code stays,
+    and so does the import _script_tag_decisions writes above the lines it is for."""
+    opening: list[ast.stmt] = []
+    for node in statements:
+        if (not isinstance(node, (ast.ImportFrom, ast.Import))
+                or node.names[0].name == "script_tag_function"):
+            return [each for each in opening if each.end_lineno < node.lineno]
+        opening.append(node)
+    return opening
+
+
 def _imports_first(text: str, name: str) -> str:
-    """Put the imports together after the description. Keep the logic's lines as written."""
-    tree = _upgrade_tree(text, name)
+    """Put the imports that open the reference, the helpers and the logic under the description,
+    in that order. Every other line stays where it stands: an import below a constant of its
+    name gives the name its value, and one below a sys.path line needs that line first."""
     table = split_table_name(name)[1]
-    lines = text.split("\n")
-    imports = []
-    futures = []
-    moved = set()
-    for node in tree.body:
-        if not isinstance(node, (ast.ImportFrom, ast.Import)):
-            continue
-        if table in _bound_names(node):
-            _stop_table_upgrade(name, f"An import uses {table}, the table's own name. "
-                                "Give the import a different name with as.")
-        if any((alias.asname or alias.name) == "run_value" for alias in node.names):
-            continue
-        source = "\n".join(lines[node.lineno - 1:node.end_lineno])
-        if len(ast.parse(source).body) != 1:
-            _stop_table_upgrade(name, "Put each import on its own line.")
-        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
-            futures.append(source)
-        else:
-            imports.append(source)
-        moved.update(range(node.lineno - 1, node.end_lineno))
-    end = tree.body[0].end_lineno if ast.get_docstring(tree) is not None else 0
-    description = "\n".join(lines[:end])
-    body = "\n".join(line for i, line in enumerate(lines) if i >= end and i not in moved)
-    ordered = dict.fromkeys([*futures, *imports])
-    parts = [description, "\n".join(ordered), body.strip()]
-    return "\n\n".join(filter(None, parts)) + "\n"
+    futures: list[str] = []
+    imports: list[str] = []
+    parts: list[str] = []
+    description = ""
+    for number, part in enumerate(text.split(_PART_STARTS)):
+        tree = _upgrade_tree(part, name)
+        lines = part.split("\n")
+        statements = tree.body
+        moved: set[int] = set()
+        if number == 0 and ast.get_docstring(tree) is not None:
+            description = "\n".join(lines[:statements[0].end_lineno])
+            moved.update(range(statements[0].end_lineno))
+            statements = statements[1:]
+        opening = _opening_imports(statements)
+        for node in statements:
+            if not isinstance(node, (ast.ImportFrom, ast.Import)):
+                continue
+            if table in bound_names(node):
+                _stop_table_upgrade(name, f"An import uses {table}, the table's own name. "
+                                    "Give the import a different name with as.")
+            place = range(node.lineno - 1, node.end_lineno)
+            is_future = isinstance(node, ast.ImportFrom) and node.module == "__future__"
+            if moved.isdisjoint(place) and (is_future or node in opening):
+                source = "\n".join(lines[place.start:place.stop])
+                (futures if is_future else imports).append(source)
+                moved.update(place)
+        rest = "\n".join(line for i, line in enumerate(lines) if i not in moved)
+        parts.append(rest.strip("\n").rstrip())
+    # The last of two the same, as each import gives its name what the last one gave it.
+    imports = list(reversed(dict.fromkeys(reversed(imports))))
+    head = [description, "\n".join([*dict.fromkeys(futures), *imports])]
+    return "\n\n".join(filter(None, [*head, "\n\n\n".join(filter(None, parts))])) + "\n"
 
 
 def _statements_run_on_import(body: list[ast.stmt]) -> Iterator[ast.stmt]:
@@ -691,14 +1149,15 @@ def _name_meanings(tree: ast.Module, name: str) -> dict[str, set[str]]:
                     given[local] = (f"{alias.name} from "
                                     f"{module.removesuffix(f'__{alias.name}')}")
         else:
-            given = dict.fromkeys(_bound_names(node), ast.dump(node))
+            given = dict.fromkeys(bound_names(node), ast.dump(node))
         for bound, meaning in given.items():
             meanings.setdefault(bound, set()).add(meaning)
     return meanings
 
 
-def _check_one_meaning(reference: str, logic: str, name: str) -> None:
+def _check_one_meaning(reference: str, logic: str, name: str, root: Path) -> None:
     """The reference and the logic become one file, so a name can stand for one thing only."""
+    _check_no_star_name_replaced(reference, logic, name, root)
     in_reference = _name_meanings(_upgrade_tree(reference, name), name)
     in_logic = _name_meanings(_upgrade_tree(logic, name), name)
     stem = project_files.table_stem(name)
@@ -713,6 +1172,25 @@ def _check_one_meaning(reference: str, logic: str, name: str) -> None:
                 fix=f"Rename {bound} in the logic, everywhere it is used there (for an import, "
                 f"write `import {bound} as other_name` or `from x import {bound} as "
                 "other_name`)")
+
+
+def _check_no_star_name_replaced(reference: str, logic: str, name: str, root: Path) -> None:
+    """Refuse a name the reference makes, such as a constant or an Alias, that the logic reads
+    from a star import: the reference's lines come after that import now."""
+    in_reference = _name_meanings(_upgrade_tree(reference, name), name)
+    tree = _upgrade_tree(logic, name)
+    given = _names_star_imported(tree, root)
+    read = names_read(logic, name) - _name_meanings(tree, name).keys()
+    shown = project_files.REFERENCE.shown(project_files.table_stem(name))
+    for bound in sorted(in_reference.keys() & given.keys() & read):
+        meaning = _name_meanings(_upgrade_tree(given[bound], name), name)[bound]
+        if not meaning <= in_reference[bound] | {f"own {bound}"}:
+            _stop_table_upgrade(
+                shown, f"The name {bound} has two meanings, one in {shown} and one in the "
+                f"logic of {name}, which a star import gives it: `{given[bound]}`.",
+                why="Toolbox 9 keeps both in one file.",
+                fix=f"Rename {bound} in {shown}, and wherever it is imported from there, or "
+                "take its line out if nothing uses it")
 
 
 def _without_its_own_name_again(logic: str, name: str) -> str:
@@ -734,43 +1212,60 @@ def _without_its_own_name_again(logic: str, name: str) -> str:
     return edited_python(logic, again) if imports_database and again else logic
 
 
+def _with_absolute_imports(reference: str, name: str) -> str:
+    """A Table reference with `from .ops__jobs import jobs` as `from references.ops__jobs
+    import jobs`, since its file moves."""
+    tree = _upgrade_tree(reference, name)
+    module = f"references.{project_files.table_stem(name)}"
+    edits: dict[ast.stmt | ast.expr | ast.alias, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            names = ", ".join(ast.unparse(alias) for alias in node.names)
+            edits[node] = f"from {_module_named(node, module)} import {names}"
+    return edited_python(reference, edits)
+
+
 def table_text(reference: str, logic: str, name: str, names: dict[str, str],
-               root: Path) -> str:
-    """The file with the description, imports, Table or SavedTable, Decisions and logic."""
+               root: Path, keeps_seed: bool = False) -> str:
+    """The file with the description, imports, Table or SavedTable, Decisions and logic.
+    `keeps_seed` says some code reads a SEED line, so it stays, a constant like any other."""
+    reference = with_toolbox_imports_mended(_with_absolute_imports(reference, name), name)
+    logic = with_toolbox_imports_mended(with_tables_named(logic, "", name, root), name)
     logic = _without_its_own_name_again(logic, name)
-    _check_one_meaning(reference, logic, name)
-    text = reference.rstrip() + "\n\n" + logic
+    _check_one_meaning(reference, logic, name, root)
+    text = f"{reference.rstrip()}\n\n{_PART_STARTS}{logic}" if logic else reference
     _upgrade_tree(text, name)
     text = _current_comments(text, name)
-    tree = reference_tree(text, name, root)
+    tree = reference_tree(text, name, root, reads=names_read(text, name))
     taken = names_in_use(tree)
     edits = rewrite_reference_imports(tree, names, name, taken, own=name)
     text = rewritten_loads(edited_python(text, edits), names)
-    edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name)
+    edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name, keeps_seed)
     written = _imports_first(edited_python(text, edits), name)
+    written = with_your_names_kept([written], f"tables.{name}", name, root)[0]
     _upgrade_tree(written, name)
     return written
 
 
-def _imports_project(text: str) -> bool:
-    """Whether code imports the 8.x project module or a function of it. Code Python can't read
-    imports nothing."""
-    try:
-        imports = ProjectImports([ast.parse(text)])
-    except SyntaxError:
-        return False
-    return bool(imports.modules or imports.functions)
-
-
-def block_text(text: str, names: dict[str, str], relative: str, root: Path) -> str:
+def block_text(text: str, names: dict[str, str], relative: str, root: Path, *,
+               hands_on: bool = True) -> str:
     """A Building block's imports, its project.load calls and any Database names it used to
-    read a table."""
-    if "references" not in text and not _imports_project(text):
-        return text
-    tree = reference_tree(text, relative, root)
+    read a table. Unless it `hands_on` what it doesn't read itself, a Database's star import
+    leaves only the tables it reads."""
+    try:
+        ast.parse(text)
+    except SyntaxError:
+        if "references" not in text:
+            return text  # no code of 8.x's to change
+    module = ".".join(Path(relative).with_suffix("").parts)
+    text = with_tables_named(text, module, relative, root)
+    text = with_toolbox_imports_mended(text, relative)
+    reads = None if hands_on else names_read(text, relative)
+    tree = reference_tree(text, relative, root, reads=reads)
     taken = names_in_use(tree)
     written = edited_python(text, rewrite_reference_imports(tree, names, relative, taken))
     written = rewritten_loads(written, names)
+    written = with_your_names_kept([written], module, relative, root)[0]
     _upgrade_tree(written, relative)
     return written
 
@@ -791,9 +1286,10 @@ def _top_level_imports(text: str, module: str) -> list[str]:
     return imports
 
 
-def check_table_imports(planned: dict[str, str]) -> None:
-    """A Building block that imported a Table reference now also imports its logic.
-    Stop if those imports lead back to the table, even through another Building block."""
+def loop_of_imports(planned: dict[str, str]) -> list[str]:
+    """A Building block that imported a Table reference now also imports its logic. The first
+    table whose imports lead back to it, even through another Building block, as the modules
+    from it to the last, which imports it; [] with none."""
     files = {}
     for relative, text in planned.items():
         module = ".".join(Path(relative).with_suffix("").parts)
@@ -814,11 +1310,24 @@ def check_table_imports(planned: dict[str, str]) -> None:
                 imports[module] = _top_level_imports(files[module], module)
             for dependency in imports[module]:
                 if dependency == table:
-                    chain = " imports ".join([*path, table])
-                    _stop_table_upgrade(table, f"The imports form a loop. {chain}. Move one "
-                                        "of these imports inside the function that uses it.")
+                    return path
                 if dependency in files:
                     pending.append([*path, dependency])
+    return []
+
+
+def refuse_loop(path: list[str]) -> NoReturn:
+    """Refuse a table whose imports lead back to it, as loop_of_imports gives them."""
+    table = path[0]
+    chain = " imports ".join([*path, table])
+    said = (f"The imports form a loop. {chain}. Move one of these imports inside the function "
+            "that uses it.")
+    if path[-1].startswith("building_blocks."):
+        block = f"{path[-1].replace('.', '/')}.py"
+        name = table.removeprefix("tables.")
+        said += (f" If no function in {block} reads {name}, take its import out of {block}, "
+                 "and write it in the # logic cell of each table that reads it.")
+    _stop_table_upgrade(table, said)
 
 
 class ProjectImports:
@@ -885,7 +1394,7 @@ def rewritten_loads(text: str, names: dict[str, str]) -> str:
     tree = ast.parse(text)
     imports = ProjectImports([tree])
     taken = names_in_use(tree)
-    lines = text.splitlines()
+    lines = text.split("\n")
     edits: dict[ast.stmt | ast.expr, str] = {}
     before: dict[int, list[str]] = {}
     local_names: dict[str, str] = {}
@@ -981,6 +1490,12 @@ def _new_reference_import(node: ast.AST, names: dict[str, str]) -> str | None:
     return " and ".join(lines) or None
 
 
+def new_import_for(line: str, names: dict[str, str]) -> str:
+    """What to write in 9 in place of an import from references/, such as
+    `from references import ops`."""
+    return _new_reference_import(ast.parse(line).body[0], names) or f"`{line}`"
+
+
 # What does in Toolbox 9 what a function of the 8.x project module did.
 _ONBOARD = "Use the cells of admin/onboarding.ipynb in its place"
 _ON_THE_TABLE = "Import the table from its file in tables/ and call its {} in its place"
@@ -1016,7 +1531,7 @@ def missing_action_mark(action: str) -> str:
     return f"Toolbox 9's Project has no {action}. {in_its_place}."
 
 
-def _project_action_mark(action: str, call: ast.Call | None) -> str:
+def project_action_mark(action: str, call: ast.Call | None) -> str:
     """What to write in place of a call to the 8.x project module."""
     from . import project  # project imports upgrades
 
@@ -1036,6 +1551,27 @@ def _project_action_mark(action: str, call: ast.Call | None) -> str:
                 f"`Project(\".\").{action}(...)`, with the path to your Project's folder in "
                 "place of the dot.")
     return missing_action_mark(action)
+
+
+def marks_for_names_left_out(text: str, from_the_setup_cell: set[str]) -> list[tuple[int, str]]:
+    """The mark for each function that reads a name its file no longer gives, as (line, mark):
+    one 9 took out of the Toolbox, or one the old notebook's setup cell made."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    given = set().union(*(bound_names(node) for node in tree.body))
+    marks = []
+    for node in tree.body:
+        for name in sorted(_names_loaded(node) - given):
+            if name in NAMES_TAKEN_OUT and not _is_in_the_toolbox(name):
+                marks.append((node.lineno,
+                              f"Toolbox 9 has no {name}. {NAMES_TAKEN_OUT[name]}."))
+            elif name in from_the_setup_cell:
+                marks.append((node.lineno, f"The setup cell of the old notebook made {name}, "
+                              "and a table's file opens no connection as it is imported. Give "
+                              f"this function {name} as an argument, or take it out."))
+    return marks
 
 
 def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int, str]]:
@@ -1061,9 +1597,9 @@ def marks_for_9(texts: list[str], names: dict[str, str]) -> list[tuple[int, int,
                               f"{new_import} in place of this import."))
             elif isinstance(node, ast.ImportFrom) and node.module == "sqlglot_composer.project":
                 for alias in node.names:
-                    marks.append((index, line, _project_action_mark(alias.name, None)))
+                    marks.append((index, line, project_action_mark(alias.name, None)))
             elif isinstance(node, ast.Attribute):
                 action = imports.action(node)
                 if action is not None:
-                    marks.append((index, line, _project_action_mark(action, calls.get(node))))
+                    marks.append((index, line, project_action_mark(action, calls.get(node))))
     return list(dict.fromkeys(marks))
