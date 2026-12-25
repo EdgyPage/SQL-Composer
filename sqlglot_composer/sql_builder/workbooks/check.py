@@ -59,7 +59,7 @@ from ..core.shared import counted, day_read_from, in_words, singular_or_plural
 from .formulas import (
     MARK,
     WORKED_OUT_LABEL,  # noqa: F401 - the check's callers read it here
-    PLAIN_NAME,
+    column_in_hive,
     hive_name,
     is_empty_table,
     snake_case,
@@ -344,14 +344,6 @@ def _table_standing_for(name: str, workbook: Workbook) -> Table | None:
     return None
 
 
-def _hive_column(header: str) -> str:
-    """A Table's column as its Hive names it, in lower case: its header, or a header that
-    isn't a plain name in snake case."""
-    if PLAIN_NAME.fullmatch(header):
-        return header.lower()
-    return snake_case(header)
-
-
 def _stand_in_rows(table: Table) -> list[dict[str, object]]:
     """A Table's rows as the check stands them in for its database table: each column's
     values as Excel last stored them, a day as its text, as Hive holds a date."""
@@ -366,7 +358,7 @@ def _rows_of_stored(table: Table) -> list[dict[str, object]]:
     Table, whose one blank row stands for no row."""
     if is_empty_table(table):
         return []
-    names = [_hive_column(column.header) for column in table.columns]
+    names = [column_in_hive(column.header) for column in table.columns]
     count = 0
     if table.columns:
         count = len(table.columns[0].stored)
@@ -400,7 +392,7 @@ def column_types(table: Table) -> dict[str, str]:
         elif values and all(isinstance(value, (int, float)) and not isinstance(value, bool)
                             for value in values):
             kind = "double"
-        types[_hive_column(column.header)] = kind
+        types[column_in_hive(column.header)] = kind
     return types
 
 
@@ -426,7 +418,7 @@ def _compared_columns(checked: CheckedFinal, table: Table, given: _HiveRows) -> 
     Hive doesn't give is a difference."""
     compared = []
     for column in table.columns:
-        name = _hive_column(column.header)
+        name = column_in_hive(column.header)
         results = [stored for stored, cell in zip(column.stored, column.cells)
                    if is_formula(cell)]
         if column.kind == FORMULA and all(result is None for result in results):
@@ -476,7 +468,7 @@ def _compare_total_row(checked: CheckedFinal, table: Table, given: _HiveRows) ->
         return
     row = given.as_dicts()[0]
     for column in table.columns:
-        name = _hive_column(column.header)
+        name = column_in_hive(column.header)
         if not is_formula(column.total):
             continue  # a label, such as "Total", or no total
         if column.total_stored is None:
@@ -507,12 +499,12 @@ def _key_columns(table: Table, workbook: Workbook, tree: exp.Query) -> list[str]
     if keys is not None and len(keys.columns) >= 2:
         for named, listed in zip(keys.columns[0].stored, keys.columns[1].stored):
             if str(named).lower() == table.name.lower() and listed:
-                return [_hive_column(part.strip()) for part in str(listed).split(",")]
+                return [column_in_hive(part.strip()) for part in str(listed).split(",")]
     grouped = _grouped_outputs(tree)
     if grouped:
         return grouped
-    typed = [_hive_column(column.header) for column in table.columns if column.kind == TYPED]
-    return typed or [_hive_column(column.header) for column in table.columns]
+    typed = [column_in_hive(column.header) for column in table.columns if column.kind == TYPED]
+    return typed or [column_in_hive(column.header) for column in table.columns]
 
 
 def _grouped_outputs(tree: exp.Query) -> list[str]:
@@ -532,7 +524,7 @@ def _marked_blanks(workbook: Workbook) -> dict[str, set[str]]:
         if note.kind != MARK or note.rule != "M1" or "[" not in note.where:
             continue
         table, _, column = note.where.rstrip("]").partition("[")
-        marked.setdefault(table.lower(), set()).add(_hive_column(column))
+        marked.setdefault(table.lower(), set()).add(column_in_hive(column))
     return marked
 
 

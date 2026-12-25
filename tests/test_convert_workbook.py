@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import csv
+import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -462,6 +464,57 @@ def test_a_source_the_warehouse_lacks_takes_its_columns_from_the_workbook(
     source_lines = [line for line in capsys.readouterr().out.splitlines()
             if "ops.runs" in line and "warehouse" in line]
     assert any("sources=" in line for line in source_lines)
+
+
+# Headers Hive takes as they are: _c0 is what it calls a column with no name, as a result
+# pasted into Excel has.
+ODD_HEADERS = ExcelTable(
+    "runs", ("_c0", "mins", "run__id", "twice"),
+    "SELECT run_id AS `_c0`, duration_mins AS mins, job_id AS run__id FROM ops.job_runs",
+    {"twice": "=[@mins]*2+[@[_c0]]"})
+
+
+@pytest.mark.parametrize("query", [None, example_database.query],
+                         ids=["no query", "a DESCRIBE that fails"])
+def test_a_source_has_the_very_columns_the_workbooks_hive_reads(
+        project: Path, query: Callable[[str], pd.DataFrame] | None) -> None:
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook((ODD_HEADERS,))))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops", query=query)
+
+    source = Project(project).table("ops.runs")
+    expected = Table("ops.runs", columns={"_c0": "bigint", "mins": "bigint",
+                                          "run__id": "bigint"})
+    assert check_table_reference(source, query=StandIn(expected)).ok
+    hive = load_and_check_export(project, "runs_report").hive()
+    assert "SELECT runs.`_c0`, runs.mins, runs.run__id, " in " ".join(hive.split())
+
+
+@pytest.mark.parametrize("answer, name, held", [
+    ("keep", "pivot", "WHERE _state__now IN ('FAILED', 'SUCCESS') GROUP BY run__id"),
+    ("fold", "pivot", "GROUP BY run__id, _state__now"),
+    ("batch", "pivot", "WHERE _state__now = '<PARM=\"_STATE__NOW\"/>' GROUP BY run__id"),
+    ("tables", "pivot_failed", "WHERE _state__now = 'FAILED' GROUP BY run__id")])
+def test_a_pivot_filter_on_such_a_header_is_answered_on_its_own_column(
+        project: Path, capsys: pytest.CaptureFixture[str], answer: str, name: str, held: str
+) -> None:
+    runs = ExcelTable("runs", ("run__id", "mins", "_state__now"),
+                      "SELECT job_id AS run__id, duration_mins AS mins, status AS "
+                      "`_state__now` FROM ops.job_runs")
+    Path("runs.xlsx").write_bytes(saved(FormulaWorkbook(
+        (runs,), pivots=(Pivot("runs", ("run__id",), (Value("mins"),)),),
+        slicers=(Slicer("_state__now", ("PivotTable1",), ("FAILED", "SUCCESS")),))))
+
+    onboarding.convert_workbook("runs.xlsx", database="ops",
+                                filters={"PivotTable1": {"_state__now": answer}})
+
+    original = (project / DEV / f"{name}.original.hql").read_text(encoding="utf-8")
+    code = " ".join(line for line in original.replace("`", "").splitlines()
+                    if not line.startswith("--"))
+    assert held in " ".join(re.sub(r"/\*.*?\*/", "", code).split())
+    said = capsys.readouterr().out
+    assert "state_now" not in said and "STATE_NOW" not in said
+    assert ("the table now holds every _state__now" in said) == (answer in ("fold", "batch"))
 
 
 def test_a_query_that_fails_for_another_reason_guesses_no_types(project: Path) -> None:

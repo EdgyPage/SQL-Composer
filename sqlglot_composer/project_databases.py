@@ -115,10 +115,12 @@ def database_name(root: Path, which: str) -> str:
 
 def location_root(root: Path, database: str) -> str | None:
     """The folder admin/databases.py gives the tables of `database`, DEV's or PROD's by its
-    name, to go under: None for any other Database, or one whose root isn't filled in."""
+    name, in capitals or not, to go under: None for any other Database, or one whose root
+    isn't filled in."""
     for settings in read_database_settings(root).values():
         given = settings.get(LOCATION_ROOT, "")
-        if settings[DATABASE_NAME] == database and given and not PLACEHOLDER_WORD.search(given):
+        is_its_own = settings[DATABASE_NAME].lower() == database.lower()
+        if is_its_own and given and not PLACEHOLDER_WORD.search(given):
             return given
     return None
 
@@ -189,7 +191,7 @@ def database_settings(name: str) -> dict[str, str]:
     database = split_table_name(name)[0] if "." in name else name
     settings = read_database_settings(root)
     for each in settings.values():
-        if each[DATABASE_NAME] == database:
+        if each[DATABASE_NAME].lower() == database.lower():
             return dict(each)
     dev, prod = (settings.get(which, {}).get(DATABASE_NAME, "<not given>")
                  for which in DATABASE_NAMES)

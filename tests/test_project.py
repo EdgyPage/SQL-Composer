@@ -23,6 +23,7 @@ from sqlglot_composer import (
     database_settings, equals, lineage, notebooks, unchecked,
 )
 from sqlglot_composer.project import Project
+from sqlglot_composer.project_databases import location_root
 
 JOB_EVENTS_FILE = '''"""ops.job_events - one row per event of a run."""
 from sqlglot_composer import equals
@@ -611,6 +612,22 @@ def test_database_settings_gives_a_databases_settings_in_a_project_of_9(
 
     assert database_settings("mart_dev")["run_as"] == "svc_team_dev"
     assert database_settings("mart_prod.job_days")["location_root"] == "/data/team/prod"
+
+
+@pytest.mark.parametrize("asked", ["MART_DEV", "mart_dev", "Mart_Dev.job_days"])
+def test_a_database_in_capitals_is_found_by_its_name_in_any_letters(
+        root: Path, monkeypatch: pytest.MonkeyPatch, asked: str) -> None:
+    """Hive reads MART_DEV and mart_dev as one Database."""
+    Project.start()
+    _write(root, "admin/databases.py", DATABASES_FILE.replace('"mart_dev"', '"MART_DEV"'))
+    monkeypatch.chdir(root / "admin")
+
+    # Its name comes back as the file writes it.
+    assert database_settings(asked) == {"database": "MART_DEV", "run_as": "svc_team_dev",
+                                        "location_root": "/data/team/dev"}
+    assert location_root(root, asked.partition(".")[0]) == "/data/team/dev"
+    with pytest.raises(ValueError, match="neither your Dev Database, MART_DEV"):
+        database_settings("mart_devs")
 
 
 def test_database_settings_outside_a_project_names_the_file_a_project_of_9_has(

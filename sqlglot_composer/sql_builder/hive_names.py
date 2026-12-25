@@ -115,19 +115,48 @@ def _the_select(text: str) -> NamedQuery:
         raise CannotDraw("There is no SELECT ... FROM in this SQL, so there is nothing to "
                          "draw. Paste the SQL of one query.")
     at = places[-1]
+    _check_names_are_real(queries[at], own.text)
     named = NamedQuery(queries[at], lines_said=own.lines_said)
     for other, statement in enumerate(statements):
         if other != at:
             named.left_out.append(f"the statement {shortened(sql_text(statement), SHOWN)}")
-    if statements[at] is not queries[at]:
-        target = statements[at].find(exp.Table)
-        named.target = target.name
-        named.left_out.append(f"that it writes the table {sql_text(target)}: this gives its "
-                              "rows alone")
+    if isinstance(statements[at], (exp.Insert, exp.Create)):
+        _say_what_it_writes(statements[at], named)
     _read_comments(statements[at], named)
     if own.is_a_drawing:
         named.own_sql = sql_text(named.tree)
     return named
+
+
+def _check_names_are_real(query_tree: exp.Query, text: str) -> None:
+    """Refuse a query of `text` with a table or a column a variable names, whole or in part, as
+    ${hivevar:src}.runs and runs_${day}. sqlglot reads the variable as the database, or as an
+    alias, which no shape keeps: the drawing would read another table, and be called checked."""
+    for variable in query_tree.find_all(exp.Parameter):
+        written, holder = sql_text(variable), variable.parent
+        is_a_name = isinstance(holder, (exp.Table, exp.TableAlias))
+        if isinstance(holder, exp.Column):  # r.${kind}, which a shape keeps as it is
+            holder = holder.parent
+        if isinstance(holder, exp.Alias):
+            # job_${kind} is read as job_ AS ${kind}, and ${kind}_id as ${kind} AS _id.
+            is_a_name = variable.arg_key == "alias" or f"{written}{holder.alias}" in text
+        if is_a_name:
+            raise CannotDraw(f"The variable {written} is in the place of a name, or part of "
+                             "one, so SQL Builder can't tell which table or column is meant. "
+                             "Write what it stands for in its place, such as the table's real "
+                             "name, then read the SQL again.")
+
+
+def _say_what_it_writes(statement: exp.Insert | exp.Create, named: NamedQuery) -> None:
+    """Name the table a statement writes, or its folder, and say the drawing leaves it out."""
+    target = statement.this.find(exp.Table)
+    if target is None:
+        writes = f"files in the folder {sql_text(statement.this.this)}"
+    else:
+        writes = f"the table {sql_text(target)}"
+        if isinstance(target.this, exp.Identifier):
+            named.target = target.name
+    named.left_out.append(f"that it writes {writes}: this gives its rows alone")
 
 
 def _read_comments(statement: exp.Expression, named: NamedQuery) -> None:
@@ -143,14 +172,16 @@ def _read_comments(statement: exp.Expression, named: NamedQuery) -> None:
 
 
 def _query_of(statement: exp.Expression) -> exp.Query | None:
-    """The query a statement is, or writes a table from, if it reads a table."""
+    """The query a statement is, or writes a table from, if it reads a table. It keeps its
+    brackets where something is written outside them, as a LIMIT, for that to be refused."""
     query_tree = statement
     if isinstance(statement, (exp.Insert, exp.Create)):
         query_tree = statement.args.get("expression")
         before = statement.args.get("with_")
         if isinstance(query_tree, exp.Query) and before is not None:
             query_tree.set("with_", before)
-    while isinstance(query_tree, exp.Subquery) and not query_tree.args.get("with_"):
+    while isinstance(query_tree, exp.Subquery) and not any(
+            value for name, value in query_tree.args.items() if name not in ("this", "alias")):
         query_tree = query_tree.this
     reads_a_table = isinstance(query_tree, exp.Query) and query_tree.find(exp.From) is not None
     return query_tree if reads_a_table else None
@@ -221,8 +252,12 @@ def _name_table(node: exp.Table, visible: dict[str, str], named: NamedQuery,
 
 def _table_name(node: exp.Table, named: NamedQuery, known: dict[str, PastedTable]) -> str:
     """The name of a table read, the one it has already where it was read before."""
-    if not isinstance(node.this, exp.Identifier):
+    if not all(isinstance(part, exp.Identifier) for part in node.parts):
         raise CannotDraw(f"SQL Builder can't draw {sql_text(node)}, which is no table.")
+    if node.catalog:
+        raise CannotDraw(f"SQL Builder can't draw {sql_text(node)}, as a table here is its "
+                         "database and its own name alone, such as ops.runs. Write it so, then "
+                         "read the SQL again.")
     found = SourceTable(node.db, node.name, [], False)
     for name, table in named.tables.items():
         if table.full_name.lower() == found.full_name.lower():

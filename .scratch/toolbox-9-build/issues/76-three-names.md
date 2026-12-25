@@ -1,7 +1,7 @@
 # Three names read right: a Hive variable's, a workbook header's, a Database's in capitals
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -104,3 +104,28 @@ No test covers database_settings with capitals.
   sqlglot_composer/onboarding/workbook.py:83
 
 ## Comments
+
+- 2026-12-25, built on `claude/t9-76-names`. Each fault was reproduced first, and each of its
+  tests seen to fail for the reason given: all three were borne out.
+- **Hive variables.** The refusal is `hive_names._check_names_are_real`, run on the query before
+  any table is named, not a check of `db` in `_table_name`: sqlglot also reads `runs_${day}` as
+  `runs_` with the alias `${day}`, and `job_${kind}` as `job_ AS ${kind}`, so those read another
+  table or column in the same way, proven too. It names the variable and asks for what it stands
+  for. A variable that is a value, or a whole column after its alias, as `j.${kind}`, is drawn as
+  before.
+- **Near relations, fixed the same way in `hive_names.py`**: `hive.ops.runs` lost its first part
+  and is refused; `INSERT OVERWRITE DIRECTORY` was said to write the table it reads, and is now
+  said to write files in its folder; and `(SELECT ..) LIMIT 5` lost its LIMIT, called checked,
+  and is refused as the same LIMIT inside a FROM is. A line that writes `mart.${day}` is called
+  result, not day.
+- **A workbook's headers.** `formulas.column_in_hive` is the one function, called by the check, by
+  `_guessed_columns` and at the two places of `pivot_filters.py`. The Script tag of a batch on
+  such a header is now `_STATE__NOW`, not `STATE_NOW`; no table already converted is touched.
+- **Databases.** `database_settings` and `location_root` compare in small letters. The name comes
+  back as admin/databases.py writes it.
+- **Not touched, seen on the way**: `dotted_lower_name` (the Unchecked tables ticket);
+  `convert_workbook` on a header that starts with two underscores, `__x`, which stops at
+  `AttributeError: __x` in `core/tables.py`, as before; and a drawing of `FROM ops.runs A WHERE
+  A.${kind} > 3`, which loses the alias A, so Hive refuses its SQL.
+- Each query above gives the same on sqlglot 30.19.0, 30.23.0 and 30.34.0. `tests/snapshot` lacks the
+  new texts until it is written at the end.

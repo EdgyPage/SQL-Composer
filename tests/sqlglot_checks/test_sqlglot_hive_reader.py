@@ -691,6 +691,87 @@ def test_what_a_script_holds_beside_its_select_is_said() -> None:
     assert read.result == "x"
 
 
+@pytest.mark.parametrize("sql, variable", [
+    ("SELECT job_id FROM ${hivevar:src}.runs", "${hivevar:src}"),
+    ("SELECT r.job_id, j.team FROM ${hivevar:src}.runs r JOIN ops.jobs j "
+     "ON r.job_id = j.job_id", "${hivevar:src}"),
+    ("SELECT job_id FROM ops.runs WHERE job_id IN (SELECT j.job_id FROM ${src}.jobs j)",
+     "${src}"),
+    ("WITH a AS (SELECT job_id FROM ${src}.runs) SELECT job_id FROM a", "${src}"),
+    ("SELECT job_id FROM ops.${hivevar:t}", "${hivevar:t}"),
+    ("SELECT job_id FROM ops.${hivevar:t}_runs", "${hivevar:t}"),
+    ("SELECT job_id FROM ops.runs_${day} WHERE mins > 5", "${day}"),
+    ("SELECT job_id FROM (SELECT job_id FROM ops.runs) ${rest}", "${rest}")])
+def test_a_table_a_variable_names_is_asked_for_by_its_real_name(sql: str, variable: str
+                                                                ) -> None:
+    """The drawing would say the SQL reads another table, runs for ${hivevar:src}.runs."""
+    with pytest.raises(CannotDraw) as why:
+        read_drawing(sql)
+    assert variable in str(why.value) and "real name" in str(why.value)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT job_${kind} FROM ops.runs", "SELECT ${kind}_id FROM ops.runs",
+    "SELECT SUM(mins) ${kind} FROM ops.runs", "SELECT r.${kind}_id FROM ops.runs r"])
+def test_a_column_a_variable_names_is_asked_for_by_its_real_name(sql: str) -> None:
+    """The drawing would read another column, job_ for job_${kind}."""
+    with pytest.raises(CannotDraw) as why:
+        read_drawing(sql)
+    assert "${kind}" in str(why.value) and "real name" in str(why.value)
+
+
+def test_a_variable_the_drawing_keeps_is_drawn() -> None:
+    """One that is a value, or a whole column after its table's alias."""
+    read = read_drawing("SELECT r.job_id, ${hivevar:day} AS run_day, j.${kind} AS k "
+                        "FROM ops.runs r JOIN ops.jobs j ON r.job_id = j.job_id "
+                        "WHERE r.dt = '${hivevar:day}' AND r.mins > ${least}")
+    assert read.is_proven and read.left_out == []
+    for part in ("${hivevar:day} AS run_day", "'${hivevar:day}'", "> ${least}",
+                 "j.${kind} AS k"):
+        assert part in read.sql
+
+
+@pytest.mark.parametrize("sql", ["SELECT job_id FROM hive.ops.runs",
+                                 "SELECT job_id FROM ops.f(1).runs"])
+def test_a_table_named_with_more_than_its_database_is_refused(sql: str) -> None:
+    with pytest.raises(CannotDraw, match=r"can't draw (hive\.ops|ops\.F\(1\))\.runs"):
+        read_drawing(sql)
+
+
+@pytest.mark.parametrize("sql", [
+    "(SELECT job_id FROM ops.runs)", "((SELECT job_id FROM ops.runs))",
+    "(WITH a AS (SELECT job_id FROM ops.runs) SELECT job_id FROM a)"])
+def test_a_query_in_brackets_is_said_to_write_no_table(sql: str) -> None:
+    read = read_drawing(sql)
+    assert read.left_out == [] and read.result == "result"
+    assert [*read.names.values()] == [{"database": "ops", "table": "runs"}]
+
+
+@pytest.mark.parametrize("sql, writes, line", [
+    ("INSERT OVERWRITE TABLE mart.x (SELECT job_id FROM ops.runs)", "the table mart.x", "x"),
+    ("INSERT INTO mart.x (job_id) SELECT job_id FROM ops.runs", "the table mart.x", "x"),
+    ("CREATE TABLE mart.x AS (SELECT job_id FROM ops.runs)", "the table mart.x", "x"),
+    ("CREATE TABLE ${hivevar:out}.x AS SELECT job_id FROM ops.runs",
+     "the table ${hivevar:out}.x", "x"),
+    ("INSERT OVERWRITE TABLE mart.${day} SELECT job_id FROM ops.runs",
+     "the table mart.${day}", "result"),
+    ("INSERT OVERWRITE DIRECTORY '/data/x' SELECT job_id FROM ops.runs",
+     "files in the folder '/data/x'", "result")])
+def test_what_a_statement_writes_is_said_and_names_its_line(sql: str, writes: str, line: str
+                                                            ) -> None:
+    read = read_drawing(sql)
+    [said] = read.left_out
+    assert said.startswith(f"that it writes {writes}: ") and read.result == line
+
+
+@pytest.mark.parametrize("sql", [
+    "(SELECT job_id FROM ops.runs) LIMIT 5", "((SELECT job_id FROM ops.runs) LIMIT 5)",
+    "INSERT OVERWRITE TABLE mart.x (SELECT job_id FROM ops.runs) ORDER BY job_id LIMIT 5"])
+def test_what_follows_a_query_in_brackets_is_not_lost(sql: str) -> None:
+    with pytest.raises(CannotDraw, match="can't draw what follows"):
+        read_drawing(sql)
+
+
 # --- The check --------------------------------------------------------------------------------
 
 
