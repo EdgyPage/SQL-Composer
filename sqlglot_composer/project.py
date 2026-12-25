@@ -49,7 +49,8 @@ from .core.tables import Table, Verdict, check_table_reference
 from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook
 from .project_files import (
-    BUILDING_BLOCK, SCHEDULED_RUN, found_or_refused, python_text, working_folder,
+    BUILDING_BLOCK, SCHEDULED_RUN, blocks_read, found_or_refused, python_text,
+    working_folder,
 )
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
@@ -652,7 +653,7 @@ class Project:
         template_blanks = set(PLACEHOLDER_WORD.findall("\n".join(texts)))
         blocks: list[Path] = []
         for path in self._table_files():
-            blocks += saved_tables.blocks_read(self.root, path)
+            blocks += blocks_read(self.root, path)
         lines = []
         for block in dict.fromkeys(blocks):
             relative = block.relative_to(self.root).as_posix()
@@ -1605,28 +1606,6 @@ def _pasted_toolbox_lines(folder: Path) -> list[str]:
             found.append(f"{_TOOLBOX_FOLDER}/{name} is missing. {fix}")
         elif checks.git_hash((folder / name).read_bytes()) != listed:
             found.append(f"{_TOOLBOX_FOLDER}/{name} isn't as the download has it. {fix}")
-    return found
-
-
-def modules_imported(text: str, package: str = "") -> list[str]:
-    """Each module a cell imports from, or imports, by its dotted name: from a.b import c gives
-    a.b, and a.b.c too, since c may be a module; whether it is, its caller looks. Given the
-    `package` a file is in, such as building_blocks, from .c import d gives
-    building_blocks.c."""
-    found = []
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if node.level and package:
-                # One dot is the file's own package, and each more the one above it.
-                parents = package.split(".")
-                parents = parents[:len(parents) - node.level + 1]
-                module = ".".join([*parents, module]).strip(".")
-            if module:
-                found.append(module)
-                found += [f"{module}.{alias.name}" for alias in node.names]
-        elif isinstance(node, ast.Import):
-            found += [alias.name for alias in node.names]
     return found
 
 

@@ -439,6 +439,78 @@ def test_a_scheduled_run_not_reading_the_dev_file_is_not_named(
     assert "weekly_other" not in "\n".join(about_promotion)
 
 
+def _promote_beside_a_run(project: Path, capsys: pytest.CaptureFixture[str],
+                          *cells: str) -> list[str]:
+    """Promote mart_dev.job_days in a Project whose Scheduled run holds these cells, and give
+    each line promote prints that names both the run's notebook and the table."""
+    job_days = _job_days(project)
+    _scheduled_run(project, "daily_team", *cells)
+    capsys.readouterr()
+
+    job_days.promote()
+
+    said = capsys.readouterr().out
+    assert "No Scheduled run imports" not in said
+    # The Lineage state's own line, that the run isn't recorded, starts otherwise.
+    return [line for line in said.splitlines()
+            if line.startswith("scheduled_runs/daily_team/daily_team.ipynb")
+            and "mart_dev.job_days" in line]
+
+
+@pytest.mark.parametrize("cell", [
+    "from tables.mart_dev import job_days",
+    "from tables.mart_dev import (\n    job_days as days,\n)",
+    "%matplotlib inline\nfrom tables.mart_dev import job_days",
+], ids=["module", "module_over_two_lines", "module_after_a_magic"])
+def test_promote_names_a_scheduled_run_that_imports_the_dev_file_from_its_folder(
+        project: Path, capsys: pytest.CaptureFixture[str], cell: str) -> None:
+    assert _promote_beside_a_run(project, capsys, cell)
+
+
+@pytest.mark.parametrize("cell", [
+    'run_execute(project.load("mart_dev.job_days").write(), execute)',
+    "%time run_execute(project.load('mart_dev.job_days').write(), execute)",
+    'for name in ["ops.job_events", "mart_dev.job_days"]:\n'
+    "    run_execute(project.load(name).write(), execute)",
+], ids=["load", "in_single_quotes_after_a_magic", "a_list_of_names"])
+def test_promote_names_a_scheduled_run_made_before_9_that_loads_the_dev_table_by_name(
+        project: Path, capsys: pytest.CaptureFixture[str], cell: str) -> None:
+    """Such a run calls project.load with the table's name in place of an import (ADR 0022)."""
+    assert _promote_beside_a_run(
+        project, capsys, "from sqlglot_composer import project, run_execute", cell)
+
+
+def test_promote_finds_an_import_over_two_lines_in_a_cell_with_a_magic(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _promote_beside_a_run(
+        project, capsys,
+        "%matplotlib inline\nfrom tables.mart_dev.job_days import (\n    job_days,\n)")
+
+
+@pytest.mark.parametrize("cell", [
+    'run_execute(project.load("mart_dev.job_days").write(), execute)',
+    'print("mart_dev.job_days")',
+    "from tables.mart_dev.job_days import job_days",
+], ids=["load", "name_in_a_print", "import_of_the_file"])
+def test_promote_names_an_import_from_the_folder_beside_a_line_it_shows(
+        project: Path, capsys: pytest.CaptureFixture[str], cell: str) -> None:
+    """Changing only the line it shows would leave a run that still writes the dev table."""
+    shown, by_folder = _promote_beside_a_run(
+        project, capsys, "from tables.mart_dev import job_days as days", cell)
+
+    assert "change its line" in shown
+    assert "import tables/mart_prod/job_days.py in its place" in by_folder
+
+
+def test_promote_says_no_more_once_it_shows_each_line_that_imports_the_dev_file(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    [shown] = _promote_beside_a_run(
+        project, capsys, "from tables.mart_dev import job_minutes\n"
+                         "from tables.mart_dev.job_days import (\n    job_days,\n)")
+
+    assert "change its line" in shown
+
+
 def test_promote_edits_no_scheduled_run(project: Path) -> None:
     job_days = _job_days(project)
     reading = _scheduled_run(project, "daily_team",

@@ -618,13 +618,17 @@ RUN = "scheduled_runs/weekly/weekly.ipynb"
 IMPORT = "from tables.mart_dev.job_days import job_days\n"
 
 
+def _write_run(project: Path, *cells: str) -> None:
+    """Write the Scheduled run's notebook with these code cells."""
+    (project / RUN).parent.mkdir(parents=True)
+    notebooks.write_notebook(project / RUN, [("code", cell) for cell in cells])
+
+
 def _import_it_in(project: Path, relative: str) -> None:
     """Write a file of the Project that imports mart_dev.job_days."""
     if relative.endswith(".ipynb"):
-        (project / relative).parent.mkdir(parents=True)
         # A cell Python alone can't read, as a notebook may have, comes first.
-        notebooks.write_notebook(project / relative, [
-            ("code", "%matplotlib inline"), ("code", f"# scheduled\n{IMPORT}")])
+        _write_run(project, "%matplotlib inline", f"# scheduled\n{IMPORT}")
     else:
         _write(project, relative, IMPORT)
 
@@ -651,6 +655,82 @@ def test_remove_names_every_file_that_imports_the_table(project: Path) -> None:
         _job_days().remove()
 
     assert [each for each in importing if each not in str(refused.value)] == []
+
+
+@pytest.mark.parametrize("copy", [
+    "tables/mart_dev/.ipynb_checkpoints/job_totals-checkpoint.py",
+    "building_blocks/.ipynb_checkpoints/recent_days-checkpoint.py",
+])
+def test_remove_passes_over_the_copy_jupyter_keeps_of_a_file(project: Path, copy: str) -> None:
+    _import_it_in(project, copy)
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
+
+
+def _write_in_cp1252(project: Path, code: str) -> None:
+    """Write the Building block as an older Windows editor saves it, naming its encoding."""
+    path = project / BLOCK
+    path.parent.mkdir(parents=True)
+    path.write_bytes(f"# -*- coding: cp1252 -*-\n{code}".encode("cp1252"))
+
+
+def test_remove_reads_a_building_block_in_the_encoding_it_names(project: Path) -> None:
+    _write_in_cp1252(project, "OWNERS = ['Zoé']\n")
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
+
+
+def test_remove_names_a_building_block_in_another_encoding_that_imports_the_table(
+        project: Path) -> None:
+    _write_in_cp1252(project, f"# Les jours de Zoé\n{IMPORT}")
+
+    with pytest.raises(ValueError, match="What happened") as refused:
+        _job_days().remove()
+
+    assert BLOCK in str(refused.value)
+    assert (project / FILE).is_file()
+
+
+def test_remove_finds_an_import_over_two_lines_in_a_cell_with_a_magic(project: Path) -> None:
+    _write_run(project, "%matplotlib inline\nfrom tables.mart_dev.job_days import (\n"
+                        "    job_days,\n)")
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert RUN in str(refused.value)
+    assert (project / FILE).is_file()
+
+
+# A run made before 9 calls project.load with the table's name in place of an import (ADR 0022).
+@pytest.mark.parametrize("cell", [
+    'run_execute(project.load("mart_dev.job_days").write(), execute)',
+    "%time run_execute(project.load('mart_dev.job_days').write(), execute)",
+    'for name in ["ops.job_events", "mart_dev.job_days"]:\n'
+    "    run_execute(project.load(name).write(), execute)",
+], ids=["load", "in_single_quotes_after_a_magic", "a_list_of_names"])
+def test_remove_refuses_while_a_run_made_before_9_loads_the_table_by_name(
+        project: Path, cell: str) -> None:
+    _write_run(project, "from sqlglot_composer import project, run_execute", cell)
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert RUN in str(refused.value)
+    assert (project / FILE).is_file()
+
+
+def test_remove_passes_over_a_run_that_loads_a_table_of_a_longer_name(project: Path) -> None:
+    _write_run(project, "from sqlglot_composer import project",
+               'days = project.load("mart_dev.job_days_by_team")')
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
 
 
 def test_remove_with_the_state_locked_never_says_to_export_the_table(

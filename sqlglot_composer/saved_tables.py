@@ -48,9 +48,11 @@ from .core.tables import Table as TableReference
 from .sql_builder.core.writing import tag_value_problem
 from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
-from .notebooks import read_cells_if_readable
 from . import project
-from .project_files import TABLE_FILE_ENDS, new_archive_path, put_back_if_refused
+from .project_files import (
+    PROD_BLOCKS_PACKAGE, TABLE_FILE_ENDS, blocks_read, code_texts, files_importing,
+    modules_in_code, new_archive_path, put_back_if_refused, quoted_name_pattern, runs_loading,
+)
 from .python_steps import PythonStep, step_where
 from .running import (
     _HIVE_FILE_END, _steps_held, _values_worked_out, hive_file_header, hive_to_show,
@@ -60,7 +62,6 @@ from .running import (
 from .schedule import logs
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 from .decision_types import location_under
-from .project_making import PROD_BLOCKS_PACKAGE
 from .project_shared import (
     NOT_RECORDED, PLACEHOLDER, one_line_message, table_name_from_file,
 )
@@ -679,8 +680,9 @@ class SavedTable(Table):
         warehouse stays in its folder whatever the file says. promote() adds a line to
         admin/log.csv.
 
-        A Scheduled run that imports the dev file still writes the dev table: promote() names
-        each one and the import line to change in it, and edits none.
+        A Scheduled run that imports the dev file, or loads it by name, as one made before 9
+        does, still writes the dev table: promote() names each one and the line to change in
+        it, and edits none.
 
         Before any file is written, it refuses a PROD whose "location_root" is missing or
         still to fill in, and one whose "location_root" gives the prod copy the dev table's
@@ -805,7 +807,7 @@ class SavedTable(Table):
         Lineage state and say what it moved. The table in the warehouse stays as it is: drop
         it first with job_days.change(execute, drop_table=True). To bring the table back, move
         its files back. It refuses a table that another table's file, a Building block or a
-        Scheduled run imports, naming each."""
+        Scheduled run imports, or that a Scheduled run loads by name, naming each."""
         file = self._logic.file_path()
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()
@@ -1243,29 +1245,6 @@ def _line_starts(data: bytes) -> list[int]:
     return starts
 
 
-def blocks_read(root: Path, file: Path) -> list[Path]:
-    """Each Building block file `file` imports, and each one that block imports, in the order
-    found: the dev files below building_blocks/, not their prod copies."""
-    found: list[Path] = []
-    to_read = [file]
-    while to_read:
-        reading = to_read.pop(0)
-        for module in _modules_imported_in(root, reading):
-            parts = module.split(".")
-            path = root.joinpath(*parts[:-1], f"{parts[-1]}.py")
-            if (parts[0] == project.BLOCKS and parts[1:2] != [PROD_BLOCKS_PACKAGE]
-                    and path.is_file() and path not in found):
-                found.append(path)
-                to_read.append(path)
-    return found
-
-
-def _package_of(root: Path, file: Path) -> str:
-    """The package a file of the Project is in, as building_blocks for
-    building_blocks/the_day.py, which its relative imports, such as from . import, start at."""
-    return ".".join(file.relative_to(root).parent.parts)
-
-
 # How a result in a converted table's .compare.md starts: its rows matched, they differed, or it
 # was never sent, as a value only the user's program fills was missing.
 PASSED = "Passed: "
@@ -1369,23 +1348,35 @@ def edited_prod_copy_lines(root: Path) -> list[str]:
 
 
 def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
-    """For each Scheduled run's notebook, scheduled_runs/<name>/<name>.ipynb, that imports the
-    table `dev_name`'s file, its path and each import line to change, with the line that
-    imports `prod_name`'s file in its place."""
+    """For each Scheduled run's notebook that imports the table `dev_name`'s file, or loads it
+    by name, its path and each line to change, with the line for `prod_name` in its place.
+    Where a notebook would still import that file with those lines changed, as one holding
+    from tables.mart_dev import job_days would, its path and the import to write."""
     dev_module = f"tables.{dev_name}"
-    importing = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
+    dev_table = re.compile(rf"\b{re.escape(dev_name)}\b", re.IGNORECASE)
+    import_line = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
+    quoted_name = quoted_name_pattern(dev_name)
+    # Of the files that can import a table, only a Scheduled run's is a notebook.
+    runs = [path for path in files_importing(root, dev_module) if path.suffix == ".ipynb"]
+    dev_file, prod_file = project.table_file_path(dev_name), project.table_file_path(prod_name)
     found = []
-    for notebook in sorted((root / "scheduled_runs").glob("*/*.ipynb")):
-        code = [text for kind, text in read_cells_if_readable(notebook) or [] if kind == "code"]
-        for line in "\n".join(code).splitlines():
-            if importing.match(line):
-                prod_line = line.strip().replace(dev_module, f"tables.{prod_name}", 1)
-                found.append(f"{notebook.relative_to(root).as_posix()} still writes "
-                             f"{dev_name}: change its line\n    {line.strip()}\nto\n"
-                             f"    {prod_line}")
-    if not found:
-        found.append(f"No Scheduled run imports tables/{dev_name.replace('.', '/')}.py.")
-    return found
+    for notebook in sorted({*runs, *runs_loading(root, dev_name)}):
+        still_writes = f"{notebook.relative_to(root).as_posix()} still writes {dev_name}"
+        still_imports = False
+        for cell in code_texts(notebook):
+            lines = cell.splitlines()
+            for place, line in enumerate(lines):
+                if import_line.search(line) or quoted_name.search(line):
+                    lines[place] = dev_table.sub(prod_name, line)
+                    found.append(f"{still_writes}: change its line\n    {line.strip()}\nto\n"
+                                 f"    {lines[place].strip()}")
+            if dev_module in modules_in_code("\n".join(lines)):
+                still_imports = True
+        if still_imports:
+            found.append(f"{still_writes}: where it imports {dev_file}, import {prod_file} in "
+                         f"its place, as in\n    from tables.{prod_name} import "
+                         f"{split_table_name(prod_name)[1]}")
+    return found or [f"No Scheduled run imports {dev_file}."]
 
 
 def forget_written_modules(paths: Iterable[Path]) -> None:
@@ -1717,42 +1708,27 @@ def table_columns_call(text: str, t: Table, shown: str) -> tuple[ast.Call, ast.D
 
 def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
     """Refuse removing the table in `file` while another table's file, a Building block or a
-    Scheduled run imports it, naming each."""
+    Scheduled run imports it, or a Scheduled run loads it by name, naming each."""
     module = f"{project.TABLES}.{table_name_from_file(file)}"
-    paths = [*sorted((root / project.TABLES).rglob("*.py")),
-             *sorted((root / project.BLOCKS).rglob("*.py")),
-             *sorted((root / "scheduled_runs").glob("*/*.ipynb"))]
-    importing = [path.relative_to(root).as_posix() for path in paths
-                 if path != file and module in _modules_imported_in(root, path)]
+    importing = [path.relative_to(root).as_posix() for path in files_importing(root, module)]
+    loading = [path.relative_to(root).as_posix() for path in runs_loading(root, name)]
+    loading = [run for run in loading if run not in importing]
+    reasons = []
     if importing:
-        them = importing[0] if len(importing) == 1 else "each of those files"
-        refuse(what=f"{name} can't be removed: {in_words(importing)} "
-               f"{singular_or_plural(len(importing), 'imports', 'import')} it.",
-               why="remove() moves the table's file away, and whatever imports it would stop "
-               "at its import.",
+        verb = singular_or_plural(len(importing), "imports", "import")
+        reasons.append(f"{in_words(importing)} {verb} it")
+    if loading:
+        verb = singular_or_plural(len(loading), "loads", "load")
+        reasons.append(f"{in_words(loading)} {verb} it by name")
+    readers = importing + loading
+    if readers:
+        them = readers[0] if len(readers) == 1 else "each of those files"
+        refuse(what=f"{name} can't be removed: {', and '.join(reasons)}.",
+               why="remove() moves the table's file away, and whatever imports or loads it "
+               "would stop at that line.",
                fix=f"In {them}, read another table in its place, or remove what no longer "
                "needs it, then try again.",
                error=ValueError)
-
-
-def _modules_imported_in(root: Path, path: Path) -> list[str]:
-    """Each module a Python file or a notebook of the Project imports. In a file or cell Python
-    can't read, such as one with a <SOURCE_TABLE> to fill in or a %magic, each import on a line
-    of its own is found."""
-    if path.suffix == ".ipynb":
-        texts = [text for kind, text in read_cells_if_readable(path) or [] if kind == "code"]
-    else:
-        texts = [path.read_text(encoding="utf-8-sig")]
-    package = _package_of(root, path)
-    found = []
-    for text in texts:
-        try:
-            found += project.modules_imported(text, package)
-        except SyntaxError:
-            for line in text.splitlines():
-                with contextlib.suppress(SyntaxError):
-                    found += project.modules_imported(line.strip(), package)
-    return found
 
 
 def _module_file(name: str) -> Path | None:
