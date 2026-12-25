@@ -72,8 +72,13 @@ def clean(clean_build: tuple[Path, str]) -> Iterator[Path]:
         yield folder
 
 
+# What the export writes: the Toolbox's version file, and SQL Builder's inside it (ticket 65 of
+# the toolbox-9 build).
+VERSION_FILES = ("version.txt", "sql_builder/version.txt")
+
+
 @pytest.mark.parametrize("name", [name for name in dev_toolbox_files()
-                                  if name != "version.txt"])
+                                  if name not in VERSION_FILES])
 def test_each_toolbox_file_is_devs_own_word_for_word(clean: Path, name: str) -> None:
     """No stamp, no file list: an export changes only the files whose content changed."""
     exported, devs = clean / "sqlglot_composer" / name, ROOT / "sqlglot_composer" / name

@@ -9,7 +9,8 @@ It builds the Clean tree in a temporary folder, from what `dev` has committed:
 - it copies the Toolbox's folder, `sqlglot_composer/`, as dev holds it, and adds to its
   `version.txt` when it was exported, from which dev commit, and each file's git hash, for the
   import self-check (ADR 0013); no other file of the folder changes, so an export changes only
-  the files whose content changed;
+  the files whose content changed. `sql_builder/version.txt`, by which a copy of that folder
+  alone checks itself, lists its own files' hashes, with no time in it (ADR 0021);
 - it copies the pages, which dev writes into `docs/main/`, into main's `docs/`, as dev holds
   them: the how-tos, the Example gallery, the Workflows overview and the Example projects page
   (Toolbox 8.7, ticket 13); and beside them, in `docs/example_projects/`, each Example
@@ -176,14 +177,26 @@ def version_file_text(product: str, toolbox_version: str, when: datetime.datetim
                       hashes: dict[str, str]) -> str:
     """The exported folder's version.txt: the Toolbox and its version, when and from which dev
     commit it was exported, and each other file of the folder with its git hash."""
+    return (f"{product} {toolbox_version}\n"
+            f"exported {when.strftime('%Y-%m-%d %H:%M')} from dev commit {commit}\n"
+            + hash_lines(hashes))
+
+
+def sql_builder_version_text(toolbox_version: str, hashes: dict[str, str]) -> str:
+    """The version.txt of SQL Builder's folder, by which a copy of it alone checks itself: its
+    version, the Toolbox's, and each other file of it with its git hash. It says nothing of when
+    it was exported, so an export changes it only when a file of the folder changes."""
+    return (f"{toolbox_registry.SQL_BUILDER_PRODUCT} {toolbox_version}\n"
+            + hash_lines(hashes))
+
+
+def hash_lines(hashes: dict[str, str]) -> str:
+    """What a version.txt says of its folder's files: a note, then each file with its hash."""
     note = (
         "# Each file of this folder, and a code worked out from its contents (its git hash),\n"
         "# so the import can warn about a file that differs. Written by the export: don't\n"
         "# edit it.\n")
-    listed = "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
-    return (f"{product} {toolbox_version}\n"
-            f"exported {when.strftime('%Y-%m-%d %H:%M')} from dev commit {commit}\n"
-            + note + listed)
+    return note + "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
 
 
 def describe_toolbox(folder: str) -> dict[str, str | list[dict[str, str | list[list[str]]]]]:
@@ -614,6 +627,18 @@ def build_folder(source: Path, into: Path, folder: str) -> dict[str, str]:
     return hashes
 
 
+def list_sql_builders_files(folder: Path, version: str, hashes: dict[str, str]) -> None:
+    """Write the version.txt of SQL Builder's folder, inside the exported Toolbox `folder`, with
+    each of its files' hashes, and put its own hash in `hashes`."""
+    inside = f"{toolbox_registry.SQL_BUILDER}/"
+    name = inside + toolbox_registry.VERSION_FILE
+    its_own = {path.removeprefix(inside): hashed for path, hashed in hashes.items()
+               if path.startswith(inside) and path != name}
+    (folder / name).write_text(sql_builder_version_text(version, its_own), encoding="utf-8",
+                               newline="\n")
+    hashes[name] = git_hash((folder / name).read_bytes())
+
+
 def check_as_dev_holds(source: Path) -> None:
     """Refuse a dev commit without each file main holds as dev holds it."""
     missing = [name for name in AS_DEV_HOLDS if not (source / name).is_file()]
@@ -653,6 +678,7 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
     folder, product = toolbox_registry.FOLDER, toolbox_registry.PRODUCT
     version = toolbox_version_of(source, folder)
     hashes = build_folder(source, into, folder)
+    list_sql_builders_files(into / folder, version, hashes)
     (into / folder / toolbox_registry.VERSION_FILE).write_text(
         version_file_text(product, version, when, commit, hashes), encoding="utf-8",
         newline="\n")

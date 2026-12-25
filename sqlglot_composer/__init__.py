@@ -46,17 +46,17 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _IMPORTING = os.path.basename(_HERE)
 
 
-# The stop itself is in sql_builder/, the folder inside this one that also works copied out.
-from .sql_builder import _stop  # noqa: E402
-
-if not os.path.isfile(os.path.join(_HERE, "sql_builder", "checks.py")):
-    _stop(
-        what=f"sql_builder/checks.py is missing from the {_IMPORTING} folder.",
-        why="The folder checks itself when it is imported, and can't without that file.",
-        fix=f"Delete the {_IMPORTING} folder, then copy the whole folder in again from the "
-        "download.",
-        folder=_IMPORTING,
-    )
+# sql_builder/ also works copied out alone, so it holds the check of the folder and the message
+# every other stop is written with. Where someone moved it out, this one is written here.
+if not os.path.isfile(os.path.join(_HERE, "sql_builder", "__init__.py")):
+    raise ImportError(
+        f"{_IMPORTING} stopped on import:"
+        f"\n  What happened:  sql_builder/ is missing from the {_IMPORTING} folder."
+        "\n  Why it matters: The rest of the Toolbox is built on the files in it. To use SQL "
+        "Builder in a place of its own, copy that folder, and leave it here too."
+        f"\n  Usual fix:      Delete the {_IMPORTING} folder, then copy the whole folder in "
+        "again from the download."
+        "\n  Opt-out:        none - this one can't be switched off.")
 
 from .sql_builder import checks  # noqa: E402
 
@@ -69,7 +69,7 @@ TOOLBOX_VERSION = _VERSION_FILE.version
 # be whole, and before writing.py, which needs sqlglot.
 from .sql_builder.core import engine  # noqa: E402
 
-engine.check_installed()
+engine.check_installed(_PRODUCT)
 
 VERSION = checks.version_text(_PRODUCT, _VERSION_FILE)
 

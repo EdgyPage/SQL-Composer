@@ -47,7 +47,7 @@ def exported(copy: Path) -> None:
     """Write the copy's version.txt as the export does, listing each of its files' hashes."""
     hashes = {path.relative_to(copy).as_posix(): checks.git_hash(path.read_bytes())
               for path in copy.rglob("*")
-              if path.is_file() and path.name != VERSION_FILE}
+              if path.is_file() and path != copy / VERSION_FILE}
     (copy / VERSION_FILE).write_text(
         export_clean.version_file_text(PRODUCT, VERSION, WHEN, "0" * 40, hashes),
         encoding="utf-8", newline="\n")

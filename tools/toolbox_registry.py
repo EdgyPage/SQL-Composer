@@ -1,7 +1,7 @@
 """The Toolbox's folder, `sqlglot_composer/`, defined once for every tool and test on `dev`.
 
 From 6.0 the Toolbox is this one folder (ADR 0008 and ADR 0009). It holds every function a user
-calls, the import self-check, `version.txt`, the one place its version is written, and since
+calls, the import self-check, `version.txt`, which names its version, and since
 Toolbox 9 its subfolders, `SUBFOLDERS`: `CORE`, the engine, and `SQL_BUILDER`, which holds what
 the engine stands on too, `writing.py`, which writes a Statement as Hive with sqlglot, and
 `engine.py`, which checks sqlglot (toolbox-9-build ticket 65).
@@ -35,7 +35,8 @@ LIBRARY = "sqlglot"
 # the Toolbox (Toolbox 8.7, ticket 12).
 EXAMPLE_DATABASE = "example_database"
 # The only files that may import sqlglot, by their paths in the folder: writing.py writes Hive
-# with it, engine.py checks it, onboarding/converting.py reads someone else's Hive with it, for
+# with it, engine.py checks it, core/compared_hive.py compares two queries' trees
+# (toolbox-9-build ticket 65), onboarding/converting.py reads someone else's Hive with it, for
 # a Conversion (Toolbox 7.2, ticket 05), onboarding/script_events.py what its scripts do to each
 # table (toolbox-9-build ticket 63), and onboarding/pivot_filters.py the Pivot filters Hive
 # marks; workbooks/ writes a Formula workbook's Hive as its trees: hive.py, formulas.py,
@@ -44,8 +45,9 @@ EXAMPLE_DATABASE = "example_database"
 # executor, on this computer, and workbooks/check.py runs a workbook's finals on it, the
 # Workbook check (ticket 09); and workbooks/builder_answers.py answers SQL Builder with
 # both (toolbox-9-build ticket 58).
-LIBRARY_FILES = ("sql_builder/core/writing.py", "sql_builder/core/engine.py",
-                 "sql_builder/core/lean_hive.py", "sql_builder/hive_executor.py",
+LIBRARY_FILES = ("core/compared_hive.py", "sql_builder/core/writing.py",
+                 "sql_builder/core/engine.py", "sql_builder/core/lean_hive.py",
+                 "sql_builder/hive_executor.py",
                  "onboarding/converting.py", "onboarding/pivot_filters.py",
                  "onboarding/script_events.py",
                  "sql_builder/workbooks/builder_answers.py", "sql_builder/workbooks/check.py",
@@ -56,9 +58,9 @@ LIBRARY_FILES = ("sql_builder/core/writing.py", "sql_builder/core/engine.py",
 # user's logic into Hive, in the subfolder CORE. What they stand on that SQL Builder stands on
 # too is SQL_BUILDER_CORE's. The shell, every other file, stays at the folder's top.
 CORE = "core"
-CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
-              "joins.py", "keys.py", "kinds.py", "refusals.py", "run_values.py",
-              "script_tags.py", "stacking.py", "tables.py", "windows.py")
+CORE_FILES = ("__init__.py", "calculations.py", "clauses.py", "compared_hive.py",
+              "conditions.py", "describe.py", "joins.py", "keys.py", "kinds.py", "refusals.py",
+              "run_values.py", "script_tags.py", "stacking.py", "tables.py", "windows.py")
 # Lineage (toolbox-9-build ticket 18): the Lineage state, the Lineage difference, the Project
 # lineage page and the lineage of a Statement, graph.py, in the subfolder LINEAGE.
 LINEAGE = "lineage"
@@ -82,9 +84,13 @@ SCHEDULE_FILES = ("__init__.py", "backfill.py", "logs.py", "template.py")
 # SQL Builder, in a notebook (toolbox-9-build ticket 64; ADR 0019). `empty.xlsx`, which
 # `tools/sql_builder_workbook.py` writes, holds the names of an Excel file's formats.
 SQL_BUILDER = "sql_builder"
-SQL_BUILDER_FILES = ("__init__.py", "checks.py", "controls.py", "drawing.py", "empty.xlsx",
-                     "files.py", "hive_executor.py", "html_page.py", "pasted.py", "picture.py",
-                     "steps.py", "workbook_file.py")
+# The folder works copied out alone too (ticket 65; ADR 0021), so it holds the first page, the
+# requirements, the license and the version file such a copy needs, and imports nothing outside.
+SQL_BUILDER_FILES = ("LICENSE", "README.md", "__init__.py", "checks.py", "controls.py",
+                     "drawing.py", "empty.xlsx", "files.py", "hive_executor.py",
+                     "html_page.py", "pasted.py", "picture.py", "requirements.txt", "steps.py",
+                     "version.txt", "workbook_file.py")
+SQL_BUILDER_PRODUCT = "SQL Builder"
 # What the engine and SQL Builder both stand on (toolbox-9-build ticket 65).
 SQL_BUILDER_CORE = "sql_builder/core"
 SQL_BUILDER_CORE_FILES = ("__init__.py", "engine.py", "hive_types.py", "lean_hive.py",
@@ -151,11 +157,15 @@ SHARED_IMPORTS = frozenset({"pandas", "numpy"})
 
 def may_import(file: str) -> frozenset[str]:
     """What a Toolbox file, by its path in the folder, may import besides the standard library
-    and its own folder: the workbook reader, nothing, nor its own folder."""
+    and its own folder: the workbook reader, nothing, nor its own folder. A file of SQL
+    Builder's folder may import neither pandas nor numpy, which a copy of it alone doesn't ask
+    for."""
     if file == WORKBOOK_READER:
         return frozenset()
     if file == CONTROLS_FILE:
-        return SHARED_IMPORTS | {CONTROLS_LIBRARY}
+        return frozenset({CONTROLS_LIBRARY})
+    if file.startswith(f"{SQL_BUILDER}/"):
+        return frozenset({LIBRARY}) if file in LIBRARY_FILES else frozenset()
     if file in LIBRARY_FILES:
         return SHARED_IMPORTS | {LIBRARY}
     return SHARED_IMPORTS
@@ -166,7 +176,7 @@ def imports_outside(folder: Path) -> list[str]:
     refuses, as "<file> imports <name>", such as "core/clauses.py imports sqlglot", and each
     import of its own folder in the workbook reader, which is loaded alone, as
     "sql_builder/workbooks/reader.py imports .<name>". Nothing outside onboarding/
-    imports it."""
+    imports it, and SQL Builder's folder imports nothing of the Toolbox outside itself."""
     found = []
     for path in sorted(folder.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -177,9 +187,19 @@ def imports_outside(folder: Path) -> list[str]:
                   if name.split(".")[0] not in allowed]
         if path.relative_to(folder).parts[0] != ONBOARDING:
             for name in _imported_relatively(path):
-                if named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING:
+                if (named == WORKBOOK_READER or name.lstrip(".").split(".")[0] == ONBOARDING
+                        or _leaves_sql_builder(path.relative_to(folder), name)):
                     found.append(f"{named} imports {name}")
     return found
+
+
+def _leaves_sql_builder(file: Path, name: str) -> bool:
+    """Whether a relative import, such as "..running", in a file of the Toolbox's folder, by its
+    path in it, leads out of SQL Builder's folder. Each dot after the first is a folder up."""
+    if file.parts[0] != SQL_BUILDER:
+        return False
+    dots = len(name) - len(name.lstrip("."))
+    return dots >= len(file.parts)
 
 
 def _imported(path: Path) -> list[str]:

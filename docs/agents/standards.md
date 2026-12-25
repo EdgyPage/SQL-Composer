@@ -133,7 +133,8 @@ or type checker holds them: the reviewer does.
   to keep the Toolbox's import order, with a comment saying which. In the Toolbox, sqlglot's
   types are named only in the files that may import it, `tools/toolbox_registry.py`'s
   `LIBRARY_FILES`: `sqlglot_composer/sql_builder/core/writing.py`,
-  `sqlglot_composer/sql_builder/core/engine.py` and `sqlglot_composer/onboarding/converting.py`,
+  `sqlglot_composer/sql_builder/core/engine.py`, `sqlglot_composer/core/compared_hive.py`, which
+  compares two queries, and `sqlglot_composer/onboarding/converting.py`,
   and since 8.9 `sqlglot_composer/sql_builder/workbooks/hive.py`,
   `sqlglot_composer/sql_builder/workbooks/formulas.py`,
   `sqlglot_composer/sql_builder/workbooks/power_query.py`,

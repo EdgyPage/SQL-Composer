@@ -210,9 +210,9 @@ def test_no_other_toolbox_file_imports_onboarding(tmp_path: Path) -> None:
 # that turn the user's logic into Hive (planning 08 Q1), and every one of the folder's files
 # they import at their top. Those SQL Builder stands on too are in sql_builder/core/
 # (toolbox-9-build ticket 65), so sql_builder/ works copied out alone.
-ENGINE = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
-          "joins.py", "keys.py", "kinds.py", "refusals.py", "run_values.py", "script_tags.py",
-          "stacking.py", "tables.py", "windows.py")
+ENGINE = ("__init__.py", "calculations.py", "clauses.py", "compared_hive.py",
+          "conditions.py", "describe.py", "joins.py", "keys.py", "kinds.py", "refusals.py",
+          "run_values.py", "script_tags.py", "stacking.py", "tables.py", "windows.py")
 UNDER_BOTH = ("__init__.py", "engine.py", "hive_types.py", "lean_hive.py", "shared.py",
               "trees.py", "writing.py")
 

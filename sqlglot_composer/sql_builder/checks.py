@@ -1,13 +1,13 @@
 """The import self-check: the Toolbox's folder checks itself before any other file is trusted.
 
 At work the Toolbox is one folder pasted beside your scripts. Its __init__.py runs these checks
-before any other file is trusted. The folder's version.txt says which Toolbox and version it is,
-and, in a copy from the download, lists every file with its hash. If a file is missing or
-extra, if version.txt is missing or unreadable, or if this Python can't run the Toolbox, the
-import stops and says what happened, why it matters and the usual fix. A file
-whose hash isn't the one listed, edited by hand or pasted from another download, only warns.
-Every message is headed by the folder you imported, `importing`, whichever folder it found the
-problem in.
+before any other file is trusted, and so does SQL Builder's folder where it is copied out alone.
+The folder's version.txt says which Toolbox and version it is, and, in a copy from the download,
+lists every file with its hash. If a file is missing or extra, if version.txt is missing or
+unreadable, or if this Python can't run the Toolbox, the import stops and says what happened,
+why it matters and the usual fix. A file whose hash isn't the one listed, edited by hand or
+pasted from another download, only warns. Every message is headed by the folder you imported,
+`importing`, whichever folder it found the problem in.
 """
 
 from __future__ import annotations

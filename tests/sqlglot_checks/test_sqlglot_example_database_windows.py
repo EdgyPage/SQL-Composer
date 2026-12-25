@@ -204,7 +204,7 @@ def test_a_statement_with_a_window_runs() -> None:
 @pytest.mark.parametrize(("calculation", "missing"), [
     ("SUM(r.duration_mins) OVER (ORDER BY r.run_id RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)",
      "window over RANGE with a number of rows, such as RANGE BETWEEN 1 PRECEDING AND "
-     "CURRENT ROW; window(rows=...) writes ROWS BETWEEN, which it has"),
+     "CURRENT ROW, in place of ROWS BETWEEN, which it has"),
     ("PERCENT_RANK() OVER (ORDER BY r.run_id)", "window function PERCENT_RANK"),
     ("COUNT(DISTINCT r.job_id) OVER ()", "COUNT(DISTINCT ...) over a window"),
     ("FIRST_VALUE(r.status) IGNORE NULLS OVER (ORDER BY r.run_id)",
