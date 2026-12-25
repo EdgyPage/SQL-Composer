@@ -267,6 +267,144 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
   ${hivevar:run_dt}, with the same 'Nothing sets ${hivevar:run_dt}' as without it. The message
   never says that hivevars= was given but counts only for a value written with hivevar(...).
 
+## The second tester's words
+
+All 17 are real. Where a fix here differs from the first tester's above, build this one; the
+Settled section stands over both, on `load`, on `drop_partitions`, and on a log that can't be written.
+
+- **A run that writes a table and then loads one reading its newest Partition now reports the
+  day before** (wrong-rows). A load read afresh where it is called, as for the catch-up loop. I
+  re-ran the finder's trial of Project.load(name): same Hive and rows here. It puts a public
+  name back and changes user story 55 (each load line becomes an import), so ask the user first.
+  Putting the import directly above the innermost statement would fix this one but not the loop.
+  At the least, leave a box on any load inside a def, loop, with or try, saying to write
+  `project.table("mart_dev.latest_report").write(execute)`: I ran that in 9.0 and it gave 8.10's
+  rows.
+- **A hand-written catch-up loop writes the same day every time round** (wrong-rows). The best
+  is a load that rereads the file at each call (Project.load, on the user's word): same Hive and
+  rows in the trial. Without it, box every load inside a loop or function and give the 9.0 line
+  that works today, `project.table("mart_dev.env_orders").write(execute)`: in this loop it wrote
+  the right three days.
+- **A run that only read an unregistered table now overwrites it, and the tables above it**
+  (wrong-rows). Before admin/registry.csv is archived, read it, and for each Table folder with
+  logic it doesn't list add one box: the table was never registered, 9.0 will write it in any
+  run that reads it, and `leave_out=["mart_dev.shop_totals_bob"]` in build_run keeps it
+  read-only. Don't put leave_out= in for the user: build_run refuses a name it wouldn't have
+  added, so a wrong guess would stop the run.
+- **project.load goes unseen when the notebook doesn't import project itself, and the run dies
+  unmarked** (does-not-run). Project.load makes all of these run; the trial covered the class
+  and %time. Without it: after the rewrite, box each call left in scheduled_runs/ named .load
+  whose argument is one of the Project's tables or a variable, reading %time lines too, with
+  `project.table(name).write(execute)` as the step.
+- **A run whose sys.path line or try is inside the statement that loads stops at its first
+  line** (does-not-run). With Project.load there is no import to place. Otherwise put the two
+  import lines directly above the innermost statement holding the call, inside its def or try,
+  as `rewritten_loads` in upgrade_tables.py does for a function.
+- **With no write access, no Scheduled run sends anything, not even one that only reads**
+  (minor). Don't warn and send anyway: that goes against the log rule. In LoggedSend, turn an
+  OSError from the first log line into the refusal already written there, which says to give the
+  account permission to append. Add one line to the update notes: a run now writes
+  admin/log.csv, so its account must be able to write in admin/.
+- **A run or a table's write() with an Admin statement is refused whole, and its box says to
+  keep the cells** (does-not-run). Ask the user to let admin.drop_partitions through build_run:
+  it changes no column and no Lineage, which is the refusal's stated reason, and admin/log.csv
+  records the send anyway. Either way, correct the refusal's fix and box each run or write()
+  that gives an Admin statement with the step that works unattended,
+  `run_execute(admin.drop_partitions(...), execute)` in a cell of its own after Run. I ran that
+  through the Upgrade: same Hive and rows.
+- **The Project becomes two folders up from wherever the kernel is, so runs started from the
+  repo's root point outside it** (minor). Two small ones. Work out the depth from the notebook's
+  own path in the Project when writing the line (".." for a flat one, "../../.." for a deeper
+  one). Have Project's file-writing actions refuse a folder with neither admin/log.csv nor
+  admin/registry.csv. Finding the Project by walking up from the working folder would cover the
+  root case too.
+- **Paths a run holds as text into references/ and tables/<db>__<table>/ break with no mark**
+  (minor). One plain text search over code cells and .py files, scheduled_runs/ and magics
+  included, for references/, references. in quotes, and tables/<db>__<table> of the Project's
+  own tables, each boxed with the new path from the plan the step already holds.
+- **A one-line import of project stops the whole Upgrade with an error that names no file**
+  (upgrade-stops). In `_rewrite_imports`, join the new lines with "; " when anything but spaces
+  stands before the import on its line. Have `rewrite_runs` name the file and cell for any error
+  met while reading a run.
+- **Jupyter syntax in any cell of a run stops the whole Upgrade** (upgrade-stops). Don't stop:
+  when a cell can't be read, leave it as it is and box it ('the Upgrade couldn't read this cell;
+  if it calls project.load, change that by hand'). That one change covers this, the untouched
+  new run and the line that starts with %. Reading x = !cmd and name? can come later. If a magic
+  line becomes `pass`, do it only where a statement could start.
+- **A new Scheduled run nobody filled in stops the whole Upgrade** (upgrade-stops). The same as
+  for Jupyter syntax: a cell that can't be read gets a box and the Upgrade goes on. Where the
+  cell still holds the Template's <...>, say that the run was never filled in and can be deleted
+  or made again with project.new_scheduled_run.
+- **Saved outputs of past runs are rewritten and get boxes, and one naming a table since removed
+  stops the Upgrade** (upgrade-stops). The proposed test is wrong in two ways. papermill adds an
+  injected-parameters cell only when parameters are passed, so a daily run with none isn't
+  recognised. A user who has papermill write over its input has that cell in the live notebook,
+  which would then never be upgraded. Pass over .ipynb_checkpoints, and any notebook other than
+  <run>/<run>.ipynb whose notebook metadata has a papermill entry or that has an
+  injected-parameters cell. For any other notebook naming a table the Project no longer has,
+  leave a box in place of the stop.
+- **A table name in a variable, a loop or an f-string stops the Upgrade, and the fix it gives
+  sends the prod run to dev** (upgrade-stops). With Project.load the stop goes. Without it,
+  change only the fix's words: in place of `run_execute(project.load(name).write(), execute)`,
+  write `project.table(name).write(execute)`, which takes any name. I put that line in the 8.10
+  run, upgraded, and passed DB = mart_prod: the Upgrade passed it, and 3 rows went to mart_prod
+  and none to dev. It needs no dict of loads.
+- **Following the "project has two meanings" fix gives a run that stops at .load, unmarked**
+  (misleading). Project.load makes both versions run. Otherwise the leftover-.load box proposed
+  for the unseen loads covers it; add to this refusal that inside the function the line becomes
+  `proj.table(name).write(execute)`, which gave 8.10's rows when I ran it.
+- **A helper .py in another encoding stops the Upgrade with an error that names no file**
+  (upgrade-stops). The smallest right one is a refusal that names the file and says to save it
+  as UTF-8 and take out its coding line. Reading with tokenize.detect_encoding isn't enough by
+  itself: Upgrade.rewrite always writes UTF-8, so the file would then be UTF-8 under a cp1252
+  coding line and its accents would come out wrong. It must be written back in the encoding it
+  was read in.
+- **A name 9.0 took out, or a helper named tables.py, stops a run at its import, unmarked**
+  (minor). When rewriting `from sqlglot_composer import ...`, box each name public.py no longer
+  has, with the replacement from the CHANGES table; the search outside scheduled_runs/ misses
+  these too. For the helper, one box on `from tables import X` or `import tables` in a run whose
+  folder holds tables.py: rename the helper.
+- **Switching a run to the loop as its box says can move the day it writes back by one**
+  (minor). The one sentence proposed, in the checklist's line on switching: if your tables use
+  today(), write last_day = today() in the Days cell to keep the days you had. I ran it at 02:00
+  UTC: same Hive and rows as 8.10, and the Template's Setup already imports today.
+
+Found while refuting, and part of this ticket:
+
+- Plain Python stops the whole Upgrade when a line starts with %, as when a value is filled in
+  on the next line: `print("writing %s"` then ` % day)`. `without_magics`
+  (sqlglot_composer/upgrades.py:595-601) blanks any line whose first character is % or !, taking
+  the closing bracket with it, so the Upgrade says "Python stopped at line 2. '(' was never
+  closed." about code that is right and ran in 8.10. It does this to helper .py files too, which
+  have no magics, and to a cell with `left = (17` then ` % 5)`. Severity: upgrade-stops, and
+  more likely than x = !cmd, as many people and formatters break lines this way. Fix: never
+  blank lines in a .py file; in a cell, try the text as plain Python first and blank magic lines
+  only if that fails, or only where a statement can start. A table's own logic cell with such a
+  line upgrades fine.
+- A Project whose .gitignore holds *.csv with !admin/registry.csv let through ran from a fresh
+  clone in 8.10 (exit 0, 3 Statements, with no admin/sent.csv in the clone). After the Upgrade a
+  Project is known by admin/log.csv, which that .gitignore drops, and registry.csv is archived,
+  so no CSV is committed. Every build_run in the scheduler's clone then stops with "was run
+  outside a Scheduled run", which isn't the trouble. On the user's own computer it works, so
+  they find out from the scheduler. The update notes don't say that admin/log.csv must be
+  committed. Severity: does-not-run. Fix: say it in the update notes and the checklist, box it
+  when the Project's .gitignore would drop admin/log.csv, and have scheduled_run_notebook
+  (sqlglot_composer/schedule/logs.py:32-58) say that admin/log.csv is missing when the folder is
+  otherwise a Scheduled run's.
+- build_run's refusal of an Admin statement gives a step that can't be done for
+  admin.drop_partitions: it names the Saved table's .change(), whose changes are add_columns,
+  rename, retype, add_partitions and drop_table (sqlglot_composer/saved_tables.py:729-734; the
+  refusal is scheduled_runs.py:607-623). The same write() that build_run refuses is sent whole,
+  its DROP PARTITION included, by project.table("mart_dev.daily_orders").write(execute). This
+  holds for a run newly written in 9.0 as well as an upgraded one. Severity: misleading.
+- The Upgrade writes Project("../..") into every notebook under scheduled_runs/, whatever its
+  depth. For a hand-written run at scheduled_runs/flat.ipynb or
+  scheduled_runs/team/deep/deep.ipynb, started from its own folder, that isn't the Project. Its
+  loads still work, but project.export_project_lineage() says it wrote a page of 0 tables, into
+  scheduled_runs/admin/ for the deeper one and into an admin/ outside the Project for the flat
+  one, where 8.10 wrote the page for 8 tables in the Project. Exit 0 and no box. Severity:
+  minor; the cause is that of the 'two folders up' finding, but with no unusual working folder.
+
 ## Done when
 
 - Every run in the first round's folder for Scheduled runs gives, after the Upgrade, the Hive
