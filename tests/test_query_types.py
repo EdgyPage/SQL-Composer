@@ -16,9 +16,9 @@ import pytest
 from test_one_copy import HIVE, Held, column_of, expression, nodes, ran
 from test_workbook_hive import workbook
 
-from sqlglot_composer.core.writing import read_hive
-from sqlglot_composer.workbooks.formulas import MARK, REFUSED, Note
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.core.writing import read_hive
+from sqlglot_composer.sql_builder.workbooks.formulas import MARK, REFUSED, Note
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
 
 Rows = list[list[object]]
 

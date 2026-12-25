@@ -31,8 +31,8 @@ The baseline file, `.eval-local/baseline.json`, is a list of
 `{"label": "...", "low": 580000, "high": 720000}`: figures the ledger is compared with (8.7's
 orchestration of a ticket cost about 580,000 to 720,000 tokens).
 
-The page is built with `sqlglot_composer/html_page.py`, loads nothing from outside its file,
-and escapes every text it shows.
+The page is built with `sqlglot_composer/sql_builder/html_page.py`, loads nothing from outside
+its file, and escapes every text it shows.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import eval_runs  # noqa: E402
 import eval_sources  # noqa: E402
 
-from sqlglot_composer import html_page  # noqa: E402
+from sqlglot_composer.sql_builder import html_page  # noqa: E402
 
 REPORT_NAME = "report.html"
 COMMITS_NAME = "commits.txt"

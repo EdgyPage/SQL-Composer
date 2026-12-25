@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
-from ..workbooks.formulas import LINES_LABEL, SAVED_LINE_LABEL, WORKED_OUT_LABEL
+from .workbooks.formulas import LINES_LABEL, SAVED_LINE_LABEL, WORKED_OUT_LABEL
 from .pasted import value_text
 
 XML_START = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'

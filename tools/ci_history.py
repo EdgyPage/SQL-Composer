@@ -446,7 +446,7 @@ def report_page(rows: list[dict[str, str]]) -> str:
     # Imported here, not at the top: the push gate, .claude/hooks/drift_gate.py, reads runs.csv
     # with this file under a Python that may lack the Toolbox's libraries.
     sys.path.insert(0, str(ROOT))
-    from sqlglot_composer import html_page
+    from sqlglot_composer.sql_builder import html_page
     walls = [float(row["wall_minutes"]) for row in rows if row["wall_minutes"]]
     # The minutes chart's top: the next 5 minutes past the longest job.
     chart_top = 5 * (int(max(walls, default=0) / 5) + 1)

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .core.refusals import refuse
-from .core.shared import with_variables_filled_in
+from .sql_builder.core.shared import with_variables_filled_in
 from .project_files import REGISTRY, UNFINISHED, nearest_folder_holding, open_csv_log
 
 # The one log of a Project (B11), and the file a folder is a Project of 9 by.

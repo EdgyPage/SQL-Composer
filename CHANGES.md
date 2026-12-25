@@ -173,7 +173,9 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   `onboarding.convert("job_teams", file="outputs/job_teams.hql", query=query)` makes a table of;
   the same as text; and the drawing as an Excel file, a Formula workbook, which it opens again. It
   writes over a file only after a second press that names it. It never reads your warehouse, so a
-  person with no connection can use it. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
+  person with no connection can use it. To give a person SQL Builder and nothing else, copy its
+  folder alone, `sqlglot_composer/sql_builder/`, into a repo of its own: its `README.md` says how,
+  and there `from sql_builder import SQLBuilder` brings it. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
   without it, the cell says what to ask your workspace's owner for. If your Project has
   `admin/builder.html`, the page an earlier 9.0 drew in, or a `.drawing.json` beside a
   table's file, `project.upgrade()` moves it to `admin/removed/`.

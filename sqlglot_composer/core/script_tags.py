@@ -22,10 +22,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .refusals import refuse
-from .shared import HIVE_VARIABLE
+from ..sql_builder.core.shared import HIVE_VARIABLE
 from .tables import Column, python_text
-from .trees import Node
-from .writing import tag_value_problem
+from ..sql_builder.core.trees import Node
+from ..sql_builder.core.writing import tag_value_problem
 
 if TYPE_CHECKING:  # run_values.py imports this file, so only the hint reads it here
     from .run_values import Hivevar

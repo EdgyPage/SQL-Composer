@@ -18,13 +18,13 @@ from sqlglot_composer import (
 )
 from sqlglot_composer.admin import create_table
 from sqlglot_composer.core.describe import StandIn, show_partitions
-from sqlglot_composer.core.writing import read_hive, sql_text
+from sqlglot_composer.sql_builder.core.writing import read_hive, sql_text
 from sqlglot_composer.python_steps import saving_hive
 from sqlglot_composer.sql_builder.drawing import Drawing, Shape
 from sqlglot_composer.sql_builder.hive_reader import read_drawing
 from sqlglot_composer.sql_builder.hive_taken import drawing_of
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 odd = Table("ops._raw_runs", columns={"_c0": "bigint", "status": "string", "_dt": "string"},
             partitioned_by=["_dt"], location="/data/your_team/_raw_runs")

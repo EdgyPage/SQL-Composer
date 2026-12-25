@@ -187,7 +187,7 @@ def test_the_workbook_reader_may_import_the_standard_library_alone(tmp_path: Pat
     """copilot/workbook_text.py loads it alone, by the folder's path (Toolbox 8.9, ticket 01):
     pandas, or a file of its own folder, would stop the script."""
     reader = toolbox_registry.WORKBOOK_READER
-    (tmp_path / reader).parent.mkdir(exist_ok=True)
+    (tmp_path / reader).parent.mkdir(parents=True)
     (tmp_path / reader).write_text(
         "import re\nimport pandas\nfrom . import shared\nfrom .tables import Column\n",
         encoding="utf-8")
@@ -219,17 +219,19 @@ def test_the_upgrade_alone_reads_older_conversions_from_onboarding(tmp_path: Pat
 
 # The engine, settled in toolbox-9-build ticket 02's first phase from the registry: the modules
 # that turn the user's logic into Hive (planning 08 Q1), and every one of the folder's files
-# they import at their top, so the engine stands whole in core/; the Decisions module, which
-# tables.py reads three constants from, is the shell's (the spec), and stays at the top.
-ENGINE = ("__init__.py", "calculations.py", "clauses.py", "conditions.py", "describe.py",
-          "engine.py", "hive_types.py", "joins.py", "keys.py", "kinds.py", "lean_hive.py",
-          "refusals.py", "run_values.py", "script_tags.py", "shared.py", "stacking.py",
-          "tables.py", "trees.py", "windows.py", "writing.py")
+# they import at their top. Those SQL Builder stands on too are in sql_builder/core/
+# (toolbox-9-build ticket 65), so sql_builder/ works copied out alone.
+ENGINE = ("__init__.py", "calculations.py", "clauses.py", "compared_hive.py",
+          "conditions.py", "describe.py", "joins.py", "keys.py", "kinds.py", "refusals.py",
+          "run_values.py", "script_tags.py", "stacking.py", "tables.py", "windows.py")
+UNDER_BOTH = ("__init__.py", "engine.py", "hive_types.py", "lean_hive.py", "shared.py",
+              "trees.py", "writing.py")
 
 
 def test_the_engine_is_the_settled_list_of_core_files() -> None:
     assert toolbox_registry.CORE == "core"
     assert sorted(toolbox_registry.CORE_FILES) == sorted(ENGINE)
+    assert sorted(toolbox_registry.SQL_BUILDER_CORE_FILES) == sorted(UNDER_BOTH)
 
 
 def test_core_holds_exactly_the_engine() -> None:
@@ -239,7 +241,8 @@ def test_core_holds_exactly_the_engine() -> None:
 
 
 def test_no_engine_module_is_left_at_the_folders_top() -> None:
-    assert [name for name in ENGINE if name != "__init__.py" and (FOLDER / name).exists()] == []
+    assert [name for name in ENGINE + UNDER_BOTH
+            if name != "__init__.py" and (FOLDER / name).exists()] == []
 
 
 def test_each_public_name_of_the_engine_comes_from_core() -> None:
@@ -271,7 +274,7 @@ def test_the_admin_log_is_one_low_module() -> None:
     log = toolbox_module("project_log")
     assert [name for name in LOG_NAMES if not hasattr(log, name)] == []
     above = [name for name in toolbox_registry._imported_relatively(path)
-             if name.lstrip(".").split(".")[0] not in ("core", "project_files")]
+             if name.lstrip(".").split(".")[0] not in ("core", "sql_builder", "project_files")]
     assert above == []
 
 
@@ -441,8 +444,8 @@ def test_each_thing_moved_out_of_the_old_shell_has_one_home(name: str, home: str
 
 
 # Where toolbox-9-build ticket 49 puts each module that stood at the top only while 8.x's shell
-# read it. onboarding/ holds the one reader of someone else's Hive. workbooks/ holds the
-# workbook modules, as sql_builder/ reads them too and may not import onboarding/.
+# read it. onboarding/ holds the one reader of someone else's Hive. sql_builder/workbooks/
+# holds the workbook modules (ticket 65), as SQL Builder may import nothing outside its folder.
 WORKBOOKS = ("builder_answers", "check", "formula_reader", "formulas", "hive", "m_reader",
              "pivot_hive", "power_query", "reader", "totals")
 MOVED_IN_49 = {
@@ -451,7 +454,7 @@ MOVED_IN_49 = {
     "converting.py": "onboarding/converting.py",
     "pivot_filters.py": "onboarding/pivot_filters.py",
     "workbook_conversion.py": "onboarding/workbook_conversion.py",
-    **{f"workbook_{name}.py": f"workbooks/{name}.py" for name in WORKBOOKS},
+    **{f"workbook_{name}.py": f"sql_builder/workbooks/{name}.py" for name in WORKBOOKS},
 }
 
 
@@ -465,13 +468,15 @@ def test_a_module_that_moved_is_in_its_folder_alone(before: str, now: str) -> No
 @pytest.mark.parametrize("folder", toolbox_registry.SUBFOLDERS)
 def test_each_subfolder_holds_exactly_its_files(folder: str) -> None:
     present = {path.name for path in (FOLDER / folder).iterdir() if path.name != "__pycache__"}
-    assert present == set(toolbox_registry.SUBFOLDERS[folder])
+    inside = {name.removeprefix(f"{folder}/") for name in toolbox_registry.SUBFOLDERS
+              if name.startswith(f"{folder}/")}
+    assert present == set(toolbox_registry.SUBFOLDERS[folder]) | inside
 
 
 def test_workbooks_holds_the_workbook_modules_alone() -> None:
-    assert sorted(toolbox_registry.SUBFOLDERS.get("workbooks", ())) == sorted(
+    assert sorted(toolbox_registry.SUBFOLDERS.get("sql_builder/workbooks", ())) == sorted(
         ["__init__.py", *(f"{name}.py" for name in WORKBOOKS)])
-    assert toolbox_registry.WORKBOOK_READER == "workbooks/reader.py"
+    assert toolbox_registry.WORKBOOK_READER == "sql_builder/workbooks/reader.py"
 
 
 # Each name ticket 49 moves by itself, with the one file that defines it. TAG, NAME and SOURCE,
@@ -531,12 +536,14 @@ def test_a_scheduled_run_is_always_built_in_a_project() -> None:
 
 
 def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:
-    """A file in core/ is read as one at the top is: sqlglot in writing.py, not in
+    """A file in a subfolder is read as one at the top is: sqlglot in writing.py, not in
     clauses.py."""
     core = tmp_path / toolbox_registry.CORE
     core.mkdir()
-    (core / "writing.py").write_text("import sqlglot\nfrom ..decisions import GUESSED\n",
-                                     encoding="utf-8")
+    under_both = tmp_path / toolbox_registry.SQL_BUILDER_CORE
+    under_both.mkdir(parents=True)
+    (under_both / "writing.py").write_text("import sqlglot\nfrom .shared import in_words\n",
+                                           encoding="utf-8")
     (core / "clauses.py").write_text("import sqlglot\nfrom .tables import Column\n",
                                      encoding="utf-8")
     assert toolbox_registry.imports_outside(tmp_path) == [
@@ -544,9 +551,9 @@ def test_a_core_file_is_held_to_what_it_may_import(tmp_path: Path) -> None:
 
 
 def test_a_toolbox_module_is_found_by_name_wherever_it_is() -> None:
-    """Tests find a file by its name alone, as "writing", in core/ or at the top."""
+    """Tests find a file by its name alone, as "writing", in a subfolder or at the top."""
     assert toolbox_module("writing").__name__ == (
-        f"{toolbox_registry.FOLDER}.{toolbox_registry.CORE}.writing")
+        f"{toolbox_registry.FOLDER}.sql_builder.core.writing")
     assert toolbox_module("project").__name__ == f"{toolbox_registry.FOLDER}.project"
 
 

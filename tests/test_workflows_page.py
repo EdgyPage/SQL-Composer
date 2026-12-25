@@ -5,8 +5,8 @@ for each hand-off, and, for each, the one call that does it and its common tripp
 In 9 a Workflow is one action the user calls, so the page draws the actions the README's
 "The Workflows" lists, and SQL Builder, which draws a table for one of them. The page is
 written by `tools/workflows_page.py`, built with the page module,
-`sqlglot_composer/html_page.py`. It is committed and ships beside the how-to page, so these
-tests read the committed copy, and one fails if writing it again would change it.
+`sqlglot_composer/sql_builder/html_page.py`. It is committed and ships beside the how-to page,
+so these tests read the committed copy, and one fails if writing it again would change it.
 """
 
 from __future__ import annotations

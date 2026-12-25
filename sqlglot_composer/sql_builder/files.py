@@ -14,8 +14,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TextIO
 
-from ..core.shared import in_words, singular_or_plural
-from ..core.trees import simple_name
+from .core.shared import in_words, singular_or_plural
+from .core.trees import simple_name
 from .drawing import CannotDraw, SampleFile
 from .pasted import separator_of
 

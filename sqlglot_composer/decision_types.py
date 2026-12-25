@@ -11,7 +11,7 @@ import ast
 import re
 from enum import StrEnum
 
-from .core.shared import split_table_name
+from .sql_builder.core.shared import split_table_name
 
 
 class PivotFilterAnswer(StrEnum):

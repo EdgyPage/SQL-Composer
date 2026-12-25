@@ -45,8 +45,8 @@ from .core.refusals import (
 )
 from .core.run_values import hivevars_given, values_given
 from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
-from .core.shared import (counted, in_words, items_of, python_literal, singular_or_plural,
-                          with_article)
+from .sql_builder.core.shared import (counted, in_words, items_of, python_literal,
+                                      singular_or_plural, with_article)
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
 from .table_logic import (
     LOGIC_FUNCTION, arguments_needed, marking_what_it_gives, writes_of,

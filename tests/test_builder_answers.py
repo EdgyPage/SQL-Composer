@@ -1,10 +1,10 @@
 """What the Toolbox answers SQL Builder (toolbox-9-build tickets 58 and 64, ADR 0019).
 
 SQL Builder works out neither the Hive nor the rows itself. It hands
-`workbooks/builder_answers.py` the workbook it would save, and shows what comes back.
-`answer(workbook, asked)` takes the workbook's bytes and JSON,
-{"database": the one database every table starts with, "names": {a pasted table:
-{"database", "table"}}}, and gives JSON:
+`sql_builder/workbooks/builder_answers.py` the workbook it would save, and shows what comes
+back. `answer(workbook, asked)` takes the workbook's bytes and JSON, {"database": the one
+database every table starts with, "names": {a pasted table: {"database", "table"}}}, and gives
+JSON:
 
 - `problem`: why the workbook couldn't be read, or "";
 - `refused`: what the converter refused, in plain words;

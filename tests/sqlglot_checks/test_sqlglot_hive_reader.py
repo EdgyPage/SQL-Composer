@@ -36,8 +36,8 @@ from excel_eval_tasks import TASKS
 from formula_workbook import saved
 
 from sqlglot_composer import SQLBuilder
-from sqlglot_composer.core.writing import read_hive, sql_text
-from sqlglot_composer.hive_executor import run_on_executor
+from sqlglot_composer.sql_builder.core.writing import read_hive, sql_text
+from sqlglot_composer.sql_builder.hive_executor import run_on_executor
 from sqlglot_composer.onboarding.workbook_conversion import workbook_finals
 from sqlglot_composer.sql_builder.drawing import CannotDraw, Drawing, Shape
 from sqlglot_composer.sql_builder.hive_check import CannotTell, gives_the_same_rows
@@ -46,7 +46,7 @@ from sqlglot_composer.sql_builder.hive_taken import (
     drawing_of, said_of, tables_known, workbook_results,
 )
 from sqlglot_composer.sql_builder.pasted import PastedTable, pasted_text
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 TESTS = Path(__file__).resolve().parents[1]
 RUNS = "run_id,job_id,status,mins,dt"

@@ -24,8 +24,8 @@ import numpy as np
 import pandas as pd
 
 from . import describe, kinds
-from .hive_types import STRING_TYPES, hive_type_name, is_ordered
-from .shared import (
+from ..sql_builder.core.hive_types import STRING_TYPES, hive_type_name, is_ordered
+from ..sql_builder.core.shared import (
     escaped_literal,
     is_written_as_a_number,
     number_read_from,
@@ -34,7 +34,7 @@ from .shared import (
     whole_number_read_from,
     with_article,
 )
-from .writing import hive_text, readable_text
+from ..sql_builder.core.writing import hive_text, readable_text
 from .refusals import (
     CONTROL_CHARACTERS,
     arguments_of,
@@ -48,7 +48,7 @@ from .refusals import (
     refuse_removed_arguments,
     repeated,
 )
-from .trees import (
+from ..sql_builder.core.trees import (
     ARITHMETIC,
     SIMPLE_NAME,
     Node,

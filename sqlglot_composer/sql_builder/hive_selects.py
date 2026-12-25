@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 
 from sqlglot import exp
 
-from ..core.writing import sql_text
-from ..workbooks import builder_answers
-from ..workbooks.power_query import JOIN_KINDS, ROWS_BEFORE
+from .core.writing import sql_text
+from .workbooks import builder_answers
+from .workbooks.power_query import JOIN_KINDS, ROWS_BEFORE
 from .drawing import CannotDraw, Line
 from .hive_formulas import filter_conditions, formula_of, totals_as_formulas
 from .hive_names import HIVES_OWN_COLUMNS, NamedQuery, own_parts, own_queries

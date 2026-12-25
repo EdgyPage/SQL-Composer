@@ -22,8 +22,8 @@ from test_workbook_power_query import QUERY_TASKS
 import excel_eval
 import formula_workbook
 from excel_eval_tasks import BY_ID, TASKS
-from sqlglot_composer.workbooks import hive as workbook_hive
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.workbooks import hive as workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 PIVOT_TASKS = tuple(task.id for task in TASKS if task.workbook.pivots)
 

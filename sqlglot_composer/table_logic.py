@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NoReturn
 from .core import kinds
 from .core.clauses import Statement
 from .core.refusals import refuse
-from .core.shared import in_words, items_of
+from .sql_builder.core.shared import in_words, items_of
 from .notebooks import LOGIC, logic_cell
 from .project_files import LOGIC_OF, project_root, table_notebook
 from .project_shared import table_name_parts

@@ -30,7 +30,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
-from .. import html_page, unchecked
+from .. import unchecked
+from ..sql_builder import html_page
 from ..core import kinds
 from ..core.clauses import Statement
 from .graph import (changed_in_python, hive_of, names_in_a_loop,
@@ -42,7 +43,7 @@ from ..project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
 from ..python_steps import PythonStep
 from ..core.refusals import refuse
 from ..core.run_values import stand_ins
-from ..core.shared import counted, in_words, python_literal, shortened
+from ..sql_builder.core.shared import counted, in_words, python_literal, shortened
 from ..unchecked import SessionSettings, UncheckedStatement, inline_code
 from ..project_shared import one_line_message
 from ..table_logic import load, run_logic, writes_of

@@ -11,7 +11,7 @@ import pandas as pd
 from .. import project, saved_tables
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
-from ..core.shared import counted, escaped_literal, python_literal, split_table_name
+from ..sql_builder.core.shared import counted, escaped_literal, python_literal, split_table_name
 from ..decision_types import location_under
 from ..project_databases import database_name, file_format_of, location_root
 from .files import (

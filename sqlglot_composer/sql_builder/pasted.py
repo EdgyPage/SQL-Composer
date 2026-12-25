@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from ..workbooks.formulas import PLAIN_NAME
+from .workbooks.formulas import PLAIN_NAME
 
 # The largest whole number a cell of Excel holds exactly, as a float does.
 LARGEST_WHOLE = 2 ** 53 - 1

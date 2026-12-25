@@ -18,8 +18,8 @@ from dataclasses import dataclass, field, replace
 from sqlglot import exp
 from sqlglot.errors import UnsupportedError
 
-from ..core.writing import read_hive, sql_text
-from ..workbooks import builder_answers
+from .core.writing import read_hive, sql_text
+from .workbooks import builder_answers
 from .drawing import CannotDraw, Drawing, Line, is_line_name
 from .hive_check import CannotTell, gives_the_same_rows
 from .hive_formulas import is_same_value, with_reserved_names_quoted

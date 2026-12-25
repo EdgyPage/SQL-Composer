@@ -10,7 +10,7 @@ import ast
 from pathlib import Path
 
 from .core.refusals import refuse
-from .core.shared import escaped_literal, in_words, python_literal, split_table_name
+from .sql_builder.core.shared import escaped_literal, in_words, python_literal, split_table_name
 from .core.tables import FILE_FORMATS
 from .decision_types import PLACEHOLDER_WORD
 from .project_files import file_text, found_or_refused, working_folder

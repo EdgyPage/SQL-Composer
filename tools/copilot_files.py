@@ -64,8 +64,8 @@ import toolbox_registry  # noqa: E402
 
 import sqlglot_composer  # noqa: E402
 from sqlglot_composer import admin  # noqa: E402
-from sqlglot_composer.core.shared import in_words  # noqa: E402
-from sqlglot_composer.workbooks import formulas, pivot_hive, power_query, totals  # noqa: E402
+from sqlglot_composer.sql_builder.core.shared import in_words  # noqa: E402
+from sqlglot_composer.sql_builder.workbooks import (formulas, pivot_hive, power_query, totals)  # noqa: E402
 
 SOURCES = ROOT / "tools" / "copilot_sources"
 COPILOT = ROOT / "copilot"

@@ -26,7 +26,8 @@ from types import FrameType
 from typing import NamedTuple, NoReturn
 
 # unchecked.now is read through its module, never imported, so patching it pins every clock.
-from .. import html_page, unchecked
+from .. import unchecked
+from ..sql_builder import html_page
 from ..core import kinds
 from ..core.clauses import Statement, derived_tables
 from ..core.conditions import Condition
@@ -35,14 +36,14 @@ from ..python_steps import PythonStep, step_about, step_line, step_place, step_t
 from ..core.refusals import refuse
 from ..running import (hivevar_values, name_in, settings_needed, statement_tree,
                        statements_within, to_hive)
-from ..core.shared import in_words, possessive, shortened, singular_or_plural
+from ..sql_builder.core.shared import in_words, possessive, shortened, singular_or_plural
 from ..core.stacking import STACK_HOW, nth
 from ..core.tables import Table, is_unchecked, readable
-from ..core.trees import Node, rows_text, unchecked_calls
+from ..sql_builder.core.trees import Node, rows_text, unchecked_calls
 from ..unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
                          tables_read_and_written)
 from ..core.windows import call_of
-from ..core.writing import hive_text
+from ..sql_builder.core.writing import hive_text
 from ..project_files import project_folder, table_stem
 
 

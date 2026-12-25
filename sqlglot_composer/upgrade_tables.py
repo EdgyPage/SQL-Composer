@@ -18,7 +18,7 @@ from typing import NoReturn
 
 from . import project_files
 from .core.refusals import refuse
-from .core.shared import split_table_name
+from .sql_builder.core.shared import split_table_name
 from .notebooks import LOGIC, first_line, read_cells
 
 # Each comment a Table reference of 8.13 holds above a Decision's lines, which the Upgrade to 9

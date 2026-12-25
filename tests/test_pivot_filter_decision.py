@@ -24,12 +24,12 @@ from sqlglot_composer.onboarding.pivot_filters import (
     answer_problem, layer_counts, layers_in_words, pivot_filter_keys, pivot_filters_in,
     table_slices,
 )
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.pivot_hive import (
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.pivot_hive import (
     HIDDEN_ITEMS, REPORT_FILTER, SLICER, TIMELINE, TOP_FILTER, ConvertedPivotFilter,
     pivot_filters,
 )
-from sqlglot_composer.workbooks.reader import read_workbook
+from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "workbook_text"
 STATUSES = ("FAILED", "SUCCESS", "TEST", None)

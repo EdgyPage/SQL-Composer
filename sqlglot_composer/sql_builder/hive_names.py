@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from ..core.shared import in_words
-from ..core.writing import read_hive, sql_text
-from ..workbooks.formulas import LINES_LABEL
+from .core.shared import in_words
+from .core.writing import read_hive, sql_text
+from .workbooks.formulas import LINES_LABEL
 from .drawing import SETTINGS_NAMES, CannotDraw
 from .hive_formulas import bare_sql
 from .pasted import PastedTable, is_plain, name_among, unused_name

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from sqlglot_composer.core.trees import Node, combined, has_aggregate, plain_name
+from sqlglot_composer.sql_builder.core.trees import Node, combined, has_aggregate, plain_name
 
 
 def column(name: str, table: str = "t") -> Node:

@@ -18,10 +18,10 @@ points; each links its how-to for the rest.
   (`HAND_OFFS`) and **the tripping points** (`TRIPPING_POINTS`) are written here by hand, the
   tripping points drawn from the usability rounds' findings in
   `.eval-local/usability/results.md`: what tripped a run, said as what to do.
-- **The page** is built with the page module, `sqlglot_composer/html_page.py`: its tokens, base
-  CSS, legend and drawing script, which lights up a box's path when it is clicked. Its own
-  script shows the clicked box's part of the side panel. With scripts off, every part shows,
-  one under another.
+- **The page** is built with the page module, `sqlglot_composer/sql_builder/html_page.py`: its
+  tokens, base CSS, legend and drawing script, which lights up a box's path when it is clicked.
+  Its own script shows the clicked box's part of the side panel. With scripts off, every part
+  shows, one under another.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import toolbox_registry  # noqa: E402
 
-from sqlglot_composer import html_page  # noqa: E402
+from sqlglot_composer.sql_builder import html_page  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE_PATH = ROOT / toolbox_registry.DOCS_ON_DEV / "workflows.html"

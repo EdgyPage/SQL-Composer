@@ -1,10 +1,10 @@
 """A Formula workbook's PivotTables written as Hive by the Toolbox (Toolbox 8.9, ticket 06; ADR
 0016).
 
-`sqlglot_composer/workbooks/pivot_hive.py` writes each pivot as its rules with their IDs say
-(PR, PV, PC, PL, PF, PG, PS, PN and PX), the IDs Copilot file 20 gives the same Hive by. Each
-test names the rule it holds, so ticket 13 can tie each ID to its test: the pivot gives the Hive
-the rule gives, compared as sqlglot writes both.
+`sqlglot_composer/sql_builder/workbooks/pivot_hive.py` writes each pivot as its rules with their
+IDs say (PR, PV, PC, PL, PF, PG, PS, PN and PX), the IDs Copilot file 20 gives the same Hive by.
+Each test names the rule it holds, so ticket 13 can tie each ID to its test: the pivot gives the
+Hive the rule gives, compared as sqlglot writes both.
 
 The strongest test is the rows: each pivot fixture's final, run by ticket 09's Workbook check
 over the workbook's own Tables, gives the value each of the pivot's body cells stored, cell by
@@ -33,10 +33,10 @@ import sqlglot
 import sqlglot.executor
 from sqlglot import exp
 
-from sqlglot_composer.workbooks import hive as workbook_hive
-from sqlglot_composer.workbooks import pivot_hive as workbook_pivot_hive
-from sqlglot_composer.workbooks.check import FinalHive, check_workbook
-from sqlglot_composer.workbooks.formulas import (
+from sqlglot_composer.sql_builder.workbooks import hive as workbook_hive
+from sqlglot_composer.sql_builder.workbooks import pivot_hive as workbook_pivot_hive
+from sqlglot_composer.sql_builder.workbooks.check import FinalHive, check_workbook
+from sqlglot_composer.sql_builder.workbooks.formulas import (
     LEFT_ALONE,
     MARK,
     REFUSED,
@@ -44,7 +44,7 @@ from sqlglot_composer.workbooks.formulas import (
     Book,
     Note,
 )
-from sqlglot_composer.workbooks.pivot_hive import (
+from sqlglot_composer.sql_builder.workbooks.pivot_hive import (
     HIDDEN_ITEMS,
     REPORT_FILTER,
     SLICER,
@@ -53,7 +53,7 @@ from sqlglot_composer.workbooks.pivot_hive import (
     ConvertedPivotFilter,
     pivot_pieces,
 )
-from sqlglot_composer.workbooks.reader import (
+from sqlglot_composer.sql_builder.workbooks.reader import (
     DAX_MEASURE,
     EXCEL_TABLE,
     OLAP,
@@ -64,7 +64,7 @@ from sqlglot_composer.workbooks.reader import (
     Workbook,
     read_workbook,
 )
-from sqlglot_composer.core.writing import read_hive, sql_text
+from sqlglot_composer.sql_builder.core.writing import read_hive, sql_text
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools")]

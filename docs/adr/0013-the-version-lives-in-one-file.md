@@ -1,7 +1,9 @@
 # The Toolbox's version lives in one file, with each file's hash
 
 Status: accepted 2026-10-26, to be built by Toolbox 7.2; replaces v2's per-file version line
-and line-1 export stamp (`.scratch/sql-composer-v2/issues/05-how-does-the-toolbox-survive-an-overwrite-install.md`)
+and line-1 export stamp (`.scratch/sql-composer-v2/issues/05-how-does-the-toolbox-survive-an-overwrite-install.md`);
+since Toolbox 9, `sql_builder/version.txt` says the same version for a copy of that folder alone, and
+a test holds the two the same (ADR 0021)
 
 Since v2 every Python file of the Toolbox has carried `TOOLBOX_VERSION = "7.1"`, and the export
 has written a line 1 into every file, `# sqlglot Composer 7.1, exported ... - generated from dev,

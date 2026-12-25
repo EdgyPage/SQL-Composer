@@ -1,8 +1,8 @@
 """One copy of the converter's rules (Toolbox 9, ticket 60).
 
 The Toolbox converts the workbook SQL Builder saves, and the Workbook check runs the Hive
-on sqlglot's executor. SQL Builder shows both, by `workbooks/builder_answers.py`, and works
-nothing out itself (tickets 58 and 64). Three things are held here:
+on sqlglot's executor. SQL Builder shows both, by `sql_builder/workbooks/builder_answers.py`,
+and works nothing out itself (tickets 58 and 64). Three things are held here:
 
 - **Hive's own answers.** `HIVE_SAYS` lists what Hive 3.1.3 gives, each line with the place in
   its source that says so. `HIVE` writes those functions out as the source does, apart from the
@@ -46,20 +46,20 @@ from random_chains import (
 )
 from test_workbook_hive import workbook
 
-from sqlglot_composer.core.shared import number_read_from
-from sqlglot_composer.core.writing import read_hive, sql_text
-from sqlglot_composer.hive_executor import run_on_executor
-from sqlglot_composer.workbooks.builder_answers import answer
-from sqlglot_composer.workbooks.check import (
+from sqlglot_composer.sql_builder.core.shared import number_read_from
+from sqlglot_composer.sql_builder.core.writing import read_hive, sql_text
+from sqlglot_composer.sql_builder.hive_executor import run_on_executor
+from sqlglot_composer.sql_builder.workbooks.builder_answers import answer
+from sqlglot_composer.sql_builder.workbooks.check import (
     WORKED_OUT_LABEL,
     WORKBOOK_FUNCTIONS,
     CheckedFinal,
     FinalHive,
     check_workbook,
 )
-from sqlglot_composer.workbooks.formulas import MARK, REFUSED, Note
-from sqlglot_composer.workbooks.hive import hive_texts, workbook_hive
-from sqlglot_composer.workbooks.reader import Workbook, read_workbook
+from sqlglot_composer.sql_builder.workbooks.formulas import MARK, REFUSED, Note
+from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
+from sqlglot_composer.sql_builder.workbooks.reader import Workbook, read_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
 Functions = dict[str, Callable[..., object]]

@@ -20,7 +20,7 @@ import pytest
 from conftest import project_on_the_path
 
 from sqlglot_composer import Table as TableReference
-from sqlglot_composer.checks import git_hash
+from sqlglot_composer.sql_builder.checks import git_hash
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.project import Project
 

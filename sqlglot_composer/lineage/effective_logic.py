@@ -36,9 +36,9 @@ from ..core.run_values import stand_ins
 from ..core.script_tags import SCRIPT_TAG
 from ..core.tables import Table, is_unchecked
 from .. import project, scheduled_runs, saved_tables
-from ..core.trees import Node
+from ..sql_builder.core.trees import Node
 from ..unchecked import UncheckedStatement
-from ..core.writing import hive_text
+from ..sql_builder.core.writing import hive_text
 from ..project_shared import one_line_message
 from ..table_files import reference_columns
 from ..table_logic import writes_of

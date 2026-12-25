@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, NoReturn
 import pandas as pd
 
 from . import _FOLDER
-from .core import kinds, writing
-from .core.writing import NEW_ROWS
+from .core import kinds
+from .sql_builder.core import writing
+from .sql_builder.core.writing import NEW_ROWS
 from .core.clauses import Clause, Statement, derived_tables, stack_steps
 from .core.conditions import Condition
 from .core.joins import HOW, anti_join_tests, broadcast
@@ -40,7 +41,7 @@ from .core.refusals import (
 )
 from .project_files import BUILDING_BLOCK, TABLE_FOLDER
 from .core.run_values import HIVEVAR_IN_HIVE, note_read, refuse_failed_run_values
-from .core.shared import counted, in_words, with_variables_filled_in
+from .sql_builder.core.shared import counted, in_words, with_variables_filled_in
 from .core.stacking import STACK_HOW
 from .core.tables import (
     Column,
@@ -51,7 +52,7 @@ from .core.tables import (
     source,
     table_node,
 )
-from .core.trees import Node, combined, number, unchecked_calls
+from .sql_builder.core.trees import Node, combined, number, unchecked_calls
 from .unchecked import (
     SHIPPED,
     SessionSettings,

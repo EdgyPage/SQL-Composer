@@ -16,7 +16,7 @@ import sqlglot
 from sqlglot import exp
 
 from sqlglot_composer import engine
-from sqlglot_composer.hive_executor import (
+from sqlglot_composer.sql_builder.hive_executor import (
     HIVE_DAYS,
     MissingPart,
     NtileWithNoParts,
@@ -25,7 +25,7 @@ from sqlglot_composer.hive_executor import (
     run_on_executor,
 )
 from sqlglot_composer.core.refusals import four_part_message, refuse
-from sqlglot_composer.core.shared import in_words
+from sqlglot_composer.sql_builder.core.shared import in_words
 from sqlglot_composer.core.tables import Table
 
 

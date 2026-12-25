@@ -827,7 +827,8 @@ you, and makes the folder if there is none. Add a shape for each step, then pres
 drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
 file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. To change a query you have already, paste it at
 **Read SQL**, or open its `.hql` file or a Formula workbook there, and press **Draw this SQL**: it is
-shown as steps, in as many lines as it takes, checked against your SQL, and **Put it in my drawing** makes it yours to change. For the latest run of each job, add **Keep the first rows
+shown as steps, in as many lines as it takes, checked against your SQL, and **Put it in my drawing** makes it yours to change. To give someone SQL Builder without the rest of the
+Toolbox, copy the folder `sqlglot_composer/sql_builder/` into a repo of its own, as its `README.md` says. For the latest run of each job, add **Keep the first rows
 of each group**; for a running total, a rank, a row number or the group's total beside every row, add
 **Compare with its group**. To work out two results and join them, press **Add a line**: a line of
 steps starts from a table or from another line, and a Join takes either. It needs the package `ipywidgets`, which the Toolbox itself doesn't:
@@ -1118,7 +1119,7 @@ What an Upgrade does:
 How-to:
 [Upgrade your Project to a new Toolbox version](../docs/how_to.html#upgrade_your_project_to_a_new_toolbox_version).
 
-When it is imported, the folder checks itself against its `version.txt`, the one file that
+When it is imported, the folder checks itself against its `version.txt`, which
 names its version and lists each of its files:
 
 - If a file is missing or extra, if `version.txt` is missing or unreadable, or if this Python or

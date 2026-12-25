@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, NoReturn
 from .conditions import Condition
 from .refusals import guard_full_join_then_where, refuse, warning_unchecked_where_on_kept_rows
 from .tables import Table
-from .trees import Node, and_parts, checked_columns
+from ..sql_builder.core.trees import Node, and_parts, checked_columns
 
 if TYPE_CHECKING:
     from .clauses import Clause, Statement  # only for a hint: clauses.py imports this file

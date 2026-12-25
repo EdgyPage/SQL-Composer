@@ -1,8 +1,8 @@
-"""What sqlglot Composer runs on: the sqlglot it needs.
+"""What sqlglot Composer, and SQL Builder alone, run on: the sqlglot they need.
 
-`__init__.py` calls `check_installed()` as soon as it knows the folder is whole, before it
-imports any other file. This file imports sqlglot only inside its functions, so it can be
-imported to check sqlglot before sqlglot is trusted.
+The folder's `__init__.py` calls `check_installed()` as soon as it knows the folder is whole,
+before it imports any other file. This file imports sqlglot only inside its
+functions, so it can be imported to check sqlglot before sqlglot is trusted.
 """
 
 from __future__ import annotations
@@ -47,51 +47,54 @@ def _numbers(text: str) -> tuple[int, ...] | None:
     return tuple(int(n) for n in found.groups()) if found else None
 
 
-# Where sqlglot is missing or out of the range, the one the Toolbox is tested on.
-_INSTALL_TESTED = ("Install the sqlglot sqlglot Composer is tested on from a notebook cell "
-                   f'with %pip install "sqlglot=={_dotted(_PIN)}", then restart '
-                   "the kernel.")
 _NO_INSTALLING = "If you can't install packages, ask whoever looks after your environment."
 
 
-def check_installed() -> None:
-    """Refuse a sqlglot outside the supported range, or one that behaves differently."""
+def _install_tested(product: str) -> str:
+    """The fix where sqlglot is missing or out of the range: the one `product` is tested on."""
+    return (f"Install the sqlglot {product} is tested on from a notebook cell with %pip "
+            f'install "sqlglot=={_dotted(_PIN)}", then restart the kernel. {_NO_INSTALLING}')
+
+
+def check_installed(product: str) -> None:
+    """Refuse a sqlglot outside the supported range, or one that behaves differently. `product`
+    is what is being imported, "sqlglot Composer" or, copied out alone, "SQL Builder"."""
     try:
         import sqlglot
     except ImportError:
         sqlglot = None
     if sqlglot is None:
         _stop_import(
-            what="sqlglot Composer needs sqlglot, and this Python can't import it.",
-            why="sqlglot Composer writes every Statement as Hive through sqlglot, and reads "
+            what=f"{product} needs sqlglot, and this Python can't import it.",
+            why=f"{product} writes every Statement as Hive through sqlglot, and reads "
             "the Hive back to check it, so it can't build anything without it.",
-            fix=f"{_INSTALL_TESTED} {_NO_INSTALLING}",
+            fix=_install_tested(product),
         )
     found = getattr(sqlglot, "__version__", "unknown")
     version = _numbers(found)
     if version is None or not _LOWEST <= version < _BELOW:
         _stop_import(
-            what=f"sqlglot Composer needs sqlglot {_dotted(_LOWEST)} or newer, below "
+            what=f"{product} needs sqlglot {_dotted(_LOWEST)} or newer, below "
             f"{_dotted(_BELOW)}, and this Python has sqlglot {found}.",
-            why="sqlglot Composer works only with that range of sqlglot, and is tested on "
+            why=f"{product} works only with that range of sqlglot, and is tested on "
             f"{_dotted(_PIN)}. Another sqlglot can write Hive differently, so a "
             "Statement could come out wrong without anything saying so.",
-            fix=f"{_INSTALL_TESTED} {_NO_INSTALLING}",
+            fix=_install_tested(product),
         )
     problems = _sqlglot_behaviour()
     if problems:
         _stop_import(
             what=f"sqlglot {found} is in the supported range, but behaves differently: "
             + "; ".join(problems) + ". Nothing has been built or sent.",
-            why="sqlglot Composer relies on this behaviour to write Hive safely, so a "
+            why=f"{product} relies on this behaviour to write Hive safely, so a "
             "Statement could come out wrong.",
-            fix="Install again the sqlglot version that sqlglot Composer is tested on, from "
+            fix=f"Install again the sqlglot version that {product} is tested on, from "
             "a notebook cell with %pip install --force-reinstall "
             f'"sqlglot=={_dotted(_PIN)}", then restart the kernel. '
             f"{_NO_INSTALLING}",
         )
     if version > _NEWEST_TESTED:
-        print(f"Note: sqlglot {found} is newer than any version sqlglot Composer was tested on "
+        print(f"Note: sqlglot {found} is newer than any version {product} was tested on "
               f"({_dotted(_NEWEST_TESTED)}). Its behaviour checks passed.")
 
 

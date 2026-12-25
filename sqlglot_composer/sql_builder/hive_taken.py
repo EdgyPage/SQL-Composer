@@ -11,8 +11,8 @@ import copy
 import json
 from dataclasses import dataclass, field
 
-from ..core.shared import counted, in_words
-from ..workbooks import builder_answers
+from .core.shared import counted, in_words
+from .workbooks import builder_answers
 from . import steps
 from .drawing import WORK, CannotDraw, Drawing
 from .hive_reader import ANY_COLUMN, ReadDrawing, read_drawing

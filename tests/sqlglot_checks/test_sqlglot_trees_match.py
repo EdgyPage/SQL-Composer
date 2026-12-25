@@ -18,7 +18,7 @@ import hive_corpus_cases
 from conftest import TODAY, toolbox_module
 from sqlglot_composer import GuardRefused, LoadRefused, Statement, writing
 from sqlglot_composer.core.clauses import derived_tables
-from sqlglot_composer.core.trees import HIVE_AGGREGATES, KINDS, Node, has_aggregate
+from sqlglot_composer.sql_builder.core.trees import HIVE_AGGREGATES, KINDS, Node, has_aggregate
 
 
 def _trees_of(s: Statement) -> list[Node]:

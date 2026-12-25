@@ -27,13 +27,13 @@ from typing import NamedTuple, NoReturn
 from .describe import printed_answer, show_partitions
 from .refusals import callers_frame, refuse, warn_run_value_failed
 from .script_tags import SCRIPT_TAG, check_tag_value, tag_name, tags_in
-from .shared import (
+from ..sql_builder.core.shared import (
     day_written, escaped_literal, in_words, singular_or_plural, unset_variables_in,
     with_article, with_variables_filled_in,
 )
 from .tables import Column, Table, literal, python_text
-from .trees import Node
-from .writing import hive_text, tag_value_problem
+from ..sql_builder.core.trees import Node
+from ..sql_builder.core.writing import hive_text, tag_value_problem
 
 # The Partition SHOW PARTITIONS lists for the rows whose partition column is NULL: no value.
 HIVE_DEFAULT_PARTITION = "__HIVE_DEFAULT_PARTITION__"

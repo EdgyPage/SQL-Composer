@@ -17,6 +17,7 @@ import pandas as pd
 
 from .core import kinds
 from .core.clauses import Statement, read_bounds
+from .core.compared_hive import normalised_query, query_columns, rows_compared
 from .core.refusals import (
     kind_name,
     need_warehouse_call,
@@ -27,10 +28,10 @@ from .core.refusals import (
 from .running import (hive_without_automatic_limit, need_statement, send_logged,
                       statement_tree, statements_within, with_hivevar_values)
 from .core.script_tags import readable_tags
-from .core.shared import counted, in_words, singular_or_plural
+from .sql_builder.core.shared import counted, in_words, singular_or_plural
 from .core.tables import Column, Table, Verdict, literal, python_text
-from .core.trees import unchecked_calls
-from .core.writing import hive_text, normalised_query, query_columns, rows_compared
+from .sql_builder.core.trees import unchecked_calls
+from .sql_builder.core.writing import hive_text
 
 _THE_SAME = "once both are written out the same way"
 

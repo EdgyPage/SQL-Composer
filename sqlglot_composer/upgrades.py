@@ -33,7 +33,7 @@ from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
-from .core.shared import counted, singular_or_plural
+from .sql_builder.core.shared import counted, singular_or_plural
 from .project_files import PROJECT_PARTS, REFERENCE, UNFINISHED, FilesBefore, project_log
 from .project_shared import record_after_a_change
 from .table_files import REFERENCE_SHEET

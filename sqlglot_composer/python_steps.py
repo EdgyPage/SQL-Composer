@@ -21,13 +21,13 @@ import pandas as pd
 from .core import kinds
 from .core.clauses import Statement
 from .core.refusals import kind_name, refuse
-from .core.shared import in_words, with_article
+from .sql_builder.core.shared import in_words, with_article
 from .core.tables import (
     COMPARABLE_VALUES, Column, Table, literal, table_node, type_family, value_family,
 )
-from .core.trees import Node
+from .sql_builder.core.trees import Node
 from .unchecked import UncheckedStatement
-from .core.writing import hive_text
+from .sql_builder.core.writing import hive_text
 from .project_files import logic_notebook
 from .project_log import project_on_either_layout
 

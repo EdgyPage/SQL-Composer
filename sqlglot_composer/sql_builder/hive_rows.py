@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 
 from sqlglot import exp
 
-from ..core.writing import sql_text
-from ..workbooks import builder_answers
-from ..workbooks.power_query import ROWS_BEFORE
+from .core.writing import sql_text
+from .workbooks import builder_answers
+from .workbooks.power_query import ROWS_BEFORE
 from .drawing import Shape, new_order
 from .hive_formulas import filter_conditions, with_reserved_names_quoted
 from .pasted import name_among, unused_name

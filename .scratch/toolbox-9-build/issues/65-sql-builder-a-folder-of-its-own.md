@@ -1,7 +1,7 @@
 # SQL Builder, a folder of its own
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 66, 67
 Size: M
 
@@ -40,3 +40,20 @@ The nested one, by the coordinator, as there is then one copy of each file, and 
   follow a moved file and allow nothing new.
 
 ## Comments
+
+- **Built, 2026-12-24,** in two commits: the moves with their imports, then the rest. ADR 0021.
+  - Moved in as Settled lists them, and `checks.py` and `hive_types.py` too: the folder checks itself by the Toolbox's own check, and `drawing.py` reads the types. `workbooks/` is a folder in it, and what was
+    `core/`'s is in a `core/` of its own.
+  - `refusals.py` didn't move. Traced, the folder raises none of its refusals, which name `run_query` and other calls; the one function it took, `four_part_message`, is the helper that moved. The functions of
+    `writing.py` that compare two queries went to `sqlglot_composer/core/compared_hive.py`, as their refusals name `to_hive`. They now read Hive by `read_hive`, so two queries with INITCAP can be compared.
+  - Its `requirements.txt` asks for sqlglot and ipywidgets, not pandas as Settled says: no file in the folder imports pandas, and a test holds that.
+  - Its `version.txt` says the version alone on dev. The export adds each file's hash, and no time, so an export changes it only with the folder. A version raise is one line in two files; a test holds them the same.
+  - `writing.py` still spells INSERT and DROP for the whole Toolbox's Statements, and `engine.py` checks sqlglot with them. Nothing in the folder sends one, and the test of a write names those two files.
+  - One message changed, as it named `window(rows=...)`: "window over RANGE ..., in place of ROWS BETWEEN, which it has". The snapshots, at both sqlglots, wait for the whole suite. The Hive corpus is byte for byte the same.
+  - Left for the user: `CLAUDE.md` names `sqlglot_composer/core/engine.py`, which is now `sqlglot_composer/sql_builder/core/engine.py`, so `test_every_path_a_standing_doc_names_exists[CLAUDE.md]` fails until that line is changed.
+  - Not run here: the suite at sqlglot 30.34.0, the code review, the beginner reader of the folder's README.
+
+## Answer
+
+`sqlglot_composer/sql_builder/` holds everything SQL Builder needs, and the Toolbox imports those files from there, so there is one copy of each. Copied out alone, it draws a query and converts a workbook in a Python that can't see the
+Toolbox, checks itself as it is imported, and has its own README, requirements, license and version. It imports nothing outside itself, sends nothing and names no call only the Toolbox has; tests hold each.

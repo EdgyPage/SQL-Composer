@@ -28,8 +28,8 @@ from .tables import (
     type_family,
 )
 from .script_tags import is_built_of_values, is_filled_in_later
-from .trees import Node, combined, has_aggregate
-from .writing import hive_text
+from ..sql_builder.core.trees import Node, combined, has_aggregate
+from ..sql_builder.core.writing import hive_text
 
 
 def today(utc_offset_hours: float = 0) -> datetime.date:

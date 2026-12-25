@@ -18,10 +18,10 @@ from typing import NamedTuple
 
 from sqlglot import exp
 
-from ..core.shared import day_written
-from ..core.writing import sql_text
-from ..hive_executor import MissingPart, joins_as_exists, run_on_executor
-from ..workbooks.check import WORKBOOK_FUNCTIONS
+from .core.shared import day_written
+from .core.writing import sql_text
+from .hive_executor import MissingPart, joins_as_exists, run_on_executor
+from .workbooks.check import WORKBOOK_FUNCTIONS
 
 
 

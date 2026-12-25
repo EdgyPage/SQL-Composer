@@ -12,11 +12,12 @@ import pandas as pd
 from . import converting, pivot_filters, workbook_conversion
 from .. import project
 from ..core.refusals import refuse
-from ..core.shared import escaped_literal, in_words, python_literal, split_table_name
+from ..sql_builder.core.shared import (escaped_literal, in_words, python_literal,
+                                       split_table_name)
 from ..project import in_small_letters
 from .workbook_conversion import WorkbookFinal
-from ..workbooks import check
-from ..workbooks.pivot_hive import ConvertedPivotFilter
+from ..sql_builder.workbooks import check
+from ..sql_builder.workbooks.pivot_hive import ConvertedPivotFilter
 from .conversion import check_conversion_statements, converted_from_line, save_conversion
 from .files import given_file, project_folder, table_path
 from ..decision_types import PivotFilterAnswer

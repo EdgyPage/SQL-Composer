@@ -14,7 +14,7 @@ from types import FrameType
 
 from . import unchecked
 from .core.refusals import refuse
-from .core.shared import in_words, python_literal, split_table_name
+from .sql_builder.core.shared import in_words, python_literal, split_table_name
 from .core.tables import TABLE_NAME
 from .project_files import project_log, table_stem
 from .unchecked import inline_code, script_line, write_entry

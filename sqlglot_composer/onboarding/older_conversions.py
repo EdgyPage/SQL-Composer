@@ -39,7 +39,7 @@ from .scripts import conversion_plan
 from .. import project, saved_tables
 from ..core.describe import Description, describe_table
 from ..core.run_values import stand_ins
-from ..core.shared import (
+from ..sql_builder.core.shared import (
     counted, hive_variables_in, in_words, python_literal, singular_or_plural, split_table_name,
 )
 from ..core.tables import Table

@@ -12,8 +12,8 @@ import re
 
 from sqlglot import exp
 
-from ..core.trees import plain_name
-from ..core.writing import sql_text
+from .core.trees import plain_name
+from .core.writing import sql_text
 from .pasted import cell_value
 
 # SQL's comparisons and arithmetic, by the sign a formula or a condition writes.

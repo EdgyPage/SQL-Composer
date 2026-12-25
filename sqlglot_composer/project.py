@@ -38,12 +38,13 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from . import TOOLBOX_VERSION, _PRODUCT, checks, scheduled_runs, unchecked
+from . import TOOLBOX_VERSION, _PRODUCT, scheduled_runs, unchecked
+from .sql_builder import checks
 from .core.describe import describe_table
 from .core.refusals import refuse
 from .core.run_values import stand_ins
-from .core.shared import (counted, escaped_literal, in_words, python_literal,
-                          singular_or_plural, split_table_name)
+from .sql_builder.core.shared import (counted, escaped_literal, in_words, python_literal,
+                                      singular_or_plural, split_table_name)
 from .core.tables import Table, Verdict, check_table_reference
 from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook

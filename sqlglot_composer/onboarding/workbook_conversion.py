@@ -1,13 +1,13 @@
 """A Formula workbook given to a Conversion (Toolbox 8.9, ticket 07; ADR 0016).
 
 `workbook_finals` gives what the Conversion needs of it: each final's Hive, as
-`workbooks/hive.py` writes it with the batch's database filled in, under the name of the Saved
-table it becomes; what the workbook's map says of each final, in plain words, for that
+`sql_builder/workbooks/hive.py` writes it with the batch's database filled in, under the name of
+the Saved table it becomes; what the workbook's map says of each final, in plain words, for that
 table's checklist; what it says of no one final, for batch.md; each source a final reads, a
 Table of typed rows or a plain range, whose database table is a Decision of its table (ticket
 20); and each Pivot filter of each final, for its Decision (ticket 08). The Conversion then
-keeps each final's Hive in the batch's scripts/, as it keeps Hive given as text, and converts
-it as it converts any batch's.
+keeps each final's Hive in the batch's scripts/, as it keeps Hive given as text, and converts it
+as it converts any batch's.
 
 A final's table is named for it: a Table's name, or a pivot's (PN1), in snake case. Two names
 are proposed, each a Decision of its table, the table made under the proposal until the
@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from ..core.refusals import refuse
-from ..workbooks.formulas import (
+from ..sql_builder.workbooks.formulas import (
     KEYS,
     LEFT_ALONE,
     MARK,
@@ -48,7 +48,7 @@ from ..workbooks.formulas import (
     snake_case,
     tables_of,
 )
-from ..workbooks.hive import (
+from ..sql_builder.workbooks.hive import (
     DATABASE,
     SETTINGS,
     WorkbookHive,
@@ -56,7 +56,7 @@ from ..workbooks.hive import (
     is_summary,
     workbook_hive,
 )
-from ..workbooks.pivot_hive import (
+from ..sql_builder.workbooks.pivot_hive import (
     DEFAULT_NAME,
     ConvertedPivotFilter,
     pivot_filters,
@@ -64,7 +64,7 @@ from ..workbooks.pivot_hive import (
     pivot_table_names,
     range_table_name,
 )
-from ..workbooks.reader import (
+from ..sql_builder.workbooks.reader import (
     EXCEL_TABLE,
     PIVOT_TABLE,
     RANGE,

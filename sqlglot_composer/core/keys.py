@@ -38,11 +38,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from .writing import hive_text
+from ..sql_builder.core.writing import hive_text
 from .joins import ONLY_TESTS
-from .shared import possessive
+from ..sql_builder.core.shared import possessive
 from .tables import Table
-from .trees import Node, and_parts, has_aggregate, has_window
+from ..sql_builder.core.trees import Node, and_parts, has_aggregate, has_window
 
 if TYPE_CHECKING:
     from .clauses import Clause, Statement  # only for a hint: clauses.py imports this file

@@ -183,11 +183,11 @@ def test_nothing_is_defined_that_nothing_uses() -> None:
 READ_OUTSIDE_THE_TOOLBOX = {
     "core/describe.py StandIn": "the stand-in warehouse the tests and tools ask",
     "core/describe.py _lookup_name": "StandIn's own",
-    "hive_executor.py executor_counts_right": "dev's Example database's executor",
-    "workbooks/hive.py map_text": "the Formula workbook examples' tool",
-    "workbooks/hive.py NOTE_HEADINGS": "map_text's own",
-    "workbooks/hive.py _piece_shown": "map_text's own",
-    "workbooks/hive.py _sources_shown": "map_text's own",
+    "sql_builder/hive_executor.py executor_counts_right": "dev's Example database's executor",
+    "sql_builder/workbooks/hive.py map_text": "the Formula workbook examples' tool",
+    "sql_builder/workbooks/hive.py NOTE_HEADINGS": "map_text's own",
+    "sql_builder/workbooks/hive.py _piece_shown": "map_text's own",
+    "sql_builder/workbooks/hive.py _sources_shown": "map_text's own",
 }
 
 

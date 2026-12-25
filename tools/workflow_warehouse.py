@@ -34,7 +34,7 @@ import example_database
 from example_database import executor
 from sqlglot_composer import Table
 from sqlglot_composer.core import describe
-from sqlglot_composer.core.shared import with_variables_filled_in
+from sqlglot_composer.sql_builder.core.shared import with_variables_filled_in
 
 # Hive's default, which refuses a write whose every Partition column comes from its rows.
 DYNAMIC_MODE = "hive.exec.dynamic.partition.mode"

@@ -30,13 +30,14 @@ from typing import Any, NamedTuple, NoReturn
 
 import pandas as pd
 
-from . import admin, checks, project_log, unchecked
+from . import admin, project_log, unchecked
+from .sql_builder import checks
 from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
 from .core.run_values import Hivevar, latest_partition
-from .core.shared import (
+from .sql_builder.core.shared import (
     OF_A_BARE_SET, counted, escaped_literal, hive_variables_in, in_words, items_of,
     name_with_namespace, python_literal, singular_or_plural, split_table_name,
     unset_variables_in, with_variables_filled_in,
@@ -44,7 +45,7 @@ from .core.shared import (
 from .core.script_tags import tag_name
 from .core.tables import FILE_FORMATS, PURGE, Column, python_text
 from .core.tables import Table as TableReference
-from .core.writing import tag_value_problem
+from .sql_builder.core.writing import tag_value_problem
 from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from .notebooks import read_cells_if_readable

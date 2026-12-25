@@ -36,7 +36,6 @@ version.txt, the one place the version is written.
 from __future__ import annotations
 
 import os
-from typing import NoReturn
 
 # The folder this file belongs in, and the name its version.txt gives the Toolbox.
 _FOLDER = "sqlglot_composer"
@@ -47,39 +46,19 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _IMPORTING = os.path.basename(_HERE)
 
 
-def _four_part_message(what: str, why: str, fix: str, opt_out: str | None) -> str:
-    """The one shape every refusal and Warning message has, and every import stop too.
+# sql_builder/ also works copied out alone, so it holds the check of the folder and the message
+# every other stop is written with. Where someone moved it out, this one is written here.
+if not os.path.isfile(os.path.join(_HERE, "sql_builder", "__init__.py")):
+    raise ImportError(
+        f"{_IMPORTING} stopped on import:"
+        f"\n  What happened:  sql_builder/ is missing from the {_IMPORTING} folder."
+        "\n  Why it matters: The rest of the Toolbox is built on the files in it. To use SQL "
+        "Builder in a place of its own, copy that folder, and leave it here too."
+        f"\n  Usual fix:      Delete the {_IMPORTING} folder, then copy the whole folder in "
+        "again from the download."
+        "\n  Opt-out:        none - this one can't be switched off.")
 
-    It lives here, not in refusals.py, because the import self-check needs it before any
-    other file in the folder can be trusted, or even found.
-    """
-    if opt_out is None:
-        opt_out = "none - this one can't be switched off."
-    return (
-        f"\n  What happened:  {what}"
-        f"\n  Why it matters: {why}"
-        f"\n  Usual fix:      {fix}"
-        f"\n  Opt-out:        {opt_out}"
-    )
-
-
-def _stop(what: str, why: str, fix: str, folder: str) -> NoReturn:
-    """Stop the import of `folder`, the one you imported, with the four-part message. No import
-    stop can be switched off."""
-    raise ImportError(f"{folder} stopped on import:"
-                      + _four_part_message(what=what, why=why, fix=fix, opt_out=None))
-
-
-if not os.path.isfile(os.path.join(_HERE, "checks.py")):
-    _stop(
-        what=f"checks.py is missing from the {_IMPORTING} folder.",
-        why="The folder checks itself when it is imported, and can't without that file.",
-        fix=f"Delete the {_IMPORTING} folder, then copy the whole folder in again from the "
-        "download.",
-        folder=_IMPORTING,
-    )
-
-from . import checks  # noqa: E402
+from .sql_builder import checks  # noqa: E402
 
 checks.check_python(_PRODUCT, _IMPORTING)
 _VERSION_FILE = checks.read_version_file(_HERE, _PRODUCT, _IMPORTING)
@@ -88,13 +67,13 @@ TOOLBOX_VERSION = _VERSION_FILE.version
 
 # engine.py checks that sqlglot is installed. It is imported only once the folder is known to
 # be whole, and before writing.py, which needs sqlglot.
-from .core import engine  # noqa: E402
+from .sql_builder.core import engine  # noqa: E402
 
-engine.check_installed()
+engine.check_installed(_PRODUCT)
 
 VERSION = checks.version_text(_PRODUCT, _VERSION_FILE)
 
-from .core import writing  # noqa: E402, F401
+from .sql_builder.core import writing  # noqa: E402, F401
 from .public import *  # noqa: E402, F403
 from .public import __all__ as _PUBLIC_NAMES  # noqa: E402
 

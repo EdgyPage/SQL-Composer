@@ -31,7 +31,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from ..core.describe import Description
-from ..core.engine import sort_array_class
+from ..sql_builder.core.engine import sort_array_class
 from ..core.script_tags import (
     TAG,
     misshapen_tag_line,
@@ -41,7 +41,7 @@ from ..core.script_tags import (
     tags_as_written,
     tags_in,
 )
-from ..core.shared import (
+from ..sql_builder.core.shared import (
     HIVE_VARIABLE,
     OF_A_BARE_SET,
     counted,
@@ -56,7 +56,7 @@ from ..core.shared import (
     unset_variables_in,
     with_variables_filled_in,
 )
-from ..core.writing import (
+from ..sql_builder.core.writing import (
     name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
 )
 

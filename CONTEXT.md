@@ -17,7 +17,8 @@ _Avoid_: library, package, framework, SQL module, Edition, Composer core
 **Toolbox version**:
 The feature number of the Toolbox (`7.2`), raised only when a big feature lands, and written in
 one place: the Toolbox folder's `version.txt`, which also lists each of its files, so the import
-can tell one that differs from the download. Two copies of the same Toolbox version are told
+can tell one that differs from the download. SQL Builder's folder says the same version in a
+`version.txt` of its own, for a copy of it alone. Two copies of the same Toolbox version are told
 apart by when they were exported.
 _Avoid_: release, build, hash
 
@@ -145,7 +146,8 @@ The controls a person draws one query with in a notebook, over sample rows from 
 and saves as Hive that `convert` takes: `SQLBuilder()`. It reads nothing from a warehouse. It
 shows the rows and the SQL after each shape, worked out by a Conversion's own code. It saves a
 Formula workbook too, and opens one, such as one Copilot drafted, to change. It reads SQL
-someone wrote back into shapes, and checks them by it.
+someone wrote back into shapes, and checks them by it. Its folder, `sqlglot_composer/sql_builder/`,
+also works copied out alone, for a person who shouldn't have the whole Toolbox.
 _Avoid_: the builder page, designer, query editor, canvas, diagram tool
 
 **Line**:

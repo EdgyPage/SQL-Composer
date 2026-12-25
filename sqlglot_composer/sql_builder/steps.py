@@ -19,8 +19,8 @@ import itertools
 import re
 from typing import NamedTuple
 
-from ..workbooks import builder_answers, power_query
-from ..workbooks.m_reader import KEYWORDS
+from .workbooks import builder_answers, power_query
+from .workbooks.m_reader import KEYWORDS
 from .pasted import Rows, cell_value, is_same_type, unused_name, value_text
 
 # What a step writes into the workbook.

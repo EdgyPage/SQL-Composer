@@ -28,10 +28,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ..core.hive_types import NUMBER_RANKS, hive_type_name
-from ..core.shared import counted, in_words, singular_or_plural
-from ..workbooks import builder_answers
-from ..workbooks.formula_reader import (
+from .core.hive_types import NUMBER_RANKS, hive_type_name
+from .core.shared import counted, in_words, singular_or_plural
+from .workbooks import builder_answers
+from .workbooks.formula_reader import (
     Name,
     Refused,
     TablePart,
@@ -41,8 +41,8 @@ from ..workbooks.formula_reader import (
     parts_of,
     read_formula,
 )
-from ..workbooks.formulas import COMPARISONS, KEYS, LINES_LABEL, PARAMETERS
-from ..workbooks.power_query import JOIN_KINDS
+from .workbooks.formulas import COMPARISONS, KEYS, LINES_LABEL, PARAMETERS
+from .workbooks.power_query import JOIN_KINDS
 from . import steps
 from .hive_formulas import typed_text
 from .pasted import (

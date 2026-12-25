@@ -4,10 +4,10 @@ pieces in the order each reads the others.
 Toolbox 8.2's ticket 22. It reads a workbook as Excel saves it, with nothing but Python: each
 Table, row by row, its formulas, and each Power Query's M, from the DataMashup Excel saves or
 from a Power Query sheet. Since Toolbox 8.9 (ticket 01) the reading is the Toolbox's workbook
-reader, sqlglot_composer/workbooks/reader.py, which the script loads alone by its folder's path
-(tests/test_workbook_reader.py); the script writes the same text of it. Its view of every
-Excel evaluation task is the one openpyxl gives, so the evaluations measure the text the
-script writes.
+reader, sqlglot_composer/sql_builder/workbooks/reader.py, which the script loads alone by its
+folder's path (tests/test_workbook_reader.py); the script writes the same text of it. Its view
+of every Excel evaluation task is the one openpyxl gives, so the evaluations measure the text
+the script writes.
 """
 
 from __future__ import annotations
@@ -248,11 +248,11 @@ def test_the_script_imports_nothing_but_pythons_own_modules_and_the_reader() -> 
     # (tests/repo/test_toolbox_checks.py holds that).
     imported = imported_by(ROOT / "copilot" / "workbook_text.py")
     assert imported - {"__future__"} <= set(sys.stdlib_module_names) | {"reader"}
-    reader = imported_by(ROOT / "sqlglot_composer" / "workbooks" / "reader.py")
+    reader = imported_by(ROOT / "sqlglot_composer" / "sql_builder" / "workbooks" / "reader.py")
     assert reader - {"__future__"} <= set(sys.stdlib_module_names)
     assert Path(workbook_text.workbook_reader.__file__).resolve() == (
-        ROOT / "sqlglot_composer" / "workbooks" / "reader.py")
-    assert str(ROOT / "sqlglot_composer" / "workbooks") not in sys.path
+        ROOT / "sqlglot_composer" / "sql_builder" / "workbooks" / "reader.py")
+    assert str(ROOT / "sqlglot_composer" / "sql_builder" / "workbooks") not in sys.path
 
 
 def test_the_script_copied_without_the_toolbox_beside_it_says_where_the_reader_is(
@@ -266,11 +266,12 @@ def test_the_script_copied_without_the_toolbox_beside_it_says_where_the_reader_i
     with pytest.raises(SystemExit) as stopped:
         import workbook_text  # noqa: F401
     assert str(stopped.value).startswith(
-        "workbook_text.py can't find the workbook reader, sqlglot_composer/workbooks/reader.py."
+        "workbook_text.py can't find the workbook reader, "
+        "sqlglot_composer/sql_builder/workbooks/reader.py."
         "\nWhy: ")
-    assert f"looks for in {tmp_path.resolve() / 'sqlglot_composer' / 'workbooks'}.\n" in (
-        str(stopped.value))
-    assert str(tmp_path / "sqlglot_composer" / "workbooks") not in sys.path
+    looked_in = tmp_path.resolve() / "sqlglot_composer" / "sql_builder" / "workbooks"
+    assert f"looks for in {looked_in}.\n" in str(stopped.value)
+    assert str(tmp_path / "sqlglot_composer" / "sql_builder" / "workbooks") not in sys.path
 
 
 def test_each_part_the_builder_adds_is_a_part_excel_saves_for_a_query() -> None:

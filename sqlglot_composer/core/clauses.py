@@ -51,8 +51,8 @@ from .refusals import (
     warning_whole_table_read,
 )
 from .run_values import last_hivevar_values
-from .shared import in_words
-from .hive_types import hive_type_name, is_ordered
+from ..sql_builder.core.shared import in_words
+from ..sql_builder.core.hive_types import hive_type_name, is_ordered
 from .tables import (
     Column,
     NamedPartitions,
@@ -66,7 +66,7 @@ from .tables import (
     python_text,
     type_family,
 )
-from .trees import (
+from ..sql_builder.core.trees import (
     SIMPLE_NAME,
     Node,
     and_parts,
@@ -76,7 +76,7 @@ from .trees import (
     is_aggregate,
     unchecked_columns,
 )
-from .writing import hive_text
+from ..sql_builder.core.writing import hive_text
 from .windows import refuse_a_window_in, ungrouped_in_window
 
 if TYPE_CHECKING:

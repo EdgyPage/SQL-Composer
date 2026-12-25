@@ -1130,8 +1130,8 @@ def _worked(window: exp.Window, read_at: Callable[[exp.Expression | None], int |
     if spec is not None and (spec.args.get("kind") or "").upper() == "RANGE" and any(
             isinstance(spec.args.get(end), exp.Expression) for end in ("start", "end")):
         raise MissingPart("window over RANGE with a number of rows, such as RANGE "
-                          "BETWEEN 1 PRECEDING AND CURRENT ROW; window(rows=...) writes "
-                          "ROWS BETWEEN, which it has")
+                          "BETWEEN 1 PRECEDING AND CURRENT ROW, in place of ROWS "
+                          "BETWEEN, which it has")
     if kind == "Count" and isinstance(function.this, exp.Star):
         arguments = [None]
     else:
