@@ -24,7 +24,13 @@ import numpy as np
 import pandas as pd
 
 from . import describe, kinds
-from ..sql_builder.core.hive_types import STRING_TYPES, hive_type_name, is_ordered
+from ..sql_builder.core.hive_types import (
+    STRING_TYPES,
+    WHOLE_NUMBERS,
+    calculated_type,
+    hive_type_name,
+    is_ordered,
+)
 from ..sql_builder.core.shared import (
     escaped_literal,
     is_written_as_a_number,
@@ -283,9 +289,6 @@ def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
         sides.append(Column(literal(side, call=f"a {symbol} calculation", use="value"),
                             type=literal_type(side)))
     left, right = sides
-    kind_of_both = calculated_type([left._type, right._type])
-    if kind == "Div" and type_family(kind_of_both) == "number":
-        kind_of_both = "double"  # Hive's / gives a double, of two whole numbers too
     adds_up = left._adds_up and right._adds_up and kind != "Div"
     because = None
     if kind == "Div":
@@ -295,19 +298,25 @@ def arithmetic(left: object, right: object, kind: str, symbol: str) -> Column:
     return Column(
         Node(kind, this=_bracketed(left._tree.copy()),
              expression=_bracketed(right._tree.copy())),
-        type=kind_of_both,
+        type=_type_of_both(left, right, symbol),
         adds_up=adds_up,
         not_adding_up_because=because,
     )
 
 
+def _type_of_both(left: Column, right: Column, symbol: str) -> str | None:
+    """The type Hive gives `left <symbol> right` (hive_types.calculated_type). Hive 3 reads 1.5
+    typed into the Hive as a decimal, where literal_type says a double, so a double beside a
+    decimal counts only as a table's own column: price * 1.5 is left untold."""
+    for side, other in ((left, right), (right, left)):
+        is_own_column = side._table is not None and side._table._statement is None
+        if (hive_type_name(side._type) == "double" and not is_own_column
+                and hive_type_name(other._type).startswith("decimal")):
+            return None
+    return calculated_type(symbol, left._type, right._type)
+
+
 # --- Values ------------------------------------------------------------------------------
-
-
-# Hive's whole-number types, narrowest first, and its fractions: two whole numbers in one
-# calculation give the wider, a whole number and a fraction a double.
-WHOLE_NUMBERS = ("tinyint", "smallint", "int", "bigint")
-FRACTIONS = ("float", "double")
 
 
 def literal_type(value: object) -> str | None:
@@ -327,25 +336,6 @@ def literal_type(value: object) -> str | None:
     return None
 
 
-def calculated_type(types: list[str | None]) -> str | None:
-    """The type Hive's +, -, * and / give values of `types`: whole numbers the widest of them,
-    whole numbers and fractions a double, and text, which Hive 3 reads as a number, a double
-    (GenericUDFBaseNumeric); else their one type; None when any is untold, or they share
-    none."""
-    if not types or any(each is None for each in types):
-        return None
-    lowered = [each.strip().lower() for each in types]
-    if any(type_family(each) == "string" for each in lowered):
-        return "double"
-    if all(each in WHOLE_NUMBERS for each in lowered):
-        return max(lowered, key=WHOLE_NUMBERS.index)
-    if all(each in WHOLE_NUMBERS + FRACTIONS for each in lowered):
-        return "double"
-    if len(set(lowered)) == 1:
-        return lowered[0]
-    return None
-
-
 def type_family(hive_type: str | None) -> str | None:
     """The family of a Hive type: number, string, date, timestamp, boolean, or None."""
     if not hive_type:
@@ -359,6 +349,13 @@ def type_family(hive_type: str | None) -> str | None:
     if word in ("date", "timestamp", "boolean"):
         return word
     return None
+
+
+def is_untold_calculation(column: Column) -> bool:
+    """Whether a column is a calculation whose type isn't told, such as a decimal over another:
+    it may be of a wider type than a value beside it. An Unchecked column isn't counted, as it
+    is most often a NULL, or a CAST to the type beside it."""
+    return not column._type and column._tree.kind not in ("Null", "Unchecked")
 
 
 def null_stand_in(hive_type: str | None) -> Node | None:

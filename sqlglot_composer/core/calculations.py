@@ -12,16 +12,15 @@ import datetime
 from typing import TYPE_CHECKING
 
 from .conditions import Condition
-from ..sql_builder.core.hive_types import common_type
+from ..sql_builder.core.hive_types import aggregate_type, common_type, is_widest
 from .refusals import (
     guard_unsafe_regrouping,
     refuse,
 )
 from ..sql_builder.core.shared import with_article
 from .tables import (
-    FRACTIONS,
-    WHOLE_NUMBERS,
     Column,
+    is_untold_calculation,
     literal,
     literal_type,
     made_by,
@@ -115,26 +114,6 @@ def _aggregate_column(name: str, kind: str, column: object, where: object, *,
     made_by(tree, name, column, where=where, over=over)
     return Column(tree, type=aggregate_type(kind, column._type), adds_up=adds_up,
                   not_adding_up_because=because)
-
-
-def aggregate_type(kind: str, read: str | None) -> str | None:
-    """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
-    bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
-    which Hive 3 reads as numbers; an average a double; a smallest or largest value its column's
-    type; None where what it reads doesn't tell."""
-    if kind == "Count":
-        return "bigint"
-    if read is None:
-        return None
-    read = read.strip().lower()
-    if kind == "Sum" and read in WHOLE_NUMBERS:
-        return "bigint"
-    is_text = type_family(read) == "string"
-    if kind in ("Sum", "Avg") and (read in WHOLE_NUMBERS + FRACTIONS or is_text):
-        return "double"
-    if kind in ("Min", "Max"):
-        return read
-    return None
 
 
 def values_type(values: list[object]) -> str | None:
@@ -663,12 +642,14 @@ def fill_null(column: Column, value: Column | str | int | float | datetime.date)
     call = f"fill_null({python_text(column)}, ...)"
     column = need_column(column, call)
     other = _as_column(value, call)
-    if column._type is None:
-        kind = values_type([value])
-    else:
+    kind = values_type([column, value])
+    if kind is None:
         # Hive 3 refuses a COALESCE it has no one type for, as for True and a number, which
         # the Toolbox doesn't refuse yet (ticket 10's Settled 4); it keeps the column's type.
-        kind = values_type([column, value]) or column._type
+        kind = column._type or other._type
+        is_one_untold = column._type is None or is_untold_calculation(other)
+        if is_one_untold and kind and not is_widest(kind):
+            kind = None  # the untold one may widen it, as a decimal's sum does 0, an int
     return Column(
         made_by(Node("Coalesce", this=column._tree.copy(), expressions=[other._tree.copy()]),
                 "fill_null", column, value),
