@@ -326,6 +326,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 71: SQL Builder has five usability scenarios, B1 to B5, played by the suite on every push, and its saved files and screen say what they are and what comes next (8bae8e20, be822a55, 090d6b1c).
 
+- 33: the usability round of 9.0, ten scenarios with SQL Builder's five: all pass, B4 at its second run, and what it found is fixed (8179ff3a, c0534950). dev holds 9.0; the export to main is the user's.
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need

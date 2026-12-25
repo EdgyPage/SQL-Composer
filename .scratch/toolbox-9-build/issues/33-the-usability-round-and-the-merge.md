@@ -1,7 +1,7 @@
 # The usability round, and toolbox-9 into dev
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 32, 59, 71
 Size: S
 
