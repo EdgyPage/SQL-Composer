@@ -24,6 +24,7 @@ from sqlglot_composer.core import describe
 Row = tuple[object, ...]
 # How sqlite3 compares a column of each type, so an INT's 9 equals '09', as in Hive.
 AFFINITIES = {"string": "TEXT", "bigint": "INTEGER", "int": "INTEGER"}
+BITS = {"tinyint": 8, "smallint": 16, "int": 32, "bigint": 64}  # a whole-number type's
 
 
 @dataclass
@@ -294,6 +295,7 @@ class ByPlaceHive:
     def _select(self, query: exp.Expression) -> tuple[list[str], list[Row]]:
         tree = _grouping_sets_as_unions(query.copy())
         with contextlib.closing(sqlite3.connect(":memory:")) as database:
+            database.create_function("YEAR", 1, _year_of)
             derived = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
             loaded = set()
             for table in list(tree.find_all(exp.Table)):
@@ -324,7 +326,10 @@ class ByPlaceHive:
             return [column[0] for column in answer.description], answer.fetchall()
 
     def query(self, hive: str, hidden: str = "") -> pd.DataFrame:
-        """Answer the DESCRIBE convert sends, for each table but `hidden`."""
+        """Answer the DESCRIBE convert sends, for each table but `hidden`, or a SELECT."""
+        if re.match(r"\s*SELECT\b", hive):
+            names, rows = self._select(sqlglot.parse_one(self._filled_in(hive), read="hive"))
+            return pd.DataFrame(rows, columns=names)
         known = [Table(name, held.columns, partitioned_by=list(held.partitions))
                  for name, held in self.tables.items() if name != hidden]
         return describe.StandIn(*known).answer(hive)
@@ -340,12 +345,21 @@ def _types(columns: list[exp.Expression]) -> dict[str, str]:
             for column in columns if isinstance(column, exp.ColumnDef)}
 
 
+def _year_of(day: str | None) -> int | None:
+    """Hive's YEAR, which sqlite3 lacks."""
+    return None if day is None else int(day[:4])
+
+
 def as_type(value: object, kind: str) -> object:
     """A value as the column it lands in holds it: NULL where a number's column gets text."""
     if value is None or kind == "":
         return value
-    if kind in ("bigint", "int"):
-        return int(value) if re.fullmatch(r"-?\d+", str(value)) else None
+    if kind in BITS:
+        if not re.fullmatch(r"-?\d+(\.\d*)?", str(value)):
+            return None
+        # A fraction is cut, and a number too large for its type wraps, as Hive's CAST does.
+        half = 2 ** (BITS[kind] - 1)
+        return (int(str(value).partition(".")[0]) + half) % (2 * half) - half
     return str(value)
 
 

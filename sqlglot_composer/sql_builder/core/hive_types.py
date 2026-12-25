@@ -91,21 +91,21 @@ def calculated_type(symbol: str, left: str | None, right: str | None) -> str | N
 def aggregate_type(kind: str, read: str | None) -> str | None:
     """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
     bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
-    which Hive 3 reads as numbers; an average a double; a smallest or largest value its column's
-    type; None where what it reads doesn't tell."""
+    which Hive 3 reads as numbers; an average a double; a sum or an average of a decimal a
+    wider decimal (_summed_decimal); a smallest or largest value its column's type; None where
+    what it reads doesn't tell."""
     if kind == "Count":
         return "bigint"
     if read is None:
         return None
     read = hive_type_name(read)
-    if kind == "Sum" and read in WHOLE_NUMBERS:
-        return "bigint"
-    is_text = _type_group(read) == "string"
-    if kind in ("Sum", "Avg") and (read in WHOLE_NUMBERS + _FRACTIONS or is_text):
-        return "double"
     if kind in ("Min", "Max"):
         return read
-    return None
+    if kind not in ("Sum", "Avg") or _type_group(read) not in ("number", "string"):
+        return None
+    if _type_word(read) == "decimal":
+        return _summed_decimal(kind, read)
+    return "bigint" if kind == "Sum" and read in WHOLE_NUMBERS else "double"
 
 
 def is_type_change_allowed(old: str, new: str) -> bool:
@@ -237,6 +237,17 @@ def _calculated_decimal(symbol: str, first: str, second: str) -> str:
         fraction = max(_MOST_DIGITS - whole, min(fraction, _FEWEST_FRACTION_DIGITS))
         return f"decimal({_MOST_DIGITS},{fraction})"
     return f"decimal({whole + fraction},{fraction})"
+
+
+def _summed_decimal(kind: str, read: str) -> str:
+    """The decimal Hive 3.1.3 gives a SUM or an AVG of a decimal, at most 38 digits: a sum has
+    room for ten more whole digits (GenericUDAFSum), and an average for four more fraction
+    digits (GenericUDAFAverage)."""
+    whole, fraction = _decimal_digits(read)
+    if kind == "Avg":
+        fraction = min(fraction + 4, _MOST_DIGITS - whole)
+        return f"decimal({whole + fraction},{fraction})"
+    return f"decimal({min(whole + fraction + 10, _MOST_DIGITS)},{fraction})"
 
 
 def _decimal_digits(hive_type: str) -> tuple[int, int]:

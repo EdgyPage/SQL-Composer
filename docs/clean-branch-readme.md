@@ -1112,9 +1112,9 @@ What an Upgrade does:
   table that doesn't do what its script does, such as adding rows where the script replaces them, and
   each it couldn't check. Each line says what goes wrong and gives the `onboarding.convert(...)` call that
   makes the table again, which carries over your `key=` and Decisions. That mends its code alone: the
-  rows it saved stay as they are until they are written again, by the code the line also gives. If a
+  rows it saved stay as they are until they are written again, by the code that call prints. If a
   table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
-  `project.check()` lists the rest. Where a script doesn't say the order of a table's columns, one
+  `project.check()` lists the rest. Where a script doesn't say the order or a type of a table's columns, one
   line names all such tables, and `project.check(query)`, in admin/workbench.ipynb, asks your warehouse and settles them.
 - If a step fails, it puts the Project's files back as they were.
 - It never touches the warehouse, and never moves, renames or deletes a file under `scheduled_runs/`.

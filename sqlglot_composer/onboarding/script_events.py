@@ -554,8 +554,9 @@ class ScriptEvents:
                 if each.script == statement.script]
 
     def settings_before(self, statement: BatchStatement) -> str:
-        """The SET lines before a statement in its script, each ending in ;."""
-        return "".join(f"{each.text};\n" for each in self._earlier_in_script(statement)
+        """The SET lines before a statement in its script, each ending in a ; of its own line,
+        as one may end in a comment."""
+        return "".join(f"{each.text}\n;\n" for each in self._earlier_in_script(statement)
                        if each.kind == SETTING)
 
     def _kinds_of(self, table: str) -> dict[str, str]:
@@ -895,7 +896,7 @@ class ScriptEvents:
             if some:
                 lines.append(self._line_of_some_kept(name, effect, some, partitions, when))
         if not (kept and kept[0].is_whole()):
-            lines += self._line_of_no_rows(table, name, partitions)
+            lines += self.lines_of_no_rows(table, name, partitions)
         if effect.emptied_last is not None and not self.is_gone_at_the_end(table):
             lines.append(self._line_of_last_emptying(name, effect, partitions))
         return lines
@@ -917,7 +918,7 @@ class ScriptEvents:
                 "the rows it doesn't replace there. For your script's result, drop them "
                 f"{how}{_drop_calls(name, drops)}")
 
-    def _line_of_no_rows(self, table: str, name: str, partitions: dict[str, str]) -> list[str]:
+    def lines_of_no_rows(self, table: str, name: str, partitions: dict[str, str]) -> list[str]:
         """That a SELECT with no rows leaves its Partition as it was, where the script's own
         empties it: write() fills its Partitions from its rows. A SELECT that gives a row
         whatever it reads, such as a COUNT(*) alone, needs no line."""

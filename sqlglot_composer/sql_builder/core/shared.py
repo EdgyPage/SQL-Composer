@@ -28,7 +28,7 @@ _QUOTED = (r"""'(?:[^'\\]|\\[\s\S])*(?:'|\Z)|"(?:[^"\\]|\\[\s\S])*(?:"|\Z)"""
 QUOTED_OR_COMMENT = re.compile(
     rf"{_QUOTED}|(?P<comment>--[^\n]*|/\*[\s\S]*?(?:\*/|\Z))")
 # The same in a SET line, where Hive takes only a -- for a comment.
-_QUOTED_OR_COMMENT_IN_SET = re.compile(rf"{_QUOTED}|(?P<comment>--[^\n]*)")
+QUOTED_OR_COMMENT_IN_SET = re.compile(rf"{_QUOTED}|(?P<comment>--[^\n]*)")
 # The namespace of a name written with none: a bare SET is a hiveconf's, a bare ${name} a
 # hivevar's.
 OF_A_BARE_SET, OF_A_BARE_VARIABLE = "hiveconf", "hivevar"
@@ -123,7 +123,7 @@ def set_value_read_from(text: str) -> str:
             return found[0]
         return ""
 
-    return _QUOTED_OR_COMMENT_IN_SET.sub(kept, text).strip()
+    return QUOTED_OR_COMMENT_IN_SET.sub(kept, text).strip()
 
 
 def name_with_namespace(name: str, bare: str) -> str:

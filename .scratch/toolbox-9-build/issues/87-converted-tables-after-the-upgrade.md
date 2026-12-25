@@ -1,7 +1,7 @@
 # What the Upgrade says of a converted table, and what its lines do
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 74, 75
 Size: M
 
@@ -165,3 +165,25 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
 - `onboarding/older_rows.py`, `onboarding/older_conversions.py`, `onboarding/converting.py`, `onboarding/conversion.py`, `core/calculations.py`
 
 ## Comments
+
+- 2026-12-25, built. Each claim was run first, with the testers' own 8.10 Projects and in a test that failed on the code before. `tests/test_older_conversions_messy.py` upgrades a Project 8.10 made of 16 of their
+  scripts (`tests/converted_by_8_10/messy.json`), runs each printed line as it is printed, for a table with a Key, a History table, other columns, other types, a query kept whole and three prod copies, and compares
+  the rows with the script's. The same scripts converted today are held by the oracle. The testers' 156 were upgraded again with this code: each line followed gives the script's rows, but for what is listed below.
+- The rows' code: all that can stop stands above the first line that takes a row out. The copy of the original is built first, `unproven_key=True` where the table has a Key, and it reads the original's columns, not a
+  count, so a column that is gone stops it. Where the new file gives other columns than the one before, `admin/log.csv` keeps those, and the code is `table.hive()`, which builds each Statement,
+  `change(drop_table=True)`, `create()`, then the write or the copy. A write into the old columns no longer ends the line. While a type, a Script tag or REVIEWED waits, no code is given: it would drop the table too soon.
+- The line that names a wrong table no longer prints that code: only the file made again tells its columns. The call prints it, and `project.check()` after it.
+- `project.check(query)` names a type that cuts a value, or keeps what the original rounds, and a column the file lacks because the INSERT lists the others. It asks DESCRIBE of an original where only that tells, and
+  of each converted table itself: one with other columns than its file is named, with what to run.
+- A note, no fault, for what `convert` makes the same today: two fixed days with a SELECT of no rows, and a SUM(CASE .. THEN 1 END) written as a count.
+- `converting.py`'s typer of a query kept whole follows `hive_types`; SUM and AVG of a decimal are told. A SET value set twice, `SET name;`, a folder with `/*`, and a SET line that ends in a comment are read as Hive does,
+  and an 8.10 table that follows the wrong value of one set twice is named. An Unchecked write whose Partitions its rows fill has the two SET lines in its `session_settings()`.
+- **Not borne out as written:** ticket 75 had already mended `fill_null`, so today's convert asked for the type of `COALESCE(ROUND(..), 0)` and of `COALESCE(GET_JSON_OBJECT(..), 0)`; only the Upgrade's half was left.
+  A wrong table was already named "waiting" in the types' finding where no compare had matched; it was silent once its order was known.
+- Near relations, fixed the same way: a CREATE TABLE .. AS with INSERTs after it takes the types of its own query, as Hive gives them; several INSERTs kept whole took the first one's types; a table made again whose file
+  before gave other columns is said, whoever made it.
+- Left: a converted table that differs from the original only because that rounds a fraction is named though its rows may be the same (`age_txt + 1` in an INT column), unless an older compare matched; two tables that
+  read each other (`two_loop`), where `convert`'s line on reading the original stands; and in a Project no Toolbox before 9 made, no converted table is compared with its DESCRIBE, as `upgrade_driver.py` looks at none.
+- Outside Files: `shared.py`'s `QUOTED_OR_COMMENT_IN_SET` is public; two phrases of `docs/clean-branch-readme.md`; `tests/workers.py` has the new fixture; `by_place_hive.py` answers a SELECT, cuts to a whole number's type
+  and knows YEAR.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: the lines above, and the Hive of the new tests.

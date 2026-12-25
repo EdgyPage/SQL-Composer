@@ -23,8 +23,8 @@ import keyword
 import logging
 import re
 import tokenize
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field, replace
 
 import sqlglot
 from sqlglot import exp
@@ -32,6 +32,9 @@ from sqlglot.optimizer.scope import Scope, traverse_scope
 
 from ..core.describe import Description
 from ..sql_builder.core.engine import sort_array_class
+from ..sql_builder.core.hive_types import (
+    NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name,
+)
 from ..core.script_tags import (
     TAG,
     misshapen_tag_line,
@@ -45,6 +48,7 @@ from ..sql_builder.core.shared import (
     HIVE_VARIABLE,
     OF_A_BARE_SET,
     QUOTED_OR_COMMENT,
+    QUOTED_OR_COMMENT_IN_SET,
     counted,
     escaped_literal,
     hive_variables_in,
@@ -59,6 +63,7 @@ from ..sql_builder.core.shared import (
     with_variables_filled_in,
     without_comments,
 )
+from ..unchecked import SHIPPED
 from ..sql_builder.core.writing import (
     name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
 )
@@ -508,6 +513,21 @@ def _is_filled_with_zero(node: exp.Expression) -> bool:
     return (isinstance(parent, exp.Coalesce) and parent.this is node
             and len(parent.expressions) == 1
             and python_of_literal(parent.expressions[0]) == "0")
+
+
+def _counts_rows(node: exp.Expression) -> bool:
+    """Whether `node` is SUM(CASE WHEN c THEN 1 END), the number of rows where c holds."""
+    inner = node.this
+    return (isinstance(node, exp.Sum) and isinstance(inner, exp.Case) and not inner.this
+            and not inner.args.get("default") and len(inner.args.get("ifs") or []) == 1
+            and python_of_literal(inner.args["ifs"][0].args["true"]) == "1")
+
+
+def sums_written_as_counts(query: exp.Expression) -> list[str]:
+    """Each SUM of a query, as Hive, that a Conversion writes as a count of rows, which gives 0
+    where the SUM gives NULL, for a group where its condition keeps no row."""
+    return [sql_text(node) for node in query.find_all(exp.Sum)
+            if _counts_rows(node) and not _is_filled_with_zero(node)]
 
 
 def _python_name(text: str) -> str:
@@ -1099,7 +1119,7 @@ class _Converter:
                 and not inner.args.get("default") and not inner.this):
             branch = inner.args["ifs"][0]
             where = self.condition_or_unchecked(branch.this, scope)
-            if isinstance(node, exp.Sum) and python_of_literal(branch.args["true"]) == "1":
+            if _counts_rows(node):
                 return self.count_where(node, where)
             name = self.use(_AGGREGATES[type(node)])
             return (f"{name}({self.column_or_unchecked(branch.args['true'], scope)}, "
@@ -2082,12 +2102,7 @@ def trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expre
     tag read as a name in backticks. Refused where text starts as a tag does but isn't one, or
     a tag stands where no value goes, naming its line: counted from `first_line`, the line the
     text starts on in `script`, when given."""
-    misshapen = misshapen_tag_line(text)
-    if misshapen is not None:
-        raise ConversionRefused(
-            f"{_line_named(script, first_line + misshapen - 1)} has text starting <PARM that "
-            'isn\'t a Script tag as a Conversion reads one: <PARM="NAME"/>, NAME in double '
-            'quotes, closed by "/>"')
+    _check_each_tag_is_whole(text, script, first_line)
     readable = readable_tags(text)
     with _without_sqlglots_warning():
         trees = read_hive(readable)
@@ -2102,6 +2117,16 @@ def trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expre
                     "stands for a value only, such as a date or a number, and a Conversion "
                     "reads past one only where a value goes")
     return trees
+
+
+def _check_each_tag_is_whole(text: str, script: str = "", first_line: int = 1) -> None:
+    """Refuse Hive text where text starts as a Script tag does but isn't one."""
+    misshapen = misshapen_tag_line(text)
+    if misshapen is not None:
+        raise ConversionRefused(
+            f"{_line_named(script, first_line + misshapen - 1)} has text starting <PARM that "
+            'isn\'t a Script tag as a Conversion reads one: <PARM="NAME"/>, NAME in double '
+            'quotes, closed by "/>"')
 
 
 @contextlib.contextmanager
@@ -2150,8 +2175,9 @@ def _the_one_query(text: str, result: ConvertedQuery, *, table_file: bool = Fals
                    ) -> exp.Expression:
     """The one statement in `text` that isn't a SET line, its SET lines kept as `result`'s
     Session settings; refused when sqlglot can't read it, or it holds more than one."""
+    _check_each_tag_is_whole(text)
     try:
-        parsed = [one for one in trees_of(text) if one is not None]
+        queries = trees_of(_without_set_lines(text))
     except sqlglot.errors.ParseError as error:
         # sqlglot 30.19.0, the bottom of the range, can't read Hive's FROM ... INSERT ...
         # INSERT, which 30.23.0 reads as one MultitableInserts.
@@ -2161,7 +2187,7 @@ def _the_one_query(text: str, result: ConvertedQuery, *, table_file: bool = Fals
             raise ConversionRefused(_SEVERAL_INSERTS.format(
                 count=len(targets), targets=", ".join(targets))) from error
         raise ConversionRefused(f"sqlglot can't read it as Hive: {error}") from error
-    queries = _keep_settings(parsed, text, result, table_file)
+    _keep_settings(text, result, table_file)
     if len(queries) != 1:
         raise ConversionRefused(f"it holds {len(queries)} statements, where one query "
                                 "goes")
@@ -2205,34 +2231,42 @@ def _variables_in_quotes(text: str) -> set[str]:
     return found
 
 
-def _keep_settings(parsed: list[exp.Expression], text: str, result: ConvertedQuery,
-                   table_file: bool) -> list[exp.Expression]:
-    """Keep each SET line's value as the line writes it, including its tags, and return the
-    other statements."""
-    sets, queries, lines = [], [], []
-    for one in parsed:
-        is_set = isinstance(one, exp.Set) or _is_command(one, "SET")
-        (sets if is_set else queries).append(one)
-    for _, piece in split_statements(text):
-        setting = setting_given(piece)
-        if setting is not None:
-            lines.append(piece)
-            name, value = setting
-            result.settings[name] = value
+def _keep_settings(text: str, result: ConvertedQuery, table_file: bool) -> None:
+    """Keep each SET line's value as the line writes it, including its tags. SET name; alone
+    only shows a value, so it is left out."""
+    sets = [(number, piece) for number, piece in split_statements(text)
+            if variable_set(piece) is not None]
+    if not sets:
+        return
+    result.settings.update(settings_kept([piece for _, piece in sets]))
     in_quotes = _variables_in_quotes(text)
-    for line in lines if table_file else []:
+    for _, line in sets if table_file else []:
         # A SET value goes where its variable stands, so quotes around that are the tag's too.
-        setting = variable_set(line)
+        variable, _ = variable_set(line)
         for tag in tags_in(line):
-            result.note_tag(tag.name, tag.quoted or setting[0] in in_quotes)
-    if sets:
-        result.findings.append(Finding(
-            # A Command notes no line, so the first SET is found in the text.
-            _hive_line(sets[0], text) or text.count("\n", 0, re.search(
-                r"^[ \t]*SET\b", text, re.IGNORECASE | re.MULTILINE).start()) + 1, "settings",
-            f"its {singular_or_plural(len(sets), 'SET line is', f'{len(sets)} SET lines are')} "
-            "the Session settings HIVE_SETTINGS, which session_settings() gives"))
-    return queries
+            result.note_tag(tag.name, tag.quoted or variable in in_quotes)
+    are_kept = singular_or_plural(len(sets), "SET line is", f"{len(sets)} SET lines are")
+    result.findings.append(Finding(
+        sets[0][0], "settings", f"its {are_kept} the Session settings HIVE_SETTINGS, which "
+        "session_settings() gives"))
+
+
+def settings_kept(lines: list[str]) -> dict[str, str]:
+    """What SET lines give, each name with its value, as one dict can hold it: a variable set
+    twice has its last value, and what read it between the two has its first one written in,
+    as Hive gives b the 1 in SET a=1; SET b=${hiveconf:a}; SET a=2."""
+    kept: dict[str, str] = {}
+    for line in lines:
+        name, value = setting_given(line)
+        variable, _ = variable_set(line)
+        earlier = [each for each in kept
+                   if name_with_namespace(each, OF_A_BARE_SET) == variable]
+        if any(kept[each] != value for each in earlier):
+            before = {variable: kept.pop(each) for each in earlier}
+            kept = {each: with_variables_filled_in(was, before) for each, was in kept.items()}
+            value = with_variables_filled_in(value, before)
+        kept[name] = value
+    return kept
 
 
 def _query_with(query: exp.Expression, with_: exp.Expression | None) -> exp.Expression:
@@ -2281,6 +2315,12 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     whole = _query_with(query, with_)
     _note_what_it_reads(converter, whole, insert)
     _convert_clauses(converter, whole, target, earlier or {}, keep_because)
+    fills_from_rows = set(result.partition_columns) - result.static_partition.keys()
+    if result.kept_whole and fills_from_rows and saved_table is not None:
+        # In strict mode, its default, Hive refuses a PARTITION(dt) with no value given. write()
+        # sends these for a Statement, never for an Unchecked one. A script whose writes each
+        # fix one day needs neither, but its writes stacked in one write() do.
+        result.settings.update(SHIPPED["dynamic_partitions"])
     if result.settings and saved_table is None:
         result.constants.insert(0, ("HIVE_SETTINGS", _settings_dict(result.settings)))
     return result
@@ -2333,7 +2373,7 @@ def unread_query(text: str, settings: str, why: str) -> ConvertedQuery:
     sqlglot found."""
     result = ConvertedQuery(names={"unchecked_hive"}, kept_whole=True, kept_because=why)
     if settings:
-        _keep_settings(trees_of(settings), settings, result, table_file=True)
+        _keep_settings(settings, result, table_file=True)
     result.query = f"unchecked_hive({python_literal(text)})"
     for tag in tags_in(text):
         result.note_tag(tag.name, tag.quoted)
@@ -2464,23 +2504,48 @@ class BatchStatement:
         return f"{self.script} line {self.line + self.lines_below}"
 
 
-# The ; that ends a statement: one in quoted text or a comment is matched with it first.
+# What may stand before a statement's first word: blanks and comments.
+_BEFORE_A_STATEMENT = re.compile(r"(?:\s|--[^\n]*|/\*[\s\S]*?(?:\*/|\Z))*")
+# The ; that ends a statement: one in quoted text or a comment is matched with it first. In a
+# SET line the /* of a folder, such as /data/*/part, starts no comment.
 _END_OF_STATEMENT = re.compile(rf"{QUOTED_OR_COMMENT.pattern}|(?P<end>;)")
+_STARTS_A_SET_LINE = re.compile(r"SET\s", re.IGNORECASE)
+_END_OF_A_SET_LINE = re.compile(rf"{QUOTED_OR_COMMENT_IN_SET.pattern}|(?P<end>;)")
 
 
 def split_statements(text: str) -> list[tuple[int, str]]:
     """Each statement of a script, with the line it starts on: the text between semicolons
     that aren't inside quotes or a comment, from its first word, empty ones left out."""
-    text_alone = without_comments(text)
-    ends = [found.start() for found in _END_OF_STATEMENT.finditer(text) if found["end"]]
-    statements, start = [], 0
-    for end in [*ends, len(text)]:
-        written = text_alone[start:end]
-        if written.strip():
-            first = start + len(written) - len(written.lstrip())
-            statements.append((text.count("\n", 0, first) + 1, text[first:end].strip()))
+    return [(text.count("\n", 0, first) + 1, text[first:end].strip())
+            for first, end in _places_of_statements(text)]
+
+
+def _places_of_statements(text: str) -> list[tuple[int, int]]:
+    """Where each statement of a script starts, at its first word, and where it ends, at its ;
+    or the text's end."""
+    places, start = [], 0
+    while start < len(text):
+        first, end = _BEFORE_A_STATEMENT.match(text, start).end(), len(text)
+        is_a_set_line = _STARTS_A_SET_LINE.match(text, first) is not None
+        ending = _END_OF_A_SET_LINE if is_a_set_line else _END_OF_STATEMENT
+        for found in ending.finditer(text, first):
+            if found["end"]:
+                end = found.start()
+                break
+        if first < end:
+            places.append((first, end))
         start = end + 1
-    return statements
+    return places
+
+
+def _without_set_lines(text: str) -> str:
+    """Hive text with each letter of its SET lines, and the ; after each, made a space, so every
+    other keeps its place: sqlglot reads the /* of a folder in one as a comment's."""
+    for first, end in _places_of_statements(text):
+        if setting_given(text[first:end]) is not None:
+            blank = re.sub(r"[^\n]", " ", text[first:end + 1])
+            text = text[:first] + blank + text[end + 1:]
+    return text
 
 
 def batch_statements(scripts: list[tuple[str, str]], database: str,
@@ -3240,6 +3305,11 @@ def _read_statement(script: str, line: int, text: str, in_use: str,
         tree = exp.Command(this=passed_over[1].upper(),
                            expression=text[passed_over.end():].strip())
         return BatchStatement(script, line, text, tree, NOTHING, note=PASSED_OVER)
+    if setting_given(text) is not None:
+        _check_each_tag_is_whole(text, script, line)
+        # Kept as it is written: sqlglot reads the /* of a folder in it as a comment's.
+        tree = exp.Command(this="SET", expression=text[len("SET"):].strip())
+        return BatchStatement(script, line, text, tree, SETTING)
     try:
         # sqlglot reads no PURGE after a DROP PARTITION, which skips the trash alone.
         trees = trees_of(re.sub(r"(?is)\A(\s*ALTER\s.*\))\s*PURGE\s*\Z", r"\1", text),
@@ -3975,10 +4045,11 @@ def selected_columns(statement: BatchStatement) -> list[str]:
     return [name.lower() for name in query.named_selects]
 
 
-# Hive's names for the types sqlglot works out for a query's columns: one not here, such as a
-# decimal's, whose precision it would need, is left untold.
+# Hive's names for the types sqlglot works out for a value: one not here, such as a decimal's,
+# whose precision it would need, is left untold. sqlglot calls a year(...) a TINYINT, which
+# holds nothing past 127, where Hive gives an int.
 _HIVE_TYPES = {
-    exp.DataType.Type.TINYINT: "tinyint", exp.DataType.Type.SMALLINT: "smallint",
+    exp.DataType.Type.TINYINT: "int", exp.DataType.Type.SMALLINT: "int",
     exp.DataType.Type.INT: "int", exp.DataType.Type.BIGINT: "bigint",
     exp.DataType.Type.FLOAT: "float", exp.DataType.Type.DOUBLE: "double",
     exp.DataType.Type.VARCHAR: "string", exp.DataType.Type.TEXT: "string",
@@ -3989,22 +4060,233 @@ _HIVE_TYPES = {
 
 def typed_selected_columns(statement: BatchStatement,
                            types: dict[str, dict[str, str]]) -> dict[str, str]:
-    """The columns a write's query gives, as its SELECT names them, each with the type
-    sqlglot works out from the tables it reads, `types` each table's columns by its name, such
-    as {"ops.jobs": {"team": "string"}}: for a query kept whole as Hive, whose Statement gives
-    none. A column whose type it can't tell, or whose type has a size or precision, is "";
-    every column is "" when sqlglot can't read the query."""
+    """The columns a write's query gives, as its SELECT names them, each with the type Hive
+    3.1.3 gives it (_HiveTyper), worked out from the tables it reads, `types` each table's
+    columns by its name, such as {"ops.jobs": {"team": "string"}}: for a query kept whole as
+    Hive, whose Statement gives none. A column whose type nothing tells is "", and so is every
+    column when sqlglot can't read the query."""
     columns = dict.fromkeys(selected_columns(statement), "")
-    if not columns:
-        return columns
+    if columns:
+        columns |= {name: kind for name, kind in types_by_place(statement, types)
+                    if name in columns}
+    return columns
+
+
+def types_by_place(statement: BatchStatement, types: dict[str, dict[str, str]]
+                   ) -> list[tuple[str, str]]:
+    """Each column a write's query gives, in order, each `*` written out: its name, and its
+    type as typed_selected_columns gives it. None at all when sqlglot can't read the query."""
     typed = _typed_query(statement, types)
     if typed is None:
-        return columns
-    for select in typed.selects:
-        name = select.alias_or_name.lower()
-        if name in columns and select.type is not None and not select.type.expressions:
-            columns[name] = _HIVE_TYPES.get(select.type.this, "")
-    return columns
+        return []
+    given = _HiveTyper(typed, types).types_given_by(typed)
+    return [(select.alias_or_name.lower(), "" if kind in (None, _NULLS_TYPE) else kind)
+            for select, kind in zip(typed.selects, given, strict=True)]
+
+
+def read_as_one(pieces: list[BatchStatement]) -> BatchStatement:
+    """The writes that fill one table as one statement, to read its columns' types from: the
+    CREATE ... AS that makes it, whose types the later ones are cast to; or, of several INSERTs,
+    the UNION ALL of their queries, whose columns are each of the one type Hive makes of all
+    the values saved there. A Partition a write fixes is no column of it."""
+    if len(pieces) == 1 or pieces[0].kind == CREATE_AS:
+        return pieces[0]
+    inserts = [query_written(each) for each in pieces]
+    queries = []
+    for insert in inserts:
+        with_ = insert.args.get("with_")
+        if with_ is not None:
+            insert.expression.set("with_", with_.pop())
+        queries.append(insert.expression)
+    inserts[0].set("expression", exp.union(*queries, distinct=False))
+    return replace(pieces[0], tree=inserts[0], kind=INSERT)
+
+
+# Hive's name for the type of a NULL typed in, which goes with any other.
+_NULLS_TYPE = "void"
+# The type of each of these whatever it reads, where sqlglot says another.
+_TYPES_WHATEVER_READ = {exp.Null: _NULLS_TYPE, exp.LastDay: "string",
+                        exp.TimestampTrunc: "string"}
+# What gives a value as it reads it, a Window by the function it is over.
+_GIVES_WHAT_IT_READS = (exp.Paren, exp.Alias, exp.Lag, exp.Lead, exp.FirstValue, exp.LastValue,
+                        exp.Nullif, exp.IgnoreNulls, exp.RespectNulls, exp.Window)
+# What picks one of several values, as a CASE does.
+_PICKS_ONE = (exp.Case, exp.If, exp.Coalesce, exp.Nvl2, exp.Greatest, exp.Least)
+# Hive's sign for each calculation, by sqlglot's class: a % is typed as a * is.
+_CALCULATIONS = {exp.Add: "+", exp.Sub: "-", exp.Mul: "*", exp.Div: "/", exp.Mod: "*"}
+_OF_ONE_NUMBER = (exp.Neg, exp.Abs, exp.Round, exp.Ceil, exp.Floor)
+
+
+class _HiveTyper:
+    """The type Hive 3.1.3 gives each value of a query sqlglot has read and qualified, by
+    hive_types's rules: sqlglot's own say an int for a text plus 1, a date for one day less
+    another, and a UNION ALL's column is of its first SELECT's type."""
+
+    def __init__(self, query: exp.Expression, types: dict[str, dict[str, str]]) -> None:
+        self.types = types
+        self.scopes = {id(scope.expression): scope for scope in traverse_scope(query)}
+        self.given: dict[int, list[str | None]] = {}  # each query's, by its id
+
+    def types_given_by(self, query: exp.Expression) -> list[str | None]:
+        """The type of each column a query gives, in order; None for one nothing tells."""
+        query = query.unnest()
+        if id(query) not in self.given:
+            self.given[id(query)] = self._worked_out(query)
+        return self.given[id(query)]
+
+    def _worked_out(self, query: exp.Expression) -> list[str | None]:
+        if isinstance(query, exp.SetOperation):
+            first, second = (self.types_given_by(side) for side in (query.this,
+                                                                    query.expression))
+            if len(first) != len(second):
+                return [None] * len(first)
+            return [_type_together(pair, stacked=True)
+                    for pair in zip(first, second, strict=True)]
+        scope = self.scopes.get(id(query))
+        if not isinstance(query, exp.Select) or scope is None:
+            return [None] * len(query.selects)
+        return [self.type_of(item, scope) for item in query.expressions]
+
+    def type_of(self, value: exp.Expression, scope: Scope) -> str | None:
+        """The type of one value of the SELECT `scope` is of; None where nothing tells it."""
+        if isinstance(value, (exp.Column, exp.Subquery)):
+            return self._type_read(value, scope)
+        if isinstance(value, _GIVES_WHAT_IT_READS):
+            return self.type_of(value.this, scope)
+        if isinstance(value, _PICKS_ONE):
+            return self._type_of_the_one_picked(value, scope)
+        if type(value) in _CALCULATIONS:
+            return self._type_of_a_calculation(value, scope)
+        if isinstance(value, (*_AGGREGATES, *_OF_ONE_NUMBER)):
+            return self._type_of_a_function(value, scope)
+        return _type_alone(value)
+
+    def _type_read(self, column: exp.Column | exp.Subquery, scope: Scope) -> str | None:
+        """A column's type in the table, or the query, it is from, or that of the one column a
+        query in brackets gives."""
+        if isinstance(column, exp.Subquery):
+            return self.types_given_by(column)[0]
+        source = scope.sources.get(column.table)
+        name = column.name.lower()
+        if isinstance(source, exp.Table):
+            return hive_type_name(self._columns_of(source).get(name)) or None
+        if isinstance(source, Scope) and isinstance(source.expression, _QUERIES):
+            names = [each.lower() for each in source.expression.named_selects]
+            if name in names:
+                return self.types_given_by(source.expression)[names.index(name)]
+        return _type_sqlglot_tells(column)
+
+    def _columns_of(self, table: exp.Table) -> dict[str, str]:
+        """A table's columns and their types; none for one not known, or one named without its
+        database where two databases have one of its name."""
+        if table.db:
+            return self.types.get(f"{table.db}.{table.name}".lower(), {})
+        same = [columns for name, columns in self.types.items()
+                if split_table_name(name)[1] == table.name.lower()]
+        return same[0] if len(same) == 1 else {}
+
+    def _type_of_the_one_picked(self, value: exp.Expression, scope: Scope) -> str | None:
+        """The type of a value picked from several, as a CASE picks one."""
+        if isinstance(value, exp.Case):
+            picked = [each.args["true"] for each in value.args["ifs"]]
+            picked.append(value.args.get("default"))
+        elif isinstance(value, (exp.If, exp.Nvl2)):
+            picked = [value.args["true"], value.args.get("false")]
+        else:
+            picked = [value.this, *value.expressions]
+        types = [self.type_of(each, scope) for each in picked if each is not None]
+        if isinstance(value, (exp.Greatest, exp.Least)):
+            # Hive compares numbers and text, and numbers and days, by rules of their own.
+            words = {(kind or "").partition("(")[0] for kind in types}
+            if len(words) > 1 and not words <= set(NUMBER_RANKS):
+                return None
+        return _type_together(types)
+
+    def _type_of_a_calculation(self, value: exp.Expression, scope: Scope) -> str | None:
+        """The type of a +, -, *, / or %."""
+        sides = [value.this, value.expression]
+        left, right = [self.type_of(each, scope) for each in sides]
+        if (self._may_be_a_typed_fraction(sides[0], scope, right)
+                or self._may_be_a_typed_fraction(sides[1], scope, left)):
+            return None
+        kind = calculated_type(_CALCULATIONS[type(value)], left, right)
+        if isinstance(value, exp.Mod) and (kind or "").startswith("decimal"):
+            return None  # Its digits follow a rule of their own.
+        return kind
+
+    def _type_of_a_function(self, value: exp.Expression, scope: Scope) -> str | None:
+        """The type of a SUM, an AVG, a MIN or a MAX, or of a number rounded or with its sign
+        changed, by the type it reads."""
+        read = value.this
+        if isinstance(read, exp.Distinct):
+            [read] = read.expressions
+        kind = self.type_of(read, scope)
+        if kind is None or kind == _NULLS_TYPE:
+            return None
+        if isinstance(value, tuple(_AGGREGATES)):
+            return aggregate_type(type(value).__name__, kind)
+        return _type_of_one_number(value, kind)
+
+    def _may_be_a_typed_fraction(self, side: exp.Expression, scope: Scope,
+                                 beside: str | None) -> bool:
+        """Whether a side of a calculation is told as a double beside a decimal, and may be a
+        fraction typed in, such as 1.5, which Hive reads as a decimal. A table's own column and
+        a CAST are doubles."""
+        side = side.unnest()
+        if (not (beside or "").startswith("decimal") or isinstance(side, exp.Cast)
+                or self.type_of(side, scope) != "double"):
+            return False
+        return not (isinstance(side, exp.Column)
+                    and isinstance(scope.sources.get(side.table), exp.Table))
+
+def _type_of_one_number(value: exp.Expression, read: str) -> str | None:
+    """The type of a number of type `read` rounded, or with its sign changed. Hive reads a text
+    as a double, and FLOOR and CEIL give a bigint. None for a decimal rounded, which gets
+    digits of its own."""
+    kind = calculated_type("+", read, read)
+    if (kind or "").startswith("decimal"):
+        return read if isinstance(value, (exp.Neg, exp.Abs)) else None
+    if isinstance(value, (exp.Ceil, exp.Floor)) and kind is not None:
+        return "bigint"
+    if isinstance(value, exp.Abs) and kind in ("tinyint", "smallint"):
+        return "int"
+    return kind
+
+
+def _type_alone(value: exp.Expression) -> str | None:
+    """The type of a value that is the same whatever it reads, as a CAST's, a count's or a
+    typed one's."""
+    if isinstance(value, exp.Cast):
+        return hive_type_name(sql_text(value.to))
+    if isinstance(value, exp.Literal) and value.is_int:
+        return _type_of_a_whole_number(int(value.this))
+    if isinstance(value, (exp.Quantile, exp.ApproxQuantile)):
+        # One percentile of whole numbers may fall between two of them; several are an array.
+        return "double" if isinstance(value.args.get("quantile"), exp.Literal) else None
+    return _TYPES_WHATEVER_READ.get(type(value)) or _type_sqlglot_tells(value)
+
+
+def _type_of_a_whole_number(number: int) -> str | None:
+    """The type Hive gives a whole number typed in: an int, or a bigint past an int's range;
+    None past that, where it is a decimal."""
+    for kind, bits in (("int", 32), ("bigint", 64)):
+        if -2 ** (bits - 1) <= number < 2 ** (bits - 1):
+            return kind
+    return None
+
+
+def _type_together(types: Iterable[str | None], *, stacked: bool = False) -> str | None:
+    """The one type Hive gives values together, a NULL going with any."""
+    known = [each for each in types if each != _NULLS_TYPE]
+    return common_type(known, stacked) if known else _NULLS_TYPE
+
+
+def _type_sqlglot_tells(value: exp.Expression) -> str | None:
+    """The type sqlglot gives a value, by Hive's name for it; None for one with a size, or a
+    type that isn't one value."""
+    if value.type is None or value.type.expressions:
+        return None
+    return _HIVE_TYPES.get(value.type.this)
 
 
 def _typed_query(statement: BatchStatement, types: dict[str, dict[str, str]]
@@ -4016,7 +4298,11 @@ def _typed_query(statement: BatchStatement, types: dict[str, dict[str, str]]
     if statement.kind != QUERY and statement.tree.args.get("with_"):
         query.set("with_", statement.tree.args["with_"].copy())
     schema: dict[str, dict[str, dict[str, str]]] = {}
-    for name, known in types.items():
+    read = {table.name.lower() for table in query.find_all(exp.Table)}
+    # A Project may hold hundreds of tables, and sqlglot reads each type it is given.
+    named = {name: known for name, known in types.items()
+             if split_table_name(name)[1].lower() in read}
+    for name, known in (named or types).items():
         database, table = split_table_name(name)
         schema.setdefault(database, {})[table] = {column: kind for column, kind in known.items()
                                                   if kind}
