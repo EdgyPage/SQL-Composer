@@ -20,6 +20,7 @@ from pathlib import Path
 
 import openpyxl
 import pytest
+import usability_builder_files
 import usability_loop
 import usability_scenario_files
 from conftest import forget_the_projects_modules
@@ -30,6 +31,11 @@ SCENARIOS = sorted(usability_scenario_files.scenarios())
 LOOP_DOC = usability_loop.ROOT / "docs" / "usability-loop.md"
 # The scenario that upgrades a Project an older Toolbox left.
 UPGRADES = "H2"
+# What the score says of each wrong turn in SQL Builder.
+WRONG_BECAUSE = {
+    "B1": "the repo: .gitignore doesn't name inputs/", "B2": "region_sales.hql (other rows)",
+    "B3": "store_report.hql (other rows)", "B4": "missing files: sql-builder-work/outputs/run_",
+    "B5": "other rows in: mart_dev.latest_orders"}
 # A file of a table in 9: under its Database's folder, by the table's own name.
 A_TABLES_FILE = re.compile(r"tables/(?!\w*__)\w+/.+")
 
@@ -69,6 +75,20 @@ def test_each_scenarios_reference_end_passes_its_answer_key(
             assert "guessed" not in path.read_text(encoding="utf-8"), path
 
 
+@pytest.mark.parametrize("scenario_id", sorted(usability_builder_files.WRONG_ENDS))
+def test_a_likely_wrong_turn_in_sql_builder_fails_its_key(scenario_id: str, main_tree: Path,
+                                                          tmp_path: Path) -> None:
+    run = prepared_run(scenario_id, main_tree, tmp_path)
+    try:
+        usability_builder_files.WRONG_ENDS[scenario_id](run)
+    finally:
+        forget_the_projects_modules()
+    result = usability_loop.score(usability_loop.read_scenario(scenario_id), run)
+    assert not result.passed
+    said = usability_loop.report_text(result, run)
+    assert WRONG_BECAUSE[scenario_id] in said, said
+
+
 @pytest.mark.parametrize("scenario_id", ["W1", "E1"])
 def test_a_run_that_reached_no_end_fails_its_key(scenario_id: str, main_tree: Path,
                                                  tmp_path: Path) -> None:
@@ -100,11 +120,13 @@ def test_the_scenarios_are_split_and_phased_as_the_map_says() -> None:
     chosen = [usability_loop.read_scenario(each) for each in SCENARIOS]
     splits = {each.id: each.split for each in chosen}
     assert sorted(name for name, split in splits.items() if split == "held_out") == [
-        "E4", "H1", "H2"]
+        "B5", "E4", "H1", "H2"]
+    of_sql_builder = {"B1": ["owner"], "B2": ["colleague"], "B3": ["colleague"],
+                      "B4": ["colleague"], "B5": ["colleague", "converter"]}
     for each in chosen:
         roles = [phase.role for phase in each.phases]
         expected = ["non_technical", "converter"] if each.id.startswith("E") else ["technical"]
-        assert roles == expected, each.id
+        assert roles == of_sql_builder.get(each.id, expected), each.id
 
 
 # --- A job of 9's ----------------------------------------------------------------------------
@@ -178,7 +200,7 @@ def test_a_dev_scenario_changes_a_column_of_a_table_its_warehouse_holds(
 def test_the_loops_doc_says_what_is_true_of_the_scenarios() -> None:
     doc = LOOP_DOC.read_text(encoding="utf-8")
     chosen = {each: usability_loop.read_scenario(each) for each in SCENARIOS}
-    assert set(re.findall(r"\b[WEH]\d+\b", doc)) <= set(chosen)
+    assert set(re.findall(r"\b[BWEH]\d+\b", doc)) <= set(chosen)
     listed = re.search(r"starts from a\s+Project \(([^)]*)\)", doc)
     assert listed is not None
     assert sorted(re.findall(r"\w+", listed[1])) == sorted(

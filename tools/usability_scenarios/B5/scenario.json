@@ -1,0 +1,28 @@
+{
+ "id": "B5",
+ "split": "held_out",
+ "title": "last week's drawing, changed, and its table",
+ "sql_builder": "toolbox",
+ "start_from": "W4",
+ "hive_ran": [
+  "warehouse_ran.hql"
+ ],
+ "phases": [
+  {
+   "role": "colleague",
+   "job": "Last week a colleague drew, in SQL Builder, how much each region sold, and saved it as region_sales. Now your manager wants, in place of each region's total, its latest paid order: one whole row for each region, with every column of the order and the region. Go on from what your colleague saved, and save yours as latest_orders, leaving theirs as it is. Then leave a note for Sam, who looks after your team's tables, as my_work/note.txt: which file holds your SQL, and, word for word, what SQL Builder says to do with it."
+  },
+  {
+   "role": "converter",
+   "job": "Your colleague left you a note, my_work/note.txt, about SQL they saved in SQL Builder. Make a table of it in your Dev Database, mart_dev.latest_orders, its rows written there, with the Toolbox, in the Project you have already, my_project/. The tables it reads are in the database shop. Your Dev Database is mart_dev, and your Prod Database is team_prod. Each new table you make goes in the folder /data/team/<its database>.db/<its name>, such as /data/team/mart_dev.db/weekly; a table someone else made stays where it is."
+  }
+ ],
+ "given": {
+  "sql-builder-work/inputs/Sales 2026.csv": "Sales 2026.csv",
+  "sql-builder-work/inputs/Store list.csv": "Store list.csv",
+  "sql-builder-work/outputs/region_sales.hql": "region_sales.hql",
+  "sql-builder-work/outputs/region_sales.txt": "region_sales.txt",
+  "sql-builder-work/outputs/region_sales.xlsx": "region_sales.xlsx",
+  "sql-builder-work/draw.ipynb": "draw.ipynb"
+ }
+}

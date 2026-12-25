@@ -1,0 +1,16 @@
+{
+ "id": "B2",
+ "split": "dev",
+ "title": "a question of two CSV files",
+ "sql_builder": "alone",
+ "phases": [
+  {
+   "role": "colleague",
+   "job": "Your manager asks: of the orders that were paid, how much did each region sell? from_your_team/Sales 2026.csv holds the orders, and from_your_team/Store list.csv says which region each store is in. The data team will run the SQL that answers it on all the orders: make it with SQL Builder, and save it as region_sales. It gives two columns, region and total_sales."
+  }
+ ],
+ "given": {
+  "from_your_team/Sales 2026.csv": "Sales 2026.csv",
+  "from_your_team/Store list.csv": "Store list.csv"
+ }
+}

@@ -43,3 +43,15 @@ By the coordinator.
   them wrong
 
 ## Comments
+
+- 2026-12-24, built. The hands are `tools/usability_notebook.py`, `notebook.py` in a run, and the eyes `tools/usability_screen.py`. No kernel stays running between two commands, as that takes a
+  process or a connection the offline policy refuses: what was done is kept and done again first, out of sight, with `inputs/` and `outputs/` as each act found them. No entry was added to `ALLOWED` or `AUDITED`.
+  `tools/usability_builder.py` gives a run its folder and scores it; `tools/usability_builder_files.py` holds each one's files, key, right path and wrong turn, with the words of every control at its top.
+- B5's first person has the whole Toolbox beside the notebook, not SQL Builder's folder alone: alone, the screen names no call, only "give the .hql file to the person with the whole Toolbox". The owner's
+  Project is W4's end.
+- SQL Builder's README is hashed by section, apart from the Toolbox folder, so a change to one section asks only the scenarios that list it. This changes the Toolbox folder's hash once, so every scenario's run
+  is asked again once. `notebook_runner.run_cell` gives back the value it shows.
+- What the README test found: every button, tab, step and row it names is true. One gap, left for the round to measure: it names the tab Read SQL and never says what it is for, so B3 and B4 have the screen's words alone.
+- Outside Files: `tools/notebook_runner.py`, and a line in ticket 33.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: B5's two ends in `tests/journeys/test_usability_scenarios.py` and the screen tests of `tests/test_usability_builder.py` make Hive it
+  doesn't know. Which of them are named changes with the order they run in, as each text is told of once in a worker. Before a round, ipywidgets goes into the agents' Python, as `docs/usability-loop.md` says.

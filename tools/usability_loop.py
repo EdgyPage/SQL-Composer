@@ -32,7 +32,7 @@ nothing of dev's around it; its agents run Python from a virtual environment out
 too (the doc says how to make it). It holds what the user has:
 
 - `main/`, the Clean tree, built from dev's last commit by the export's own builder: what a
-  user downloads;
+  user downloads; a person who has SQL Builder's folder alone hasn't it;
 - `from_your_team/`, the scenario's files, such as a script or a workbook;
 - `my_work/`, empty, where the agents keep what they make;
 - `my_project/`, when the scenario starts from a Project: its folder, each notebook's
@@ -43,6 +43,11 @@ too (the doc says how to make it). It holds what the user has:
   database's tables and what the scenario's Hive wrote;
 - `run_notebook.py`, which runs a notebook's cells as Jupyter's Run All does
   (`tools/notebook_runner.py`);
+- `sql-builder-work/` and `notebook.py`, in a scenario of SQL Builder
+  (toolbox-9-build ticket 71): where its people work, and their hands and eyes in a notebook
+  there, as `tools/usability_builder.py` says, which also says what its key holds. A person
+  at a notebook has no warehouse, so a run of theirs alone has none of the connection, the
+  runner and `my_work/`;
 - `_loop/`, which only the loop reads: the warehouse's file and its code, with dev's Example
   database (`example_database/`), which main doesn't ship, each phase's message, each
   question, each Copilot message and reply, each agent's reply, and `inputs.json`, what the
@@ -112,6 +117,7 @@ import eval_sources  # noqa: E402
 import export_clean  # noqa: E402
 import notebook_runner  # noqa: E402
 import openpyxl  # noqa: E402
+import usability_builder  # noqa: E402
 from formula_workbook import row_label  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
 
@@ -171,7 +177,8 @@ HOW_TO_ENTRY = re.compile(r'<section class="entry" id="([^"]+)">.*?</section>', 
 # What a scenario's path reads of main, in the file beside its answer key: each kind, and how a
 # name of that kind is said.
 READS_FILE = "reads.json"
-READ_KINDS = {"readme": "README section", "how_tos": "how-to", "copilot": "Copilot file"}
+READ_KINDS = {"readme": "README section", "how_tos": "how-to", "copilot": "Copilot file",
+              "sql_builder": "SQL Builder README section"}
 
 ROLE_TEXT = {
     "technical": "You are a data analyst who writes some Python and some SQL. You have never "
@@ -182,7 +189,15 @@ ROLE_TEXT = {
     "converter": "You are a data analyst who writes some Python and some SQL. You have never "
                  "used sqlglot Composer. A colleague left you their work in `my_work/`; nobody "
                  "has told you anything else.",
+    "owner": "You look after your team's workspace: a terminal, Git and JupyterLab are your "
+             "everyday tools. You have never used sqlglot Composer or SQL Builder, and nobody "
+             "has told you anything about them.",
+    "colleague": "You use Excel every day, and you can read a little SQL. You don't write "
+                 "Python, and you have never used SQL Builder. You work through a page or a "
+                 "screen as a person would, one step at a time, as what you read there says.",
 }
+# The roles whose people have a notebook and SQL Builder, and no Copilot to ask.
+AT_A_NOTEBOOK = ("owner", "colleague")
 
 TEAM_CONNECTION = '''"""team_connection - your team's connection to its warehouse.
 
@@ -226,6 +241,8 @@ class Scenario:
     start_from: str = ""
     # What its path reads of main, by kind, as READ_KINDS names them (Toolbox 8.7, ticket 01).
     reads: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # How its people have SQL Builder, as usability_builder.py says, or "" where none do.
+    sql_builder: str = ""
 
 
 def read_scenario(scenario_id: str, folder: Path = SCENARIOS) -> Scenario:
@@ -243,16 +260,21 @@ def read_scenario(scenario_id: str, folder: Path = SCENARIOS) -> Scenario:
         raise ValueError(f"{scenario_id}: {READS_FILE} lists {in_words(unknown_kinds)}, but it "
                          f"lists only {in_words(list(READ_KINDS))}")
     reads = {kind: tuple(listed_reads.get(kind, [])) for kind in READ_KINDS}
+    how = held.get("sql_builder", "")
+    if how and how not in usability_builder.SET_UP_HOW:
+        raise ValueError(f"{scenario_id}: sql_builder is {how!r}, not "
+                         f"{in_words(list(usability_builder.SET_UP_HOW), last='or')}")
     return Scenario(held["id"], held["split"], held["title"], phases,
                     tuple(held.get("hive_ran", [])), dict(held.get("given", {})), folder,
-                    held.get("project", ""), held.get("start_from", ""), reads)
+                    held.get("project", ""), held.get("start_from", ""), reads, how)
 
 
 def read_answer_key(chosen: Scenario) -> dict[str, dict]:
     """A scenario's answer key: "tables", by name, each with its "columns" and "rows", and
     "files", each a path from the Project's folder or {"path": ..., "holds": [...], "lacks":
-    [...]} (text it must not hold); and "gone", the "tables" and "paths" (files or folders) a
-    fresh start leaves none of."""
+    [...]} (text it must not hold); "gone", the "tables" and "paths" (files or folders) a
+    fresh start leaves none of; and, of a scenario of SQL Builder, what usability_builder.py
+    says."""
     return json.loads((chosen.folder / chosen.id / "key.json").read_text(encoding="utf-8"))
 
 
@@ -274,6 +296,11 @@ def build_main(into: Path, commit: str) -> None:
 def has_a_project(chosen: Scenario) -> bool:
     """Whether the scenario's user starts from a Project of theirs, as my_project/."""
     return bool(chosen.project or chosen.start_from)
+
+
+def gives_files(chosen: Scenario) -> bool:
+    """Whether the scenario's team gave files, in from_your_team/."""
+    return any(path.startswith("from_your_team/") for path in chosen.given)
 
 
 def prepare(chosen: Scenario, run: Path, *, main: Path | None = None,
@@ -304,20 +331,32 @@ def prepare(chosen: Scenario, run: Path, *, main: Path | None = None,
 
 def make_the_run(chosen: Scenario, run: Path, main_tree: Path, set_up: Path,
                  python: Path) -> None:
-    """The run's folder: main's tree and the scenario's set-up copied in, the team's connection
-    written and given to any Project, the notebook runner, and each phase's message."""
+    """The run's folder: main's tree, unless its people have SQL Builder's folder alone, and the
+    scenario's set-up copied in; for a role that isn't at a notebook, the team's connection,
+    written and given to any Project, and the notebook runner; for one that is, its hands and
+    eyes there; and each phase's message."""
     (run / "_loop").mkdir(parents=True)
-    (run / "my_work").mkdir()
-    shutil.copytree(main_tree, run / "main")
+    if chosen.sql_builder != "alone":
+        shutil.copytree(main_tree, run / "main")
     shutil.copytree(set_up, run, dirs_exist_ok=True)
-    write_the_team_connection(run)
+    if works_with_the_warehouse(chosen):
+        (run / "my_work").mkdir()
+        write_the_team_connection(run)
+        shutil.copyfile(TOOLS / "notebook_runner.py", run / "run_notebook.py")
     if has_a_project(chosen):
         connect_the_team(run / "my_project")
-    shutil.copyfile(TOOLS / "notebook_runner.py", run / "run_notebook.py")
+    if chosen.sql_builder:
+        usability_builder.give_a_notebook(run)
     for number, phase in enumerate(chosen.phases, 1):
-        message = phase_message(phase, run, python, bool(chosen.given), has_a_project(chosen))
+        message = message_of(chosen, phase, run, python)
         (run / "_loop" / f"phase_{number}.md").write_text(message, encoding="utf-8")
     write_questions(run, [])
+
+
+def works_with_the_warehouse(chosen: Scenario) -> bool:
+    """Whether any of the scenario's people has the team's warehouse, as all do but those at a
+    notebook."""
+    return any(phase.role not in AT_A_NOTEBOOK for phase in chosen.phases)
 
 
 class RunInputs(NamedTuple):
@@ -440,6 +479,8 @@ def set_up_the_scenario(chosen: Scenario, set_up: Path, main_tree: Path) -> None
     warehouse.save()
     if has_a_project(chosen):
         bring_in_the_project(chosen, set_up, main_tree)
+    if chosen.sql_builder:
+        usability_builder.set_up_the_folder(chosen.sql_builder, main_tree, set_up)
 
 
 def write_the_team_connection(run: Path) -> None:
@@ -576,9 +617,58 @@ def what_you_have(phase: Phase, run: Path, python: Path, given: bool = True,
     return lines
 
 
+# What WORK holds for a person at a notebook, by how they have SQL Builder.
+WORK_HOLDS = {
+    "main": "`{work}/` is the empty folder your team made for it. Work only in there.",
+    "alone": "`{work}/` is the folder a colleague shares with you: SQL Builder is in it, set "
+             "up for you, and its first page is `{work}/{sql_builder}/README.md`. Work only in "
+             "there.",
+    "toolbox": "`{work}/` is the folder you share with that colleague: their notebook, "
+               "`{work}/draw.ipynb`, is in it, and SQL Builder, whose first page is "
+               "`{work}/{readme}`. Work only in there, but for what you leave in `my_work/`."}
+
+
+def what_you_have_at_a_notebook(chosen: Scenario, run: Path, python: Path) -> list[str]:
+    """The lines of a phase's message saying what a person at a notebook has."""
+    folders = [f"- Your work folder, {run}."]
+    if chosen.sql_builder == "main":
+        folders.append("Its `main/` folder is the Toolbox as you downloaded it, with its "
+                       "README (`main/.github/README.md`).")
+    if gives_files(chosen):
+        folders.append("`from_your_team/` holds the files the job names.")
+    folders.append(WORK_HOLDS[chosen.sql_builder].format(
+        work=usability_builder.WORK, sql_builder=usability_builder.SQL_BUILDER,
+        readme=usability_builder.README))
+    folders.append("Leave `_loop/` alone: it isn't yours.")
+    lines = [" ".join(folders), *usability_builder.notebook_lines(python)]
+    if chosen.sql_builder == "main":
+        lines.append("- A terminal, with Git in it.")
+    return lines
+
+
+def message_of(chosen: Scenario, phase: Phase, run: Path, python: Path) -> str:
+    """What the agent of one of the scenario's phases is told."""
+    if phase.role in AT_A_NOTEBOOK:
+        return the_message(phase, what_you_have_at_a_notebook(chosen, run, python),
+                           "2. Nobody is there to ask. If you are stuck, stop, as step 4 says.")
+    return phase_message(phase, run, python, gives_files(chosen), has_a_project(chosen))
+
+
 def phase_message(phase: Phase, run: Path, python: Path, given: bool = True,
                   project_given: bool = False) -> str:
-    """What an agent is told for one phase: who it is, its job, and what it has."""
+    """What the agent of a phase with the team's warehouse, or with Excel, is told."""
+    return the_message(
+        phase, what_you_have(phase, run, python, given, project_given),
+        "2. If you are stuck, you may ask Copilot, the help your company gives you: end your "
+        "turn with one line `QUESTION: ` and your question, then, for each file you would "
+        "attach in the chat, a line `ATTACH: ` and its path. You get Copilot's answer as your "
+        "next message. You may ask at most "
+        f"{counted(eval_runs.CAPS['usability'].turns, 'question')}.")
+
+
+def the_message(phase: Phase, has: list[str], when_stuck: str) -> str:
+    """What an agent is told for one phase: who it is, its job, what it has, and what to do
+    when it is stuck."""
     return "\n".join([
         ROLE_TEXT[phase.role],
         "",
@@ -587,15 +677,11 @@ def phase_message(phase: Phase, run: Path, python: Path, given: bool = True,
         phase.job,
         "",
         "What you have:",
-        *what_you_have(phase, run, python, given, project_given),
+        *has,
         "",
         "How to work:",
         "1. Find what you need in the files you have, and do what they say, in order.",
-        "2. If you are stuck, you may ask Copilot, the help your company gives you: end your "
-        "turn with one line `QUESTION: ` and your question, then, for each file you would "
-        "attach in the chat, a line `ATTACH: ` and its path. You get Copilot's answer as your "
-        "next message. You may ask at most "
-        f"{counted(eval_runs.CAPS['usability'].turns, 'question')}.",
+        when_stuck,
         "3. Run each command in the foreground and wait for it to finish before you go on.",
         "4. When the job is done, end your turn with one line `DONE: ` and what you did, or, "
         "if you can't finish it, `STUCK: ` and where you stopped.",
@@ -659,9 +745,13 @@ def main_parts(main: Path) -> dict[str, str | dict[str, str]]:
     """Main's tree, hashed by part, the export's stamp left out of each: `toolbox`, one hash
     of the Toolbox folder and the pages in docs/, the how-to page's how-tos left out;
     `readme`, each `##` section of the README; `how_tos`, each how-to of the how-to page, by
-    its link; and `copilot`, each Copilot file, by its path from copilot/. A part main hasn't
-    is empty."""
-    toolbox = tree_hashes(main / TOOLBOX, main_file_hash) if (main / TOOLBOX).is_dir() else {}
+    its link; `copilot`, each Copilot file, by its path from copilot/; `sql_builder`, each
+    section of SQL Builder's README, left out of `toolbox`; and `sql_builder_folder`, one hash
+    of the rest of its folder. A part main hasn't is empty."""
+    toolbox = toolbox_hashes(main)
+    inside = f"{usability_builder.SQL_BUILDER}/"
+    sql_builder_folder = {path: hashed for path, hashed in toolbox.items()
+                          if path.startswith(inside)}
     if (main / DOCS).is_dir():
         toolbox.update({f"{DOCS}/{path}": hashed for path, hashed in
                         tree_hashes(main / DOCS, main_file_hash).items()})
@@ -670,15 +760,37 @@ def main_parts(main: Path) -> dict[str, str | dict[str, str]]:
         page = main_text(main / HOW_TO_PAGE)
         how_tos = {found[1]: text_hash(found[0]) for found in HOW_TO_ENTRY.finditer(page)}
         toolbox[HOW_TO_PAGE] = text_hash(HOW_TO_ENTRY.sub("", page))
-    readme = {}
-    if (main / README).is_file():
-        readme = {heading: text_hash(text)
-                  for heading, text in readme_sections(main_text(main / README)).items()}
     copilot = {}
     if (main / COPILOT).is_dir():
         copilot = tree_hashes(main / COPILOT, main_file_hash)
-    return {"toolbox": text_hash(json.dumps(toolbox, sort_keys=True)), "readme": readme,
-            "how_tos": how_tos, "copilot": copilot}
+    return {"toolbox": text_hash(json.dumps(toolbox, sort_keys=True)),
+            "readme": section_hashes(main / README), "how_tos": how_tos, "copilot": copilot,
+            "sql_builder": section_hashes(main / usability_builder.README),
+            "sql_builder_folder": text_hash(json.dumps(sql_builder_folder, sort_keys=True))}
+
+
+def section_hashes(readme: Path) -> dict[str, str]:
+    """Each section of a README of main's, by its heading, and its hash; none where main hasn't
+    it."""
+    if not readme.is_file():
+        return {}
+    return {heading: text_hash(text)
+            for heading, text in readme_sections(main_text(readme)).items()}
+
+
+def toolbox_hashes(main: Path) -> dict[str, str]:
+    """Each file of main's Toolbox folder and its hash, but for SQL Builder's README, which is
+    hashed by section, and the lines of each version.txt that change with it alone."""
+    if not (main / TOOLBOX).is_dir():
+        return {}
+    hashes = tree_hashes(main / TOOLBOX, main_file_hash)
+    hashes.pop(f"{usability_builder.SQL_BUILDER}/README.md", None)
+    changing = ("README.md", f"{usability_builder.SQL_BUILDER}/version.txt")
+    for path in [path for path in hashes if Path(path).name == "version.txt"]:
+        lines = [line for line in main_text(main / TOOLBOX / path).splitlines()
+                 if not line.endswith(changing)]
+        hashes[path] = text_hash("\n".join(lines))
+    return hashes
 
 
 def missing_reads(chosen: Scenario, parts: dict[str, str | dict[str, str]]) -> list[str]:
@@ -723,8 +835,8 @@ def inputs_of(chosen: Scenario, main_tree: Path, set_up: Path,
     if missing:
         raise ValueError(f"{chosen.id}'s {READS_FILE} lists {in_words(missing)}, which main "
                          "hasn't: name each by what main calls it now, then prepare again")
-    messages = [phase_message(phase, Path("<run>"), Path("<python>"), bool(chosen.given),
-                              has_a_project(chosen)) for phase in chosen.phases]
+    messages = [message_of(chosen, phase, Path("<run>"), Path("<python>"))
+                for phase in chosen.phases]
     project = {}
     if has_a_project(chosen):
         # Its copy of the Toolbox is main's, which main's Toolbox folder hashes already.
@@ -733,7 +845,7 @@ def inputs_of(chosen: Scenario, main_tree: Path, set_up: Path,
     inputs = {
         "scenario": chosen.id, "commit": commit,
         "main": {**parts, "named": named_main_files(messages, main_tree)},
-        "reads": {kind: list(chosen.reads.get(kind, ())) for kind in READ_KINDS},
+        "reads": reads_listed(chosen),
         "project": project,
         "warehouse": file_hash(set_up / "_loop" / "warehouse.json"),
         "scenario_files": tree_hashes(chosen.folder / chosen.id),
@@ -748,8 +860,19 @@ def inputs_of(chosen: Scenario, main_tree: Path, set_up: Path,
             "warehouse.py's conn line": text_hash(TEAMS_CONN),
             "each notebook's connect lines": text_hash(TEAMS_CONNECT)},
     }
+    if chosen.sql_builder:
+        inputs["sql_builder"] = chosen.sql_builder
+        inputs["loop_files"] |= {name: file_hash(TOOLS / source) for name, source
+                                 in usability_builder.NOTEBOOK_FILES.items()}
     hashed_by_part = inputs_hashed_by_part(inputs)
     return {**inputs, "inputs_hash": text_hash(json.dumps(hashed_by_part, sort_keys=True))}
+
+
+def reads_listed(chosen: Scenario) -> dict[str, list[str]]:
+    """What the scenario's path reads of main, by kind. SQL Builder's README is there only for
+    a scenario that lists it, so each other's list is as it was before those were."""
+    return {kind: list(chosen.reads.get(kind, ())) for kind in READ_KINDS
+            if kind != "sql_builder" or chosen.reads.get(kind)}
 
 
 def inputs_hashed_by_part(inputs: dict[str, object]) -> dict[str, str]:
@@ -760,7 +883,9 @@ def inputs_hashed_by_part(inputs: dict[str, object]) -> dict[str, str]:
     phase's message; each file the loop puts in; and the scenario's list of what it reads."""
     main, reads = inputs["main"], inputs["reads"]
     parts = {"the Toolbox folder": main["toolbox"]}
-    for kind in READ_KINDS:
+    if inputs.get("sql_builder") == "alone":
+        parts = {"SQL Builder's folder": main["sql_builder_folder"]}
+    for kind in reads:
         parts |= {part_in_words(kind, name): main[kind][name] for name in reads[kind]}
     parts |= {f"main/{path}": hashed for path, hashed in main["named"].items()}
     parts |= {f"my_project/{path}": hashed for path, hashed in inputs["project"].items()}
@@ -1219,6 +1344,13 @@ class RunScore:
     # The onboarding notebook, when the run added code cells to it, and how many (Toolbox 8.4,
     # ticket 14).
     added_cells: list[str] = field(default_factory=list)
+    # Of a scenario of SQL Builder, as usability_builder.py tells each: a query saved that
+    # isn't the key's, a file left where none should be, Python typed beyond the first cell,
+    # and what is wrong with the repo set up.
+    other_queries: list[str] = field(default_factory=list)
+    left_astray: list[str] = field(default_factory=list)
+    cells_typed: list[str] = field(default_factory=list)
+    repo_problems: list[str] = field(default_factory=list)
     # The run's actions (Toolbox 8.5, ticket 12), which fail nothing: each notebook's code
     # cells edited from as the Toolbox writes them, by the notebook, and each file the run
     # wrote of its own, outside its Project or a script saved into it.
@@ -1238,7 +1370,9 @@ class RunScore:
     @property
     def passed(self) -> bool:
         failures = [self.missing_tables, self.other_columns, self.other_rows,
-                    self.missing_files, self.left_behind, self.added_cells]
+                    self.missing_files, self.left_behind, self.added_cells,
+                    self.other_queries, self.left_astray, self.cells_typed,
+                    self.repo_problems]
         return not any(failures) and self.questions <= eval_runs.CAPS["usability"].turns
 
 
@@ -1326,6 +1460,49 @@ def check_gone(result: RunScore, key: dict[str, dict], run: Path) -> None:
                                   if (result.project / path).exists())
 
 
+def check_saved_queries(result: RunScore, saved: dict[str, dict]) -> None:
+    """Note on `result` each query the key says is saved that isn't, or whose columns or rows,
+    on the key's own tables, are others. Its .hql and its .txt are the same SQL: either will
+    do, and each there is checked."""
+    for name, wanted in saved["queries"].items():
+        both = [saved["run"] / saved["folder"] / f"{name}{end}" for end in (".hql", ".txt")]
+        files = [path for path in both if path.is_file()]
+        if not files:
+            result.missing_files.append(f"{saved['folder']}/{name}.hql")
+        for path in files:
+            wrong = query_problem(path.read_text(encoding="utf-8"), wanted, saved["tables"])
+            if wrong:
+                result.other_queries.append(f"{path.name} ({wrong})")
+
+
+def query_problem(sql: str, wanted: dict[str, list], tables: dict[str, dict]) -> str:
+    """How a saved query's columns or rows aren't those wanted, or "" where they are."""
+    try:
+        columns, rows = usability_builder.rows_of_saved_sql(sql, tables)
+    except Exception as why:  # whatever its reader or its engine says of SQL that can't run
+        return f"can't be run: {why}".split("\n")[0]
+    lowered = [column.lower() for column in columns]
+    if sorted(lowered) != sorted(wanted["columns"]):
+        return f"other columns: {in_words(lowered)}"
+    found = compared_rows(columns, rows, wanted["columns"])
+    if found != compared_rows(wanted["columns"], wanted["rows"], wanted["columns"]):
+        return "other rows"
+    return ""
+
+
+def check_sql_builder(result: RunScore, key: dict[str, dict], run: Path) -> None:
+    """Note on `result` what a run of SQL Builder's left that its key says it shouldn't."""
+    if "saved" in key:
+        check_saved_queries(result, {**key["saved"], "run": run})
+    result.left_astray = usability_builder.files_left_astray(run, key["places"])
+    result.left_astray += [f"{path} (changed)" for path in usability_builder.files_changed(
+        run, key.get("unchanged", []))]
+    if key.get("first_cell_only"):
+        result.cells_typed = usability_builder.cells_typed(run)
+    if key.get("repo"):
+        result.repo_problems = usability_builder.repo_problems(run)
+
+
 def score(chosen: Scenario, run: Path) -> RunScore:
     """A run's end against its scenario's answer key: each table the key holds, in the run's
     warehouse with its columns and rows, and each file it holds, in the Project's folder; and
@@ -1337,6 +1514,8 @@ def score(chosen: Scenario, run: Path) -> RunScore:
     check_files(result, key)
     check_gone(result, key, run)
     check_cells(result)
+    if chosen.sql_builder:
+        check_sql_builder(result, key, run)
     count_actions(result, run)
     result.long_replies = long_question_replies(run)
     return result
@@ -1427,18 +1606,38 @@ def report_text(result: RunScore, run: Path) -> str:
                          ("other rows in", result.other_rows),
                          ("missing files", result.missing_files),
                          ("left behind", result.left_behind),
-                         ("cells added to", result.added_cells)):
+                         ("cells added to", result.added_cells),
+                         ("other queries saved", result.other_queries),
+                         ("files left astray", result.left_astray),
+                         ("Python typed beyond the first cell", result.cells_typed),
+                         ("the repo", result.repo_problems)):
         if names:
             lines.append(f"  {label}: {in_words(names)}")
     if result.long_replies:
         lines.append(f"  replies over the reply cap of {eval_runs.CAPS['usability'].reply} "
                      f"characters: {in_words(result.long_replies)}")
+    if usability_builder.raised(run):
+        lines.append("  SQL Builder raised at a press, a bug: _loop/notebook/errors.txt")
+    pages = pages_read(run)
+    if pages and not result.passed:
+        lines.append(f"  its agents read: {in_words(pages)}")
     edited = "none"
     if result.edited_cells:
         edited = in_words([f"{name} {count}" for name, count in result.edited_cells.items()])
     lines.append(f"  actions: {result.actions}, cells edited ({edited}), "
                  f"{counted(len(result.own_files), 'file')} of its own")
     return "\n".join(lines)
+
+
+def last_messages(run: Path) -> str:
+    """What each phase's agent said last, as `usage --final` kept it."""
+    return "\n".join(path.read_text(encoding="utf-8")
+                     for path in sorted((run / "_loop").glob("final-*.txt")))
+
+
+def pages_read(run: Path) -> list[str]:
+    """Each page and section the run's agents said they read."""
+    return eval_sources.read_items(last_messages(run)) or []
 
 
 def keep_run_sources(result: RunScore, run: Path) -> None:
@@ -1448,14 +1647,12 @@ def keep_run_sources(result: RunScore, run: Path) -> None:
     inputs_hash = "-"
     if inputs.is_file():
         inputs_hash = json.loads(inputs.read_text(encoding="utf-8"))["inputs_hash"]
-    said = "\n".join(path.read_text(encoding="utf-8")
-                     for path in sorted((run / "_loop").glob("final-*.txt")))
     named = RUN_NAME.fullmatch(run.name)
     round_id = named[1] if named else run.name
     row = eval_sources.read_row(
         eval_sources.RunOf(datetime.date.today().isoformat(), round_id, "usability", run.name,
                            MEMO_ARM, MODEL, inputs_hash[:SHORT_HASH]),
-        result.passed, said, inputs_hash)
+        result.passed, last_messages(run), inputs_hash)
     eval_sources.keep_sources([row], LOCAL)
 
 
@@ -1468,7 +1665,8 @@ def record(result: RunScore, run: Path, chosen: Scenario, note: str = "") -> str
     inputs = run / "_loop" / "inputs.json"
     if inputs.is_file():
         require_slot(chosen, run.name)
-    left_out = shutil.ignore_patterns("main", "sqlglot_composer", "__pycache__")
+    left_out = shutil.ignore_patterns("main", "sqlglot_composer", "sql_builder", ".git",
+                                      "__pycache__")
     kept = eval_runs.make_local_path("usability", "runs", run.name, local=LOCAL)
     shutil.copytree(run, kept, ignore=left_out, dirs_exist_ok=True)
     actions = f"{result.actions} actions"

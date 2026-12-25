@@ -437,7 +437,8 @@ def test_mains_parts_hash_the_same_whenever_it_was_built(built_main: Path,
 def test_mains_readme_is_hashed_by_section_and_its_how_to_page_by_how_to(
         main_tree: Path) -> None:
     parts = usability_loop.main_parts(main_tree)
-    assert sorted(parts) == ["copilot", "how_tos", "readme", "toolbox"]
+    assert sorted(parts) == ["copilot", "how_tos", "readme", "sql_builder",
+                             "sql_builder_folder", "toolbox"]
     # The part above the first `##` heading goes by the README's title; a `##` line in code
     # starts no section.
     assert list(parts["readme"]) == ["sqlglot Composer", "1. Start a Project", "The Workflows"]
@@ -452,7 +453,10 @@ def test_every_name_a_scenario_lists_is_on_main(built_main: Path) -> None:
     parts = usability_loop.main_parts(built_main)
     for scenario_id in sorted(path.name for path in usability_loop.SCENARIOS.iterdir()):
         chosen = usability_loop.read_scenario(scenario_id)
-        assert chosen.reads["readme"] and chosen.reads["copilot"], scenario_id
+        if chosen.sql_builder:  # its people read SQL Builder's README, and ask nobody there
+            assert chosen.reads["sql_builder"], scenario_id
+        else:
+            assert chosen.reads["readme"] and chosen.reads["copilot"], scenario_id
         assert usability_loop.missing_reads(chosen, parts) == [], scenario_id
 
 
@@ -477,7 +481,8 @@ def test_a_run_records_its_inputs_the_same_for_each_run_given_the_same(
     # Main by part (Toolbox 8.7, ticket 01), and the files of main the phases name: the
     # Copilot file phase 2's job names, but not the README every message names, which is
     # hashed section by section.
-    assert sorted(inputs["main"]) == ["copilot", "how_tos", "named", "readme", "toolbox"]
+    assert sorted(inputs["main"]) == ["copilot", "how_tos", "named", "readme", "sql_builder",
+                                      "sql_builder_folder", "toolbox"]
     assert list(inputs["main"]["named"]) == ["copilot/07_convert_hive.txt"]
     assert inputs["reads"] == T1_READS
     assert len(inputs["inputs_hash"]) == 64

@@ -5,7 +5,9 @@ since the evaluation system (`.scratch/eval-system/map.md`). A fresh small model
 who has never seen sqlglot Composer, given only what main ships: its README, its pages in
 `main/docs/`, the Toolbox and the Copilot files, as each phase's message says. For a Workflow
 scenario that is a technical user. For an Excel scenario it is a non-technical user who fills
-in the Formula workbook, then a fresh converter who turns it into tables. Each run is scored
+in the Formula workbook, then a fresh converter who turns it into tables. For a scenario of SQL
+Builder it is a colleague who knows Excel, at a notebook, or the owner who sets it up for them.
+Each run is scored
 against its scenario's answer key. A run that passes shows the docs were enough; each question
 asked shows a gap.
 
@@ -35,23 +37,61 @@ and each is a job a user does in Toolbox 9:
 - a converted table's past days loaded by a Scheduled run (W11), and a week added up by one (W8);
 - what changed a column, found in the Lineage difference (W10);
 - converted tables given up, dropped and archived (W14);
-- a workbook turned into tables (E1, E2, E3).
+- a workbook turned into tables (E1, E2, E3);
+- SQL Builder set up in a repo of its own, for colleagues (B1);
+- a query made in SQL Builder and its SQL saved: a question of two CSV files (B2), someone
+  else's query of two CTEs, a condition changed and a column added (B3), and the SQL of a
+  workbook's PivotTable (B4).
 
-Three are held out: a long script converted, then promoted (H1), a Project that 8.10 left
-upgraded to 9 (H2), and a workbook with two results (E4). H2's key asks for a Project at
+Four are held out: a long script converted, then promoted (H1), a Project that 8.10 left
+upgraded to 9 (H2), a workbook with two results (E4), and what B2 saved, changed a week later by
+another person, then made into a table by the Toolbox's owner (B5). H2's key asks for a Project at
 the version `sqlglot_composer/version.txt` gives.
 
 A run fails if it added a code cell to `admin/onboarding.ipynb`, which has a cell for each of its
 actions. A cell added to `admin/workbench.ipynb` fails no run: the README has the user run calls
 it has no cell for, such as `promote()`.
 
+### SQL Builder's scenarios
+
+The documentation is what they measure: the people of B2 to B4 have SQL Builder's folder alone,
+with its `README.md`, and nothing else of main; B1's have main and an empty folder, and B5's the
+whole Toolbox. Nobody at a notebook can ask Copilot.
+
+An agent has no mouse, so `prepare` puts `notebook.py` in the run's folder
+(`tools/usability_notebook.py`, with `tools/usability_screen.py`). Each command, such as `press
+"Filter"`, does one thing through the control's own handler, found by the words on it, then shows
+the screen as text, as a person reads it: a tab that isn't open shows its name alone, and nothing
+in it can be pressed. No kernel runs between two commands: `_loop/notebook/` keeps what was done,
+and each command does it again first, out of sight.
+
+A run fails on:
+
+- a query saved whose columns or rows aren't the key's, worked out by sqlite3 on the key's
+  tables, apart from SQL Builder;
+- a file left outside `inputs/`, `outputs/` and the notebook (in B1, outside the repo; in B5,
+  `my_work/` and `my_project/` are free too), or a file given that is changed;
+- Python typed beyond the first cell, in B2 to B4;
+- in B1, a repo whose clone doesn't hold SQL Builder's folder whole, doesn't start it, or doesn't
+  keep `inputs/` and `outputs/` out of Git, or a notebook that never showed it.
+
+The score of a failed run names the pages its agents said they read, and says when SQL Builder's
+own code raised at a press, which is a bug, as no screen shows it.
+
+`tools/usability_builder_files.py` holds each one's files, its key's rows, its right path and a
+likely wrong one, with the words of every control they name in one place, at its top. The suite
+plays both paths through the same hands on every push, with no agent.
+
 ## Once: the agents' Python
 
 The agents run Python from a virtual environment outside the repo, holding what a user
-installs, plus openpyxl, which stands in for Excel's own hands:
+installs, plus openpyxl, which stands in for Excel's own hands, and what SQL Builder asks for,
+ipywidgets, which draws its controls:
 
     py -3.13 -m venv %TEMP%\usability-loop\python
-    %TEMP%\usability-loop\python\Scripts\python -m pip install -r requirements.txt openpyxl==3.1.5
+    %TEMP%\usability-loop\python\Scripts\python -m pip install -r requirements.txt -r sqlglot_composer\sql_builder\requirements.txt openpyxl==3.1.5
+
+One made before SQL Builder's scenarios has no ipywidgets: run the second line again.
 
 ## Once: results kept before the memo
 
@@ -85,7 +125,7 @@ the memo, so its scenario isn't run again, run this once; running it again chang
 
    It copies in main's tree as dev's last commit builds it, the scenario's files, the team's
    connection to a warehouse that keeps each write, and, for a scenario that starts from a
-   Project (W5, W8, W10, W14, H2), that Project as `my_project/`; writes each phase's message
+   Project (W5, W8, W10, W14, H2, B5), that Project as `my_project/`; writes each phase's message
    to `_loop/phase_<n>.md`, and what the run is given to `_loop/inputs.json`. It refuses a
    memoized scenario, or a slot whose run passed, naming the runs: add `--fresh` to run it
    again anyway. It prints `Run folder: <path>`, then one agent line per phase:
@@ -193,11 +233,15 @@ given, each with the export's stamp (when it ran, and from which commit) left ou
   - `how_tos`: each how-to of `docs/how_to.html`, by its link, such as
     `convert_someone_elses_hive`;
   - `copilot`: each Copilot file, by its path from `copilot/`;
+  - `sql_builder`: SQL Builder's README, `sqlglot_composer/sql_builder/README.md`, one hash per
+    `##` section, left out of `toolbox`; and `sql_builder_folder`, one hash of the rest of its
+    folder, which stands for `toolbox` in B2 to B4;
   - `named`: each other file of main the phases' messages name, such as
     `copilot/formula_workbook.xlsx`, on its own; the README every message names is hashed by
     section instead;
 - `reads`: what the scenario's path reads of main, from its `reads.json`, beside its answer
-  key: the README sections, by heading, the how-tos and the Copilot files;
+  key: the README sections, by heading, the how-tos, the Copilot files and the sections of SQL
+  Builder's README;
 - `project`: each file of the Project the user starts from, as it is brought in, before its
   connection is filled in, but for its copy of the Toolbox, which is main's;
 - `warehouse`: the team's warehouse, as the scenario's Hive left it;

@@ -78,13 +78,15 @@ def _with_its_value_kept(source: str) -> str:
     return ast.unparse(tree)
 
 
-def run_cell(source: str, namespace: dict[str, object]) -> None:
-    """Run one cell in `namespace`, and print its last line's value as Jupyter shows it."""
+def run_cell(source: str, namespace: dict[str, object]) -> object:
+    """Run one cell in `namespace`, print its last line's value as Jupyter shows it, and give
+    that value, or None for none."""
     namespace.pop(SHOWN, None)
     exec(_with_its_value_kept(source), namespace)
     shown = namespace.pop(SHOWN, None)
     if shown is not None:
         print(repr(shown))
+    return shown
 
 
 def chosen_cells(spec: str) -> set[int]:
