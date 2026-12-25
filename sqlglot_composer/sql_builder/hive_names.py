@@ -15,7 +15,9 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from .core.shared import in_words, shortened
-from .core.writing import read_hive, reason_in_plain_words, sql_text
+from .core.writing import (
+    hive_name, read_hive, reason_in_plain_words, sql_text, star_reads, variable_in_a_name,
+)
 from .drawing import SETTINGS_NAMES, CannotDraw
 from .hive_formulas import bare_sql
 from .pasted import PastedTable, is_plain, name_among, plain_name_for, unused_name
@@ -102,6 +104,9 @@ def _the_select(text: str) -> NamedQuery:
     try:
         statements = read_hive(own.text)
     except SqlglotError as error:
+        variable = variable_in_a_name(own.text)
+        if variable is not None:
+            raise _variable_in_a_name_error(variable) from error
         raise CannotDraw("SQL Builder can't read this SQL, as something in it isn't SQL it "
                          f"knows: {reason_in_plain_words(error)}.") from error
     queries = [_query_of(statement) for statement in statements]
@@ -135,16 +140,23 @@ def _check_names_are_real(query_tree: exp.Query, text: str) -> None:
     for variable in query_tree.find_all(exp.Parameter):
         written, holder = sql_text(variable), variable.parent
         is_a_name = isinstance(holder, (exp.Table, exp.TableAlias))
-        if isinstance(holder, exp.Column):  # r.${kind}, which a shape keeps as it is
-            holder = holder.parent
+        if isinstance(holder, exp.Column):
+            # r.${kind}, which a shape keeps as it is, but for a column with no other name.
+            column, holder = holder, holder.parent
+            is_a_name = isinstance(holder, exp.Select) and column.arg_key == "expressions"
         if isinstance(holder, exp.Alias):
             # job_${kind} is read as job_ AS ${kind}, and ${kind}_id as ${kind} AS _id.
             is_a_name = variable.arg_key == "alias" or f"{written}{holder.alias}" in text
         if is_a_name:
-            raise CannotDraw(f"The variable {written} is in the place of a name, or part of "
-                             "one, so SQL Builder can't tell which table or column is meant. "
-                             "Write what it stands for in its place, such as the table's real "
-                             "name, then read the SQL again.")
+            raise _variable_in_a_name_error(written)
+
+
+def _variable_in_a_name_error(variable: str) -> CannotDraw:
+    """The error for SQL with a variable where a table's or a column's name goes."""
+    return CannotDraw(f"The variable {variable} is in the place of a name, or part of one, so "
+                      "SQL Builder can't tell which table or column is meant. Write what it "
+                      "stands for in its place, such as the table's real name, then read the "
+                      "SQL again.")
 
 
 def _say_what_it_writes(statement: exp.Insert | exp.Create, named: NamedQuery) -> None:
@@ -345,14 +357,25 @@ class _Columns:
         taken = set()
         for scope in outer:
             taken |= {source.alias for source in scope.values()}
+        ids_a_star_reads = {id(node) for node in star_reads(select)}
+        ids_only_matched = {id(node) for node in read} - ids_a_star_reads
         for node in [*read, *(select.args.get("laterals") or [])]:
             source = sources[node.alias.lower()]
-            source.is_only_matched = isinstance(node.parent, exp.Join) and (
-                node.parent.kind in ("SEMI", "ANTI"))
-            source.alias = unused_name(node.alias.lower(), taken)
+            source.is_only_matched = id(node) in ids_only_matched
+            alias = node.alias
+            if len(sources) == 1 and _names_a_variable(select) and self._has_its_own_name(node):
+                # A table read alone is drawn with no alias: a.${kind} is runs.${kind} there.
+                alias = node.name
+            source.alias = unused_name(alias.lower(), taken)
             taken.add(source.alias)
             node.args["alias"].set("this", exp.to_identifier(source.alias))
         return sources
+
+    def _has_its_own_name(self, node: exp.Expression) -> bool:
+        """Whether a source is a table drawn by its own name, not one made for it, as runs_2."""
+        table = self.named.tables.get(node.name)
+        return (isinstance(node, exp.Table) and table is not None
+                and table.table.lower() == node.name.lower())
 
     def _table_source(self, name: str) -> _Source:
         if name in self.named.columns:
@@ -401,6 +424,8 @@ class _Columns:
                 written.append(each)
                 continue
             for alias, source in sources.items():
+                if is_star and source.is_only_matched:
+                    continue
                 if not is_star and alias != each.table.lower():
                     continue
                 if source.unknown is not None:
@@ -413,9 +438,8 @@ class _Columns:
     def _settle_column(self, column: exp.Column, select: exp.Select,
                        scopes: list[dict[str, _Source]]) -> None:
         """Put a column after the alias of its source, that alias in lower case."""
-        if not isinstance(column.this, exp.Identifier):
-            return
-        if column.name.upper() in HIVES_OWN_COLUMNS:
+        if (not isinstance(column.this, exp.Identifier)
+                or column.name.upper() in HIVES_OWN_COLUMNS):
             self._settle_hives_own(column, scopes)
             return
         for sources in scopes:
@@ -446,8 +470,8 @@ class _Columns:
                          "name, or put each table's CSV in inputs/ and tick it at Tables.")
 
     def _settle_hives_own(self, column: exp.Column, scopes: list[dict[str, _Source]]) -> None:
-        """Put a column Hive gives each row after the alias of its source, where that is told:
-        it is among no table's columns."""
+        """Put a column Hive gives each row, or one a variable names, as r.${kind}, after the
+        alias of its source, where that is told: it is among no table's columns."""
         named = [sources[column.table.lower()] for sources in scopes
                  if column.table.lower() in sources]
         if not named and not column.table and column.name.upper() != GROUPING_ID and (
@@ -583,14 +607,18 @@ def _is_an_output(column: exp.Column, select: exp.Select) -> bool:
     return False
 
 
+def _names_a_variable(select: exp.Select) -> bool:
+    """Whether a SELECT, or a query in it, reads a column a variable names, as a.${kind}."""
+    return any(isinstance(column.this, exp.Parameter) for column in select.find_all(exp.Column))
+
+
 def _name_outputs(select: exp.Select) -> list[str]:
     """Put each column of a SELECT after AS its name, one it has none of its own as Hive names
     it, _c0, and give the names."""
     names: list[str] = []
     written = []
     for at, each in enumerate(select.expressions):
-        has_a_name = isinstance(each, (exp.Alias, exp.Column, exp.Dot))
-        name = unused_name(each.alias_or_name if has_a_name else f"_c{at}", names)
+        name = unused_name(hive_name(each, at), names)
         names.append(name)
         # A query as a column keeps its own brackets, inside the AS.
         written.append(exp.Alias(this=each.unalias(), alias=exp.to_identifier(name)))

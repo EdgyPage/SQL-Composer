@@ -918,12 +918,23 @@ def unchecked_derived(name: str, text: str, columns: dict[str, str | None],
     _check_declared_key(name, key, columns)
     facts = read_unchecked_select(written)
     _check_select(name, written, facts, columns)
-    table = Table(name, columns=columns)
+    table = Table(name, columns=_columns_hive_gives(columns, facts.names_in_hive))
     table._statement = UncheckedSelect(written, facts.tables)
     if key:
         table._key = list(key)
     table._keys = _declared_keys(key)
     return table
+
+
+def _columns_hive_gives(columns: dict[str, str | None], names_in_hive: list[str] | None
+                        ) -> dict[str, str | None]:
+    """The columns declared, or, where Hive doesn't give one, as a CAST declared by the column
+    it reads, those Hive gives: a read of the one declared is then refused, naming them."""
+    declared = {column.lower(): kind for column, kind in columns.items()}
+    given = [name.lower() for name in names_in_hive or []]
+    if names_in_hive is None or declared.keys() <= set(given):
+        return columns
+    return {name: declared.get(name.lower()) for name in names_in_hive}
 
 
 def _check_derived_name(name: object) -> None:
@@ -997,13 +1008,17 @@ def _check_select(name: str, text: str, facts: SelectFacts,
             error=ValueError,
         )
     declared = [str(column) for column in columns]
-    # None where sqlglot can't tell the SELECT's columns. Hive's names ignore case.
-    if facts.outputs is not None:
-        given = {column.lower() for column in facts.outputs}
-        if given != {column.lower() for column in declared}:
+    # None where a * hides the SELECT's columns. Hive's names ignore case.
+    if facts.outputs is not None and facts.names_in_hive is not None:
+        names = {column.lower() for column in declared}
+        # The names sqlglot tells were asked for before Toolbox 9, and a file that declares
+        # them runs while its Statement reads only columns Hive does give.
+        if (names != {column.lower() for column in facts.names_in_hive}
+                and names != {column.lower() for column in facts.outputs}):
             refuse(
                 what=f"unchecked_derived({name!r}, ...) declares the columns "
-                f"{', '.join(declared)}, and its SELECT gives {', '.join(facts.outputs)}.",
+                f"{', '.join(declared)}, and its SELECT gives "
+                f"{', '.join(facts.names_in_hive)}.",
                 why="A Statement reads the columns declared, which the warehouse would look "
                 "for in the SELECT's rows.",
                 fix="Declare each column the SELECT gives, under the name it gives it.",

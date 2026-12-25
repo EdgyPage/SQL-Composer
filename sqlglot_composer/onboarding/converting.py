@@ -63,8 +63,8 @@ from ..sql_builder.core.shared import (
 )
 from ..unchecked import SHIPPED
 from ..sql_builder.core.writing import (
-    name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
-    without_sqlglots_warning,
+    hive_name, name_in_hive, output_names, own_name, read_hive, replace_text_in_arithmetic,
+    sql_text, star_reads, typed_hive, without_sqlglots_warning,
 )
 
 # An IN list with at least this many values becomes a named constant.
@@ -789,9 +789,9 @@ class _Converter:
         found = []
         for number, item in enumerate(node.expressions):
             if is_star(item):
-                found += self.star(item, scope)
+                found += self.star(node, item, scope)
                 continue
-            name = item.alias_or_name if isinstance(item, (exp.Alias, exp.Column)) else ""
+            name = _own_name(item)
             inner = item.this if isinstance(item, exp.Alias) else item
             if _is_values_alone(inner) or isinstance(inner, exp.Null):
                 value = self.unchecked(
@@ -800,20 +800,21 @@ class _Converter:
             else:
                 value = self.column_or_unchecked(inner, scope)
             if isinstance(item, exp.Alias) or not isinstance(inner, exp.Column):
-                name = name or f"_c{number}"
+                name = _hive_name(item, number)
                 alias = item.meta.get("name_decision", python_literal(name))
                 value = f"{self.use('AS')}({value}, {alias})"
             found.append((value, name))
         return found
 
-    def star(self, item: exp.Expression, scope: dict[str, _Source]) -> list[tuple[str, str]]:
-        """SELECT * or t.*: every column of the tables it names, through all_columns, and a
-        finding saying which columns, since the Toolbox writes each one."""
+    def star(self, node: exp.Select, item: exp.Expression, scope: dict[str, _Source]
+             ) -> list[tuple[str, str]]:
+        """The * or t.* of a SELECT, `node`: every column of the tables it names, through
+        all_columns, and a finding saying which columns, since the Toolbox writes each one."""
         table = item.table if isinstance(item, exp.Column) else ""
         if table and table not in scope:
             raise Unconvertible(f"{table}.*, whose table the query doesn't read")
         found = []
-        for alias in [table] if table else list(scope):
+        for alias in [table] if table else [read.alias_or_name for read in star_reads(node)]:
             source = scope[alias]
             columns = source.columns or []
             listed = ", ".join(columns) if columns else "as its Table reference lists them"
@@ -928,18 +929,14 @@ class _Converter:
                     return None
                 names += columns
                 continue
-            names.append(item.alias_or_name if isinstance(item, (exp.Alias, exp.Column))
-                         else f"_c{number}")
+            names.append(_hive_name(item, number))
         return names
 
     def star_columns(self, node: exp.Select, table: str) -> list[str] | None:
         """The columns a * of `table`, or of every table when it is "", gives in `node`, or
         None when one of them isn't known."""
-        from_ = node.args.get("from_")
-        reads = ([from_.this] if from_ else []) + [join.this for join in
-                                                   node.args.get("joins") or []]
         names: list[str] = []
-        for read in reads:
+        for read in star_reads(node):
             if table and read.alias_or_name != table:
                 continue
             if isinstance(read, exp.Subquery):
@@ -953,6 +950,12 @@ class _Converter:
             if columns is None:
                 return None
             names += columns
+        for view in node.args.get("laterals") or []:
+            columns = [column.name for column in view.args["alias"].columns]
+            if table in ("", view.alias):
+                if not columns:
+                    return None
+                names += columns
         return names
 
     # --- Columns ----------------------------------------------------------------------------
@@ -1943,10 +1946,10 @@ def _unions_over(query: exp.Expression, selects: list[exp.Select]) -> list[exp.E
 
 
 def names_given_by(select: exp.Select) -> list[str]:
-    """The name each column of a SELECT gives itself, in small letters, "" for none: its alias
-    or a bare column's name. A CAST or a value typed in has none."""
-    return [item.alias_or_name.lower() if isinstance(item, (exp.Alias, exp.Column)) else ""
-            for item in select.expressions]
+    """The name each column of a SELECT gives itself, in small letters, "" for none: its
+    alias, or the name of the column or the struct's field it is. A CAST or a value typed in
+    has none."""
+    return [_own_name(item).lower() for item in select.expressions]
 
 
 def _name_select_by_place(select: exp.Select, names: list[str], text: str,
@@ -2298,6 +2301,12 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     whole = _query_with(query, with_)
     _note_what_it_reads(converter, whole, insert)
     _convert_clauses(converter, whole, target, earlier or {}, keep_because)
+    if result.kept_whole and saved_table and "*" in (columns_of(saved_table) or []):
+        raise ConversionRefused(
+            f"the query of {saved_table} is kept as Hive, and nothing says which columns its * "
+            "gives, or in what order", what=_NO_COLUMNS_OF_A_STAR,
+            fix="In a copy of the script, list the columns it gives in place of the *, each "
+            "after its table's name, such as r.job_id. Then convert the copy")
     fills_from_rows = set(result.partition_columns) - result.static_partition.keys()
     if result.kept_whole and fills_from_rows and saved_table is not None:
         # In strict mode, its default, Hive refuses a PARTITION(dt) with no value given. write()
@@ -3187,7 +3196,8 @@ def _selects_written_out(piece: BatchStatement, types: dict[str, dict[str, str]]
             number = str(len(with_stars))
             with_stars[number] = select
             select.meta["with_star"] = number
-    typed = _typed_query(piece, types) if with_stars else None
+    # A `*` written out reads the columns by the names Hive gives them in the script.
+    typed = _typed_query(piece, types, names_proposed=False) if with_stars else None
     written_out = {}
     for select in typed.find_all(exp.Select) if typed is not None else []:
         number = select.meta.get("with_star")
@@ -4020,12 +4030,12 @@ def created_storage(statement: BatchStatement) -> dict[str, str]:
 
 
 def selected_columns(statement: BatchStatement) -> list[str]:
-    """The names of the columns a write's query gives, as its SELECT names them: for a table
-    whose Statement didn't build, which no type is known for."""
+    """The names of the columns a write's query gives, as Hive names them: for a table whose
+    Statement didn't build, which no type is known for. "*" is the columns of a *."""
     query = statement.tree if statement.kind == QUERY else statement.tree.expression
     if not isinstance(query, _QUERIES):
         return []
-    return [name.lower() for name in query.named_selects]
+    return [name.lower() for name in output_names(query)]
 
 
 # Hive's names for the types sqlglot works out for a value: one not here, such as a decimal's,
@@ -4043,28 +4053,69 @@ _HIVE_TYPES = {
 
 def typed_selected_columns(statement: BatchStatement,
                            types: dict[str, dict[str, str]]) -> dict[str, str]:
-    """The columns a write's query gives, as its SELECT names them, each with the type Hive
-    3.1.3 gives it (_HiveTyper), worked out from the tables it reads, `types` each table's
-    columns by its name, such as {"ops.jobs": {"team": "string"}}: for a query kept whole as
-    Hive, whose Statement gives none. A column whose type nothing tells is "", and so is every
-    column when sqlglot can't read the query."""
-    columns = dict.fromkeys(selected_columns(statement), "")
-    if columns:
-        columns |= {name: kind for name, kind in types_by_place(statement, types)
-                    if name in columns}
-    return columns
+    """The columns a write's query gives, by the names types_by_place gives them, each with the
+    type Hive 3.1.3 gives it (_HiveTyper), worked out from the tables it reads, `types` each
+    table's columns by its name, such as {"ops.jobs": {"team": "string"}}: for a query kept
+    whole as Hive, whose Statement gives none. A column whose type nothing tells is "", and so
+    is every column when sqlglot can't read the query. Where nothing tells the columns of its
+    `*`, "*" is one of them, which convert_query refuses. A `*` that gives a name twice is
+    refused here: a table holds it once."""
+    names = selected_columns(statement)
+    given = types_by_place(statement, types)
+    if "*" not in names:
+        return dict(given) or dict.fromkeys(names, "")
+    if not given or _has_star_over_using(statement.tree):
+        return {"*": ""}
+    named = [name for name, _ in given]
+    twice = list(dict.fromkeys(name for name in named if named.count(name) > 1))
+    if twice and "*" not in named:
+        raise ConversionRefused(
+            f"the * at {statement.where()} gives {in_words(twice)} more than once, and a table "
+            "holds one column of each name", what=_NO_COLUMNS_OF_A_STAR,
+            fix="In a copy of the script, list the columns in place of the *, each name once. "
+            f"To keep a second {twice[0]}, name it with AS, such as AS {twice[0]}_2. Then "
+            "convert the copy")
+    return dict(given)
+
+
+# What convert's refusal of a `*` says it couldn't do.
+_NO_COLUMNS_OF_A_STAR = "couldn't make a table's columns of a *"
+
+
+def _gives_a_star(select: exp.Select) -> bool:
+    return any(is_star(item) for item in select.expressions)
+
+
+def _selects_with_a_star(tree: exp.Expression) -> list[exp.Select]:
+    return [select for select in tree.find_all(exp.Select) if _gives_a_star(select)]
+
+
+def _has_star_over_using(tree: exp.Expression) -> bool:
+    """Whether a `*` in a statement gives the columns of a JOIN ... USING, whose order in Hive
+    is its own, and an INSERT fills a table by it."""
+    for select in _selects_with_a_star(tree):
+        if any(join.args.get("using") for join in select.args.get("joins") or []):
+            return True
+    return False
 
 
 def types_by_place(statement: BatchStatement, types: dict[str, dict[str, str]]
                    ) -> list[tuple[str, str]]:
-    """Each column a write's query gives, in order, each `*` written out: its name, and its
-    type as typed_selected_columns gives it. None at all when sqlglot can't read the query."""
-    typed = _typed_query(statement, types)
+    """Each column a write's query gives, in order, each `*` written out: its name, the one
+    convert proposes where it has none, or Hive's where convert proposes none, as in a UNION;
+    and its type, "" where nothing tells it. None at all when sqlglot can't read the query."""
+    typed = _typed_query(statement, types, names_proposed=True)
     if typed is None:
         return []
+    kinds = []
     given = _HiveTyper(typed, types).types_given_by(typed)
-    return [(select.alias_or_name.lower(), "" if kind in (None, _NULLS_TYPE) else kind)
-            for select, kind in zip(typed.selects, given, strict=True)]
+    for select, kind in zip(typed.selects, given, strict=True):
+        if isinstance(select, exp.Aliases):  # EXPLODE(sizes) AS (size, runs)
+            kinds += [""] * len(select.aliases)
+        else:
+            kinds.append("" if kind in (None, _NULLS_TYPE) else kind)
+    names = [name.lower() for name in output_names(typed)]
+    return list(zip(names, kinds, strict=True))
 
 
 def read_as_one(pieces: list[BatchStatement]) -> BatchStatement:
@@ -4272,10 +4323,11 @@ def _type_sqlglot_tells(value: exp.Expression) -> str | None:
     return _HIVE_TYPES.get(value.type.this)
 
 
-def _typed_query(statement: BatchStatement, types: dict[str, dict[str, str]]
-                 ) -> exp.Expression | None:
+def _typed_query(statement: BatchStatement, types: dict[str, dict[str, str]], *,
+                 names_proposed: bool) -> exp.Expression | None:
     """A write's query with each `*` written out and each type sqlglot works out from `types`,
-    as typed_selected_columns takes them; None when it can't."""
+    as typed_selected_columns takes them; None when it can't. A column with no name has Hive's,
+    or, with `names_proposed`, the one convert proposes, where it proposes one."""
     query = (statement.tree if statement.kind == QUERY else statement.tree.expression).copy()
     # A WITH written before INSERT hangs on the INSERT: its query reads it all the same.
     if statement.kind != QUERY and statement.tree.args.get("with_"):
@@ -4285,16 +4337,45 @@ def _typed_query(statement: BatchStatement, types: dict[str, dict[str, str]]
     # A Project may hold hundreds of tables, and sqlglot reads each type it is given.
     named = {name: known for name, known in types.items()
              if split_table_name(name)[1].lower() in read}
+    # sqlglot adds a struct's fields to a `*` beside the LATERAL VIEW that explodes them. Hive
+    # gives the struct alone, so there sqlglot isn't told which columns hold one.
+    hides_structs = any(select.args.get("laterals") for select in _selects_with_a_star(query))
     for name, known in (named or types).items():
         database, table = split_table_name(name)
-        schema.setdefault(database, {})[table] = {column: kind for column, kind in known.items()
-                                                  if kind}
+        columns: dict[str, str] = {}
+        for column, kind in known.items():
+            if not kind or (hides_structs and "struct<" in kind.lower()):
+                kind = _UNTOLD
+            columns[column] = kind
+        schema.setdefault(database, {})[table] = columns
     try:
+        if names_proposed:
+            naming = _ColumnNaming({}, None)
+            for scope in traverse_scope(query):
+                naming.name_in(scope)
+        _name_columns_as_hive_does(query)
         return typed_hive(query, schema)
     # Hive sqlglot reads but can't qualify, such as a column its schema lacks, may raise a
     # KeyError or ValueError of its own: the types are then left untold, as for any error.
     except (sqlglot.errors.SqlglotError, KeyError, ValueError):
         return None
+
+
+# sqlglot's word for a type nothing tells: a `*` still gives the column.
+_UNTOLD = "unknown"
+
+
+def _name_columns_as_hive_does(query: exp.Expression) -> None:
+    """Give each column of a query, and of each query in it, the name Hive gives it with AS.
+    sqlglot names one that has none otherwise, a CAST by the column it reads."""
+    for select in list(query.find_all(exp.Select)):
+        named = []
+        for place, item in enumerate(select.expressions):
+            if not isinstance(item, (exp.Alias, exp.Aliases)) and not is_star(item):
+                name = exp.to_identifier(_hive_name(item, place))
+                item = exp.Alias(this=item, alias=name)
+            named.append(item)
+        select.set("expressions", named)
 
 
 def insert_partitions(statement: BatchStatement) -> list[str]:
@@ -5027,7 +5108,7 @@ class _ColumnNaming:
         if not isinstance(select, exp.Select):
             return
         items = list(select.expressions)
-        was = [_hive_name(item, place) for place, item in enumerate(items)]
+        was = _names_a_table_can_hold(items)
         shown = [item.copy() for item in items]
         self.rename_reads(scope)
         prefix = _key_prefix(scope)
@@ -5037,7 +5118,7 @@ class _ColumnNaming:
         if scope.is_root and self.target is not None and len(self.target) == len(items):
             target = self.target
         to_name = {place for place, item in enumerate(items)
-                   if _is_to_be_named(item, was[place], target is not None)}
+                   if _is_to_be_named(item, was[place], place, target)}
         renamed = _named_again(items, was, to_name)
         taken = {_hive_name(items[place], place).lower()
                  for place in range(len(items)) if place not in to_name}
@@ -5131,25 +5212,49 @@ def _named_again(items: list[exp.Expression], was: list[str],
     return renamed
 
 
+def _own_name(item: exp.Expression) -> str:
+    """The name a value of a SELECT gives its column (own_name), but "" for a bare Script tag,
+    read as a name in backticks: Hive is sent the value it stands for."""
+    name = own_name(item)
+    return "" if tag_name(name) is not None else name
+
+
 def _hive_name(item: exp.Expression, place: int) -> str:
-    """The name Hive gives a column a SELECT gives at `place`: its alias, the name of the
-    column it is, or else _c and its place."""
-    if isinstance(item, exp.Alias):
-        return item.alias
-    if isinstance(item, exp.Column):
-        return item.name
-    return f"_c{place}"
+    """The name Hive gives a column a SELECT gives at `place` (hive_name), but _c and its place
+    for a bare Script tag."""
+    if tag_name(own_name(item)) is not None:
+        return f"_c{place}"
+    return hive_name(item, place)
 
 
-def _is_to_be_named(item: exp.Expression, name: str, fills_by_place: bool) -> bool:
-    """Whether a column a SELECT gives, named `name` by Hive, is one to name: a calculation
-    with no alias; or, where the query fills a known table's columns by place, a column of a
-    table it reads that has no name of its own, as its _c1."""
+def _names_a_table_can_hold(items: list[exp.Expression]) -> list[str]:
+    """The name of each column a SELECT gives, as _hive_name gives it, but for a struct's field
+    or a column in brackets whose name another column beside it has too, as the two of
+    tags[0].owner, tags[1].owner: a table holds a name once, so it goes by its place, as one
+    with no name."""
+    own = [_own_name(item).lower() for item in items]
+    names = []
+    for place, item in enumerate(items):
+        if own.count(own[place]) > 1 and not isinstance(item, (exp.Alias, exp.Column)):
+            names.append(f"_c{place}")
+        else:
+            names.append(_hive_name(item, place))
+    return names
+
+
+def _is_to_be_named(item: exp.Expression, name: str, place: int,
+                    target: list[str] | None) -> bool:
+    """Whether a column a SELECT gives at `place`, by `name`, is one to name: a calculation
+    with no name; or, where the query fills a known table's columns, `target`, by place, a
+    struct's field or a column in brackets of another name than its place there, or a column of
+    a table it reads that has no name of its own, as its _c1."""
     if isinstance(item, exp.Alias):
         return False
-    if isinstance(item, exp.Column):
-        return fills_by_place and bool(UNNAMED_NAME.fullmatch(name))
-    return True
+    if isinstance(item, exp.Column) and _own_name(item):
+        return target is not None and bool(UNNAMED_NAME.fullmatch(name))
+    if target is not None and name.lower() != target[place].lower():
+        return True
+    return name == f"_c{place}"
 
 
 def _key_prefix(scope: Scope) -> str | None:

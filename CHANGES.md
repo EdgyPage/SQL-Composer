@@ -452,6 +452,30 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   a value, no longer empties it, and a folder such as `/data/*/part` no longer stops `convert`.
 - **Fixed: a write kept as Hive that fills several days runs in Hive's strict mode.** Its file's
   `session_settings()` now has the two SET lines it needs.
+- **Fixed: `convert` gives each column with no name its own type.** In a query it kept whole as
+  Hive, `CAST(note AS STRING), CAST(note AS INT)` gave the text column the type `int`, so its
+  text was saved as NULL, with no message. If a table you converted before has two such columns,
+  look at their types in its file. `table.change(execute, retype=...)` changes one; then write
+  the table's rows again.
+- **Fixed: a `SELECT *` over a LEFT SEMI or LEFT ANTI JOIN is the first table's columns**, as in
+  Hive. `convert` made a table with one column called `*`, and Read SQL showed the second table's
+  columns too. Where `convert` can't tell a `*`'s columns, or it gives one name twice, it now
+  stops and asks you to list the columns in its place.
+- **A struct's field keeps its name when you convert.** `tags[0].owner` is the column `owner`,
+  and `(mins)` is `mins`, as Hive names them, so `convert` asks for no name there. A query that
+  read such a field from its WITH stopped with "c has no column 'owner'".
+- **`compare_with_original` names a CAST with no `AS` as Hive does**, `_c1` for the second
+  column. It took it for the column the CAST reads, and sent SQL that Hive refuses. Give it a
+  name with `AS`.
+- **`unchecked_derived` takes the name Hive gives a column with no `AS`.** Declare the
+  `SUM(mins)` of `SELECT job_id, SUM(mins)` as `_c1`, which was refused. `CAST(mins AS INT)` is
+  `_c1` there too: a Statement that reads it as `mins`, which Hive refuses, now stops before
+  anything is sent. A table file that declares `mins` and doesn't read it runs as before.
+- **`convert_workbook` takes a header that starts with two underscores**, such as `__mins`. It
+  stopped with `AttributeError: __mins`.
+- **Read SQL keeps a column a variable names in its table.** `A.${kind}`, of `FROM ops.runs A`,
+  lost its table where the alias is in capitals. A variable in a name before an alias, as in
+  `ops.runs_${day} r`, is now named in the message that asks for the real name.
 
 ### Gone, with nothing to do
 
