@@ -8,8 +8,12 @@ what it writes as a tree of its own objects, a "sqlglot tree".
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import keyword
+import logging
 import re
+from collections.abc import Iterator
 from typing import NamedTuple
 
 import sqlglot
@@ -22,7 +26,9 @@ from sqlglot.optimizer.qualify import qualify
 
 from .engine import sort_array_class
 from .. import _four_part_message as four_part_message
-from .shared import number_read_from, singular_or_plural, unchecked_expression_text
+from .shared import (
+    HIVE_VARIABLE, number_read_from, singular_or_plural, unchecked_expression_text,
+)
 from .trees import (
     ARITHMETIC,
     CONNECTORS,
@@ -159,6 +165,22 @@ def read_hive(text: str) -> list[exp.Expression]:
         for initcap in tree.find_all(exp.Initcap):
             initcap.set("expression", None)
     return trees
+
+
+@contextlib.contextmanager
+def without_sqlglots_warning() -> Iterator[None]:
+    """While the block runs, sqlglot doesn't warn of a statement it keeps as a Command, such as
+    SET hivevar:day=...: what reads such a statement tells it another way."""
+
+    def is_shown(record: logging.LogRecord) -> bool:
+        return "contains unsupported syntax" not in record.getMessage()
+
+    logger = logging.getLogger("sqlglot")
+    logger.addFilter(is_shown)
+    try:
+        yield
+    finally:
+        logger.removeFilter(is_shown)
 
 
 def typed_hive(query: exp.Expression,
@@ -349,8 +371,14 @@ def _hive_table(name: str, database: str | None = None,
 
 def dotted_lower_name(table: exp.Table) -> str:
     """A table's name as database.name in lower case, or its name alone where it has no
-    database."""
-    return ".".join(part for part in (table.db, table.name) if part).lower()
+    database. A Hive variable in it is written as it is spelled: ${hivevar:DB}.jobs."""
+    names = []
+    for part in table.parts:
+        if isinstance(part, exp.Parameter):
+            names.append(sql_text(part))
+        elif isinstance(part, exp.Identifier):
+            names.append(part.name.lower())
+    return ".".join(names)
 
 
 def reason_in_plain_words(error: sqlglot.errors.SqlglotError) -> str:
@@ -851,6 +879,68 @@ def read_unchecked_select(text: str) -> SelectFacts:
     return SelectFacts(None, outputs,
                        list(dict.fromkeys(name for name in tables if name not in own)),
                        _unwritable(query))
+
+
+# A Hive variable that is part of a longer name, as in ops_${env}.jobs, where sqlglot can't read
+# it; and the word that stands for it there, for sqlglot to read the rest.
+_PART_OF_A_NAME = re.compile(
+    rf"(?<=\w)(?:{HIVE_VARIABLE.pattern})|(?:{HIVE_VARIABLE.pattern})(?=\w)")
+_VARIABLES_WORD = "hivevariablehere"
+
+
+@functools.lru_cache(maxsize=1000)
+def tables_in_query(text: str) -> tuple[tuple[str, str], ...] | None:
+    """Each table a query's text names, as (name, "reads" or "writes"), each time it names it,
+    in the text's order: a SELECT, a UNION, an INSERT, a CREATE ... AS or a MERGE, or several
+    of them. None for any other text, and for any sqlglot can't read. The last texts read are
+    kept, as putting Statements in order asks for each one's tables many times."""
+    try:
+        with without_sqlglots_warning():
+            read = sqlglot.parse(_PART_OF_A_NAME.sub(_VARIABLES_WORD, text), read=_DIALECT)
+        statements = [tree for tree in read
+                      if tree is not None and not isinstance(tree, exp.Semicolon)]
+        if not statements or not all(_is_query(tree) for tree in statements):
+            return None
+        found = []
+        for tree in statements:
+            found += _tables_in_tree(tree)
+    # The user's own text, which may be anything: whatever stops sqlglot, it can't read it.
+    except Exception:  # noqa: BLE001
+        return None
+    return tuple((name, does) for _, name, does in sorted(found))
+
+
+def _is_query(tree: exp.Expression) -> bool:
+    """Whether a statement is a query, or writes what one gives: a SELECT, a UNION, an INSERT, a
+    CREATE ... AS or a MERGE."""
+    if isinstance(tree, exp.Create):
+        return isinstance(tree.expression, exp.Query)
+    return isinstance(tree, (exp.Query, exp.Insert, exp.MultitableInserts, exp.Merge))
+
+
+def _tables_in_tree(tree: exp.Expression) -> list[tuple[int, str, str]]:
+    """Each table a statement names, as where its name starts in the text, the name, and "reads"
+    or "writes". A name its own WITH gives is left out. One that holds a Hive variable is known
+    by what comes before it, as the words before a table tell it in text sqlglot can't read: a
+    write of mart.runs_${env} and a read of it then name the same table, whichever way each is
+    read, and ${db}.runs is left out."""
+    own = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+    written = []
+    for write in tree.find_all(exp.Insert, exp.Create, exp.Merge):
+        target = write.this
+        if isinstance(target, exp.Schema):
+            target = target.this
+        written.append(target)
+    found = []
+    for table in tree.find_all(exp.Table):
+        name = dotted_lower_name(table)
+        does = "writes" if any(table is target for target in written) else "reads"
+        if does == "reads" and name in own:
+            continue
+        name = re.split(rf"\$|{_VARIABLES_WORD}", name)[0]
+        if name:
+            found.append((table.parts[0].meta["start"], name, does))
+    return found
 
 
 # The kinds of Node whose parts are their sqlglot class's own, by the same names, and that

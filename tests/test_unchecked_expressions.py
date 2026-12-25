@@ -631,6 +631,20 @@ def test_lineage_draws_an_unchecked_derived_table_as_one_opaque_box(tmp_path: Pa
             "written by hand in unchecked_derived(...)") in keys
 
 
+def test_lineage_names_a_table_an_unchecked_derived_table_reads_with_its_hive_variable(
+        tmp_path: Path) -> None:
+    """The Database a Hive variable gives is shown as it is spelled, never dropped (Toolbox 9
+    build, ticket 77)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        runs = unchecked_derived("runs", "SELECT job_id FROM ${hivevar:DB}.Job_Runs",
+                                 columns={"job_id": "bigint"})
+    per_job = statement(SELECT(runs.job_id), FROM(runs, reads_all_partitions=True))
+    _, page = read(export_lineage(per_job, to=tmp_path / "lineage.html"))
+    arrows = chart(page)["arrows"]
+    assert ("${hivevar:DB}.job_runs", "⚠ Unchecked derived table", "value") in arrows
+
+
 def test_lineage_says_a_statement_holds_hive_written_by_hand(tmp_path: Path) -> None:
     failed = statement(SELECT(job_runs.run_id), FROM(job_runs),
                        WHERE(equals(job_runs.dt, "2026-09-24"), failing()))

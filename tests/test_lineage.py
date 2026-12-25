@@ -913,6 +913,16 @@ def test_its_report_says_nothing_inside_it_was_checked_and_shows_its_hive(
     assert html.escape(said) in page
 
 
+def test_its_report_names_every_table_it_reads_and_nothing_else(tmp_path: Path) -> None:
+    """A table after a comma is one, and a column in EXTRACT(YEAR FROM dt) or a word of a
+    comment isn't (Toolbox 9 build, ticket 77)."""
+    fill = unchecked_hive("SELECT -- taken from the old job\n r.job_id, "
+                          "EXTRACT(YEAR FROM r.dt) FROM ops.job_runs r, ops.jobs j "
+                          "WHERE j.job_id = r.job_id")
+    markdown, _ = read(export_lineage(fill, to=tmp_path / "lineage.html"))
+    assert "It reads ops.job_runs and ops.jobs" in section(markdown, "## fill")
+
+
 def test_it_is_ordered_before_the_statements_that_read_what_it_writes(tmp_path: Path) -> None:
     fill, weekly = unchecked_hive(BY_HAND), runs_by_team()
     markdown, page = read(export_lineage(weekly, fill, to=tmp_path / "lineage.html"))

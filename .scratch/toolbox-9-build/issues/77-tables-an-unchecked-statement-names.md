@@ -1,7 +1,7 @@
 # The tables an Unchecked statement names, by sqlglot
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 74
 Size: M
 
@@ -51,3 +51,24 @@ and its Lineage page says 'It reads dt and ops.job_runs'.
   unchecked.py:1132, :1172, :1194
 
 ## Comments
+
+- 2026-12-25, built. Each fault in Settled was run first. The comma join, `FROM (a JOIN b)`, `EXTRACT(YEAR FROM dt)` and `in_order` on the two writes failed as told, and each has a test that failed for that reason.
+  `writing.tables_in_query` is the cached reader. `unchecked.tables_read_and_written` asks it first and falls back to the words. In `test_build_run.py`, a run whose INSERT lists `mart.teams` after a comma now sends that table's write first.
+- **Not borne out.** A comment holding "from the" no longer names a table: ticket 74 had mended it. A plain CTE's name was left out already.
+- **A name with a Hive variable isn't always left out today, as Settled says.** `${db}.runs` is, and still is. `mart.runs_${env}` is known as `mart.runs_`, and `mart.${runs}` as `mart.`, by what writes it and what reads it alike,
+  and that puts a run in order. Leaving them out would have lost that order, so they keep those names. A variable inside a longer name, which sqlglot can't read, is read past, so a comma beside one is seen too.
+- **`graph.py` did not stay as it was.** Once `FROM ops.x x, stg s` counts as a read of `stg`, a `DROP TABLE stg` at the end of a run was sent before that INSERT, as it already was for a JOIN. TRUNCATE gave no rows and no message.
+  Now a DROP TABLE or TRUNCATE TABLE waits on what was given before it and reads the rows it clears, and a later fill of the table waits on it (`_place_cleared`), so a staging table filled twice in one run is read after each fill.
+- **A write's read of its own table, seen only by sqlglot, is not told**: after a comma, or in a MERGE. What reads its own table waits on every other write of it, so telling it turned round two writes given in the right order, or refused them as a loop.
+- Near relations, fixed the same way: MERGE named no table; a view and a temporary table made by CREATE ... AS weren't written, so what read a view could be sent before the view and yesterday's rows be read; `INSERT OVERWRITE DIRECTORY`
+  wrote a table named `directory`, and `INSERT OVERWRITE TABLE ${db}.c` one named `table`; `TRIM(BOTH ' ' FROM x)` and `IS NOT DISTINCT FROM y` read a table.
+- Outside Files: `lineage/graph.py`, as above; `onboarding/converting.py`, whose filter of sqlglot's warning moved to `writing.without_sqlglots_warning`, so that both use one; and its row in `docs/agents/standards.md`.
+- **Left, wrong rows first.** Each was built or ordered to see it.
+  - `DELETE FROM b` counts as a read of `b`, so a run given a DELETE and then an INSERT INTO `b` sends the INSERT first, and the day's rows are deleted. It did so before. A MERGE after a DELETE is now turned round the same way.
+    Calling a DELETE a write would mend both, but a run given only the DELETE would no longer add that table's own write, so it needs a decision.
+  - An Unchecked INSERT that reads its own table by FROM or JOIN waits on every later write of it, before and now. A MERGE given after it is now one of those.
+  - A run with a MERGE by hand of a Project table no longer adds that table's own write, as with an INSERT by hand.
+  - A view that reads a table, and a write of that table from the view, are now refused as a loop, as with CREATE TABLE ... AS.
+  - LOAD DATA and UPDATE still name no table, and text sqlglot can't read, such as one with a Script tag, still misses a table after a comma.
+  - `project_log._WRITES_ROWS` still logs a table named `table` or `directory` for the two INSERTs above.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: the names with a variable in the new tests.

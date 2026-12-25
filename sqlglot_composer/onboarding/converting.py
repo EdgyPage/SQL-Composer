@@ -17,13 +17,11 @@ know: with_opt_out adds the one a Guard's or Load limit's refusal names to the c
 from __future__ import annotations
 
 import ast
-import contextlib
 import io
 import keyword
-import logging
 import re
 import tokenize
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -61,6 +59,7 @@ from ..sql_builder.core.shared import (
 )
 from ..sql_builder.core.writing import (
     name_in_hive, read_hive, replace_text_in_arithmetic, sql_text, typed_hive,
+    without_sqlglots_warning,
 )
 
 # An IN list with at least this many values becomes a named constant.
@@ -2089,7 +2088,7 @@ def trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expre
             'isn\'t a Script tag as a Conversion reads one: <PARM="NAME"/>, NAME in double '
             'quotes, closed by "/>"')
     readable = readable_tags(text)
-    with _without_sqlglots_warning():
+    with without_sqlglots_warning():
         trees = read_hive(readable)
     for tree in trees:
         for identifier in tree.find_all(exp.Identifier):
@@ -2102,22 +2101,6 @@ def trees_of(text: str, script: str = "", first_line: int = 1) -> list[exp.Expre
                     "stands for a value only, such as a date or a number, and a Conversion "
                     "reads past one only where a value goes")
     return trees
-
-
-@contextlib.contextmanager
-def _without_sqlglots_warning() -> Iterator[None]:
-    """While the block runs, sqlglot doesn't warn of a statement it keeps as a Command, such as
-    SET hivevar:day=...: a Conversion reads that itself, or names it when it can't."""
-
-    def is_shown(record: logging.LogRecord) -> bool:
-        return "contains unsupported syntax" not in record.getMessage()
-
-    logger = logging.getLogger("sqlglot")
-    logger.addFilter(is_shown)
-    try:
-        yield
-    finally:
-        logger.removeFilter(is_shown)
 
 
 def _line_named(script: str, line: int) -> str:

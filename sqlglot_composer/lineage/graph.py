@@ -41,7 +41,7 @@ from ..core.stacking import STACK_HOW, nth
 from ..core.tables import Table, is_unchecked, readable
 from ..sql_builder.core.trees import Node, rows_text, unchecked_calls
 from ..unchecked import (SessionSettings, UncheckedStatement, hive_settings, inline_code,
-                         tables_read_and_written)
+                         is_a_drop_or_truncate, tables_read_and_written)
 from ..core.windows import call_of
 from ..sql_builder.core.writing import hive_text
 from ..project_files import project_folder, table_stem
@@ -751,9 +751,10 @@ def in_order(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]
     Self-read, a write reading the table it writes, is never a loop: it reads the rows held
     before this write, so it waits on a write of its own table passed before it in the list,
     never on itself or a later one. An Unchecked statement or a Python step that reads a
-    table it changes, as many do, waits only on others. `call`, given by
-    project.build_run, names it in the refusal of a loop, which says to leave one out with
-    `leave_one_out_with`."""
+    table it changes, as many do, waits only on others. A DROP TABLE or TRUNCATE TABLE that
+    clears a table once it is read comes after the Statements passed before it that read it.
+    `call`, given by project.build_run, names it in the refusal of a loop, which says to leave
+    one out with `leave_one_out_with`."""
     reads = [_tables_waited_on(s) for s, _ in named]
     needs = _needs(named)
     placed = _placed(needs)
@@ -801,17 +802,43 @@ def _needs(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]]
     """For each Statement, by its place, the place of each other Statement it waits on: one
     that writes a table it reads, but, for a Self-read, only a write of its table passed
     before it in the list, whose rows are among those held before this write. An Unchecked
-    statement or a Python step that changes a table it reads waits only on others."""
-    needs = []
+    statement or a Python step that changes a table it reads waits only on others. Where a DROP
+    TABLE or TRUNCATE TABLE clears the rows it reads (_place_cleared), it waits on no write of
+    the table from there on: the clearing waits on it, and each later write on the clearing."""
+    written = [set(tables_written(s)) for s, _ in named]
+    needs: list[set[int]] = [set() for _ in named]
     for i, (s, _) in enumerate(named):
-        waited_on, read = _tables_waited_on(s), tables_read(s)
-        needed = set()
-        for j, (writer, _) in enumerate(named):
-            written = set(tables_written(writer))
-            if j != i and (written & waited_on or (j < i and written & read)):
-                needed.add(j)
-        needs.append(needed)
+        waited_on = _tables_waited_on(s)
+        for table in tables_read(s):
+            writers = [j for j, tables in enumerate(written) if table in tables and j != i]
+            cleared = _place_cleared(named, writers, i)
+            if cleared is not None:
+                needs[cleared].add(i)
+                for j in writers:
+                    if j > cleared:
+                        needs[j].add(cleared)
+                writers = [j for j in writers if j < cleared]
+            needs[i].update(j for j in writers if table in waited_on or j < i)
     return needs
+
+
+def _place_cleared(named: list[tuple[Statement | UncheckedStatement | PythonStep, str]],
+                   writers: list[int], reader: int) -> int | None:
+    """The place of the DROP TABLE or TRUNCATE TABLE written by hand that clears the rows the
+    Statement at `reader` reads of a table, by the places of what else writes the table; None
+    where none does. It is the first one after the Statement, as a script clears its staging
+    table once it has read it: unless the table is filled only after that, when the Statement
+    reads those rows."""
+    clearings = [j for j in writers if kinds.kind(named[j][0]) == kinds.UNCHECKED
+                 and is_a_drop_or_truncate(named[j][0]._text)]
+    after = [j for j in clearings if j > reader]
+    if not after:
+        return None
+    fills = [j for j in writers if j not in clearings]
+    emptied_before = max((j for j in clearings if j < reader), default=-1)
+    is_filled_before = any(emptied_before < j < reader for j in fills)
+    is_filled_again = any(j > after[0] for j in fills)
+    return after[0] if is_filled_before or not is_filled_again else None
 
 
 def _placed(needs: list[set[int]]) -> list[int]:
