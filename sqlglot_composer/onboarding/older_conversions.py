@@ -4,7 +4,9 @@ An older `convert` turned some scripts into a write() that does something else t
 adds where the script replaces, or puts a value in another column. The Upgrade to 9 keeps each
 batch's record and scripts in admin/removed/. `lines_to_settle` reads each script again as
 `convert` reads one now, and names each table whose file still does what the older Conversion
-got wrong. It reads files alone: it sends nothing, and changes nothing.
+got wrong. It reads files alone, and sends nothing, but for one thing: given your `query`, as
+project.check(query) gives it, it asks for the columns of each table whose order no script says,
+with DESCRIBE, and keeps the answers beside the batches in admin/removed/, so it asks once.
 
 Three things are compared: what the script does (`script_events`), what the older Conversion
 made of it, which it kept as `in_dev.hql`, and what the table's file does today. Where the file
@@ -24,6 +26,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from operator import itemgetter
 from pathlib import Path
+from typing import NamedTuple
+
+import pandas as pd
 
 from sqlglot import exp
 
@@ -32,9 +37,11 @@ from .conversion import dict_as_python, moves_in_words, statements_to_convert
 from .converting import BatchStatement
 from .scripts import conversion_plan
 from .. import project, saved_tables
-from ..core.describe import Description
+from ..core.describe import Description, describe_table
 from ..core.run_values import stand_ins
-from ..core.shared import hive_variables_in, in_words, python_literal, split_table_name
+from ..core.shared import (
+    counted, hive_variables_in, in_words, python_literal, singular_or_plural, split_table_name,
+)
 from ..core.tables import Table
 from ..project_files import table_notebook, table_stem
 from ..project_log import logged_rows
@@ -47,6 +54,8 @@ from ..upgrade_files import (
 
 # The Decision line you add to a table's file to say that it is right as it is.
 SETTLED_BY = "RIGHT_AS_IT_IS"
+# The file, beside an Upgrade's batches, that keeps what DESCRIBE gave of their originals.
+DESCRIBED = "described.json"
 
 # batch.md's line for a statement: its script, its line there and its first words.
 _STATEMENT_LINE = re.compile(
@@ -68,6 +77,15 @@ class _NotRead(Exception):
     def __init__(self, why: str, call: str = "") -> None:
         super().__init__(why)
         self.call = call
+
+
+class _OrderNotTold(_NotRead):
+    """That nothing on this computer says which column each place of `original` fills: DESCRIBE
+    does."""
+
+    def __init__(self, original: str) -> None:
+        super().__init__(f"nothing says the order of the columns of {original}")
+        self.original = original
 
 
 @dataclass
@@ -119,8 +137,9 @@ class _OlderBatch:
     """One batch an older convert made, as the Upgrade to 9 kept it in admin/removed/."""
 
     def __init__(self, root: Path, archive: Path, folder: Path,
-                 tables: dict[str, Table]) -> None:
+                 tables: dict[str, Table], answers: dict[str, Description]) -> None:
         self.root = root
+        self.answers = answers  # what DESCRIBE gave, by the original's name in small letters
         self.archive = archive
         self.folder = folder
         self.tables = tables
@@ -134,9 +153,11 @@ class _OlderBatch:
         return _dict_in(self.record, "originals")
 
     def described(self, table: str) -> Description | None:
-        """A table as its file in the Project gives it, which the older convert wrote from
-        DESCRIBE; None for one with no file. A table this batch made has the columns the
-        older convert gave it, which prove nothing."""
+        """A table as DESCRIBE gave it to a check, or as its file in the Project gives it,
+        which the older convert wrote from DESCRIBE; None for one with neither. A table this
+        batch made has the columns the older convert gave it, which prove nothing."""
+        if table.lower() in self.answers:
+            return self.answers[table.lower()]
         found = self.tables.get(table)
         if found is None or table in self.originals():
             return None
@@ -170,7 +191,7 @@ class _OlderBatch:
     def what_it_reads(self) -> str:
         """A hash of all its reading depends on in its folder and its scripts, so that a
         reading is kept until one changes."""
-        contents = [repr(self.record).encode()]
+        contents = [repr((self.record, self.answers)).encode()]
         try:
             contents.append(self._batch_list().encode())
             for name in self._scripts_listed():
@@ -620,10 +641,10 @@ class _Compared:
         self.today = today
         self.file = file
         self.effect = reading.effects.effect_on(original)
-        # Why its columns couldn't be compared, where they couldn't; and that nothing gives
-        # their order, "" where something does.
+        # Why its columns couldn't be compared, where they couldn't; and whether nothing gives
+        # their order.
         self.not_told: list[str] = []
-        self.order_not_told = ""
+        self.is_order_told = True
 
     def faults(self) -> list[str]:
         """What the file does that its script doesn't, each as a sentence's middle."""
@@ -739,9 +760,14 @@ class _Compared:
 
     def _note_order_not_told(self, pieces: list[BatchStatement]) -> None:
         """Keep, for a table with no CREATE TABLE, that nothing on this computer says which
-        column each place fills, and what would. An INSERT that lists its columns says it."""
+        column each place fills. An INSERT that lists its columns says it."""
         given = []
         for piece in pieces:
+            if piece.misfit:
+                self.not_told.append(
+                    f"DESCRIBE {self.original} gives the columns {in_words(piece.misfit)}, and "
+                    f"the write at {piece.where()} doesn't fit them: {piece.why_it_misfits}")
+                return
             if piece.kind == converting.INSERT and not piece.listed_columns:
                 selects = converting.selects_stacked(converting.query_of(piece))
                 given.append(converting.names_given_by(selects[0]) if selects else [])
@@ -751,13 +777,7 @@ class _Compared:
         is_told = bool(names) and all(names) and "*" not in names
         if is_told and len(set(names) - set(converting.insert_partitions(pieces[0]))) == 1:
             return  # One column has one place.
-        order = ""
-        # Where two INSERTs give the same names in two orders, no order makes both right.
-        if is_told and not any(set(each) == set(names) and each != names for each in given):
-            order = f"; the table is right if its columns come in this order: {in_words(names)}"
-        self.order_not_told = (
-            f"its script has no CREATE TABLE for {self.original}, and Hive fills a table's "
-            f"columns by position. Run DESCRIBE {self.original} in your warehouse{order}")
+        self.is_order_told = False
 
     def _write_stars_out(self, pieces: list[BatchStatement], known: Description | None
                          ) -> None:
@@ -953,10 +973,33 @@ def _is_settled(path: Path, name: str) -> bool:
     return made_now or isinstance(answer, ast.Constant) and answer.value is True
 
 
+def _archives(root: Path) -> list[Path]:
+    """Each folder an Upgrade to 9 kept older batches in."""
+    return sorted((root / "admin" / "removed").glob("*-upgrade_9.0"))
+
+
 def _older_batches(root: Path, tables: dict[str, Table]) -> Iterable[_OlderBatch]:
-    for archive in sorted((root / "admin" / "removed").glob("*-upgrade_9.0")):
+    for archive in _archives(root):
+        answers = _answers_kept(archive)
         for folder in batch_folders(archive):
-            yield _OlderBatch(root, archive, folder, tables)
+            yield _OlderBatch(root, archive, folder, tables, answers)
+
+
+def _answers_kept(archive: Path) -> dict[str, Description]:
+    """What DESCRIBE gave an earlier check, by each table's name in small letters."""
+    answers = {}
+    for name in _json_in(archive / DESCRIBED):
+        kept = _dict_in(_json_in(archive / DESCRIBED), name)
+        columns, partitions = kept.get("columns"), kept.get("partitioned_by")
+        if isinstance(columns, dict) and isinstance(partitions, list):
+            answers[name] = Description(name, columns, partitioned_by=partitions)
+    return answers
+
+
+def _keep_answer(archive: Path, given: Description) -> None:
+    kept = _json_in(archive / DESCRIBED) | {given.name.lower(): {
+        "columns": given.columns, "partitioned_by": given.partitioned_by}}
+    (archive / DESCRIBED).write_text(json.dumps(kept, indent=1) + "\n", encoding="utf-8")
 
 
 @dataclass
@@ -1029,19 +1072,91 @@ def _tables_with_no_record(root: Path) -> set[str]:
                 f"*-upgrade_9.0/tables/*/{CONVERSION}/{STATEMENT}")}
 
 
-# What the last check of each table read, as a hash, and the line it gave, so that a check run
+class _Said(NamedTuple):
+    """What reading a table says: its line, "" for a table that is right; or `original`, the
+    table whose columns' order it waits for, which one line says of them all."""
+
+    line: str
+    original: str = ""
+
+
+class ToSettle(NamedTuple):
+    """What waits for you among the tables an older convert made: a line for each, but one for
+    all that wait for their columns' order; and how many tables that is."""
+
+    lines: list[str]
+    count: int
+
+
+# What the last check of each table read, as a hash, and what it said, so that a check run
 # again, in the same notebook, reads only what changed.
-_LAST_LINES: dict[tuple[Path, str], tuple[str, str]] = {}
+_LAST_SAID: dict[tuple[Path, str], tuple[str, _Said]] = {}
 
 
-def lines_to_settle(root: Path, tables: list[Table]) -> list[str]:
-    """A line for each of a Project's `tables`, as its files give them, that an older convert
-    made and that does something else than its script, or that can't be read beside it: what
-    it does, and the call that makes it again. None for one you have settled."""
+def lines_to_settle(root: Path, tables: list[Table],
+                    query: Callable[[str], pd.DataFrame] | None = None) -> ToSettle:
+    """What to settle of a Project's `tables`, as its files give them: each that an older
+    convert made and that does something else than its script, or that can't be read beside it,
+    with what it does, and the call that makes it again. None for one you have settled. Given
+    `query`, it asks for the columns of each table whose script doesn't say their order, and
+    reads that table again."""
+    said = _read_beside_their_scripts(root, tables)
+    stopped: dict[str, str] = {}
+    waiting = sorted({each.original for each in said.values() if each.original})
+    if waiting and query is not None:
+        stopped = _ask_for_columns(root, waiting, query)
+        said = _read_beside_their_scripts(root, tables)
+    lines = [each.line for each in said.values() if each.line]
+    waiting_files = {project.table_file_path(name): each.original
+                     for name, each in said.items() if each.original}
+    if waiting_files:
+        lines.append(_line_of_those_waiting(waiting_files, stopped))
+    return ToSettle(lines, sum(any(each) for each in said.values()))
+
+
+def _ask_for_columns(root: Path, originals: list[str], query: Callable[[str], pd.DataFrame]
+                     ) -> dict[str, str]:
+    """Send DESCRIBE of each original and keep its answer beside each Upgrade's batches; why
+    it gave none, by the original, where it stopped."""
+    stopped = {}
+    for original in originals:
+        try:
+            given = describe_table(original, query, "project.check(query)")
+        # Your query can raise any type, and the other tables are still checked.
+        except Exception as error:  # noqa: BLE001
+            stopped[original] = (f"{type(error).__name__}: "
+                                 f"{one_line_message(error).rstrip('.')}")
+            continue
+        for archive in _archives(root):
+            _keep_answer(archive, given)
+    return stopped
+
+
+def _line_of_those_waiting(files: dict[str, str], stopped: dict[str, str]) -> str:
+    """The one line of every table that waits for its original's columns, `files` each with
+    the original; `stopped` says why DESCRIBE gave none, where it was asked."""
+    weren_t = singular_or_plural(len(files), "wasn't", "weren't")
+    them = singular_or_plural(len(files), "it", "them")
+    tables = counted(len(files), "converted table")
+    line = (f"{tables} {weren_t} checked against the script an older Toolbox converted "
+            f"{them} from: {in_words(list(files))}. Hive fills a table's columns by "
+            "position, and nothing in this Project says their order. ")
+    if not stopped:
+        return (f"{line}Run project.check(query), with your query: it asks your warehouse for "
+                f"that order with DESCRIBE, and checks {them} for you.")
+    whys = in_words([f"{original} ({why})" for original, why in stopped.items()])
+    return (f"{line}DESCRIBE gave none for {whys}. Fix what that names, then run "
+            f"project.check(query) again. If a table is right, add the line {SETTLED_BY} = "
+            "True to its file.")
+
+
+def _read_beside_their_scripts(root: Path, tables: list[Table]) -> dict[str, _Said]:
+    """What reading each table an older convert made says, by its name, but for one you have
+    settled."""
     by_name = {table._name: table for table in tables}
     converted, no_record = _tables_converted(root, by_name), _tables_with_no_record(root)
     in_project = _tables_in(root, tables)
-    lines = []
+    found = {}
     for table in tables:
         name = table._name
         relative = project.table_file_path(name)
@@ -1055,13 +1170,12 @@ def lines_to_settle(root: Path, tables: list[Table]) -> list[str]:
             what_it_reads = f"{made.batch.what_it_reads()} {made.batch.hive_kept(made.made_as)}"
             what_it_reads += made.batch.compare_kept(made.made_as)
         read = hashlib.sha256(repr((in_project, what_it_reads, today)).encode()).hexdigest()
-        before, line = _LAST_LINES.get((root, name), ("", ""))
+        before, said = _LAST_SAID.get((root, name), ("", _Said("")))
         if before != read:
-            line = _line_of(name, relative, made, today)
-            _LAST_LINES[root, name] = (read, line)
-        if line:
-            lines.append(line)
-    return lines
+            said = _said_of(name, relative, made, today)
+            _LAST_SAID[root, name] = (read, said)
+        found[name] = said
+    return found
 
 
 def _tables_in(root: Path, tables: list[Table]) -> list[object]:
@@ -1071,15 +1185,17 @@ def _tables_in(root: Path, tables: list[Table]) -> list[object]:
     return [paths, [(table._name, table._columns, table._partitioned_by) for table in tables]]
 
 
-def _line_of(name: str, relative: str, made: _Converted | None, today: _FileToday) -> str:
-    """The line of one table, "" for none, whatever stops its reading."""
+def _said_of(name: str, relative: str, made: _Converted | None, today: _FileToday) -> _Said:
+    """What to say of one table, whatever stops its reading."""
     try:
         if made is None:
             raise _NotRead("the record of its batch in admin/removed/ is gone or damaged")
         if made.batch is None:
             raise _NotRead("more than one batch in admin/removed/ names it, or one that kept "
                            "the file you had, so which script it was made from isn't known")
-        return _line_of_faults(name, relative, made, today)
+        return _Said(_line_of_faults(name, relative, made, today))
+    except _OrderNotTold as waits:
+        return _Said("", waits.original)
     # Whatever stops one table's reading, the Upgrade and the other tables go on.
     except Exception as error:  # noqa: BLE001
         why = error
@@ -1090,7 +1206,7 @@ def _line_of(name: str, relative: str, made: _Converted | None, today: _FileToda
             f"it from: {why}. {_KEEP}")
     if why.call:
         line = f"{line} {_make_again(why.call)}"
-    return line
+    return _Said(line)
 
 
 # How a table that is right is settled, and one that isn't is made again.
@@ -1122,12 +1238,11 @@ def _line_of_faults(name: str, relative: str, made: _Converted, today: _FileToda
     except converting.ConversionRefused as refusal:
         raise _NotRead(f"convert now stops at its script. {str(refusal).rstrip('.')}",
                        call) from refusal
-    not_told = compared.not_told
-    if compared.order_not_told and not _matched_its_original(
+    if not faults and not compared.is_order_told and not _matched_its_original(
             made.batch.compare_kept(made.made_as)):
-        not_told = [compared.order_not_told, *not_told]
-    if not faults and not_told:
-        raise _NotRead(not_told[0], call)
+        raise _OrderNotTold(original)
+    if not faults and compared.not_told:
+        raise _NotRead(compared.not_told[0], call)
     if not faults:
         return ""
     line = (f"{relative} doesn't do what the script an older Toolbox converted it from does: "

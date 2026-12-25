@@ -27,7 +27,7 @@ for a PivotTable, 20.
 ## Rules: names in the Hive
 
 - **N1** Write the database as `<database>`. Keep a plain Table name or header
-  (letters, digits, `_`) as it is; a word Hive reserves, `select`, in backticks.
+  (letters, digits, `_`) as is; a word of Hive's, `select`, or `_c0` in backticks.
 - **N2** Write any other in snake case in brackets: header `Unit Price` is `<unit_price>`,
   Table `Sales Data` is `<database>.<sales_data>`, each a `<...>` for the user to fill in.
 - **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.

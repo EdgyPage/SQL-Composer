@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TextIO
 
 from ..core.shared import in_words, singular_or_plural
-from ..core.trees import plain_name
+from ..core.trees import simple_name
 from .drawing import CannotDraw, SampleFile
 from .pasted import separator_of
 
@@ -54,7 +54,7 @@ def table_named_by(file: str) -> tuple[str, str]:
     """The database and the table a CSV's name gives, the database "" where it gives none;
     refused where Hive takes no such name."""
     parts = file[:-len(CSV_END)].split(".")
-    if len(parts) > 2 or not all(plain_name(part) for part in parts):
+    if len(parts) > 2 or not all(simple_name(part) for part in parts):
         raise CannotDraw(f"Could not load {file}, as no table can have that name. Rename the "
                          "file as its table is, such as ops.job_runs.csv or job_runs.csv: each "
                          "name of letters, digits and _, not starting with a digit, and not a "

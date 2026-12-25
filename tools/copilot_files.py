@@ -237,7 +237,9 @@ def _power_query_listed() -> str:
     """File 12's functions, a line for each sort: the steps, each a function of Table; the kinds
     of its NestedJoin; those of a row's values, each with its Hive; the tests of a text, each
     with its LIKE; and the aggregates of a Table.Group."""
-    steps = ", ".join(sorted(map(_without_module, power_query.TABLE_STEPS)))
+    # SQL Builder's own step is no function of Excel's, so no Copilot writes it.
+    steps = ", ".join(sorted(_without_module(name) for name in power_query.TABLE_STEPS
+                             if name != power_query.AS_WRITTEN))
     twins = "; ".join(_m_twin(name, forms)
                       for name, forms in sorted(power_query.M_TWINS.items()))
     likes = "; ".join(f'{name}(c, "x"): c LIKE \'{before}x{after}\'' for name, (before, after)

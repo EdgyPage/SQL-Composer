@@ -132,8 +132,10 @@ class Upgrade:
         self._add_what_start_lacks = add_what_start_lacks
         # How many Decision lines wait on you once the step to 9 is done.
         self.decisions_waiting = 0
-        # A line for each table an older convert made that its script doesn't bear out.
+        # What to say of the tables an older convert made that their scripts don't bear out, and
+        # how many they are.
         self.tables_to_settle: list[str] = []
+        self.settle_count = 0
 
     def add_what_start_makes(self) -> None:
         """Add each folder, admin notebook and Template project.start() makes that the Project
@@ -261,9 +263,9 @@ class Upgrade:
     def report_line(self) -> str:
         """What project.upgrade() says of this step, once it has run."""
         if self.tables_to_settle:
-            tables = counted(len(self.tables_to_settle), "converted table")
+            tables = counted(self.settle_count, "converted table")
             return (f"{self.version}: {tables} to check, as an older Toolbox converted "
-                    f"{singular_or_plural(len(self.tables_to_settle), 'it', 'them')}. Start "
+                    f"{singular_or_plural(self.settle_count, 'it', 'them')}. Start "
                     f"with For you to do in {self.checklist_path}.")
         if not self.marks and self.decisions_waiting:
             waiting = singular_or_plural(self.decisions_waiting, "waits", "wait")

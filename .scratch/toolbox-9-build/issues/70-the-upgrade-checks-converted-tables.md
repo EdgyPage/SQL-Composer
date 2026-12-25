@@ -1,7 +1,7 @@
 # The Upgrade checks the tables an older convert made
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 66
 Size: M
 
@@ -69,3 +69,7 @@ By the coordinator.
   swap. Each wrong table was named or said to be unchecked, and no right one was called wrong. Following each call gave the script's rows, but for two: the table made under its last name does once the old file is
   deleted, as its line says, and one with a Script tag has no value to run on. The 176 made scripts again: no line was lost, and the only new ones, 32, are of fault 5. The oracle can't run 3 of them.
 - Frozen again: `tests/converted_by_8_10/project.json` now has 42 batches and `admin_log.md`, made the same way.
+- **One line for the order of columns, 2026-12-24.** This replaces what fault 5 above says is shown. The tables whose script has no CREATE TABLE are one line, with their files, in the checklist and in
+  `project.check()`. `project.check(query)` sends DESCRIBE of each original once, keeps the answer as `described.json` beside the batches in `admin/removed/`, and reads each table again: one that is right
+  is named no more, then or in a later check with no query; one filled in another order gets its own line and call; one whose columns no longer fit the script says so; and one DESCRIBE stops on stays in the
+  one line, with why. The Upgrade, and `check()` with no query, send nothing. The Upgrade's "8 converted tables to check" counts tables, not lines. Files outside Files: how-to 28 and the README's Upgrade part.

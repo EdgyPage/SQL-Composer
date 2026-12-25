@@ -20,16 +20,6 @@ from .pasted import name_among, unused_name
 
 
 @dataclass
-class Line:
-    """A named line of shapes, from a pasted table or a line before it, whose name `start` is.
-    MERGE: ticket 68's `drawing.Line`, which has these fields, takes this one's place."""
-
-    name: str
-    start: str
-    shapes: list[Shape]
-
-
-@dataclass
 class DrawnRows:
     """Rows as drawn so far: the table or the line they start from; the shapes; the columns
     after them; `shown`, each column the SQL gives, by its name there, in order; and whether
@@ -131,32 +121,38 @@ class DrawnRows:
 
     # --- The end of a line --------------------------------------------------------------------
 
+    def leave_number_out(self) -> None:
+        """Have a Keep just drawn leave out the row number it counts by, where the SQL shows
+        none."""
+        last = self.shapes[-1] if self.shapes else None
+        if last is None or last.kind != "keep" or not last.answers["number"]["keeps"] or (
+                last.answers["number"]["name"] in self.shown.values()):
+            return
+        last.answers["number"]["keeps"] = False
+        self.columns = [each for each in self.columns if each != last.answers["number"]["name"]]
+        if len(self.shapes) == 2 and self.shapes[0] is self.pick_before:
+            # It names no column after all.
+            self.shapes, self.may_have_more = [last], True
+
     def finish(self, is_whole_line: bool = True) -> None:
         """Leave the columns shown alone, each by the name the SQL gives it, with a Pick where
         they aren't so already. A whole line has a shape at least."""
+        self.leave_number_out()
         wanted = list(self.shown.values())
-        last = self.shapes[-1] if self.shapes else None
-        if last is not None and last.kind == "keep" and last.answers["number"]["keeps"] and (
-                last.answers["number"]["name"] not in wanted):
-            last.answers["number"]["keeps"] = False
-            self.columns = [each for each in self.columns
-                            if each != last.answers["number"]["name"]]
-            if len(self.shapes) == 2 and self.shapes[0] is self.pick_before:
-                # It names no column after all.
-                self.shapes, self.may_have_more = [last], True
         renames = {column: name for name, column in self.shown.items() if column != name}
         if renames or wanted != self.columns or self.may_have_more or (
-                last is None and is_whole_line):
+                not self.shapes and is_whole_line):
             self.add("pick", {"columns": wanted, "renames": renames})
         self.shown = {name: name for name in self.columns}
 
-    def rename_away(self, names: list[str], owner: str) -> dict[str, str]:
-        """Rename each column a table about to be joined has too, and give the new names."""
+    def rename_away(self, names: list[str]) -> dict[str, str]:
+        """Rename each column a table about to be joined has too, after what the line starts
+        from, and give the new names."""
         renames = {}
         for name in names:
             column = name_among(self.columns, name)
             if column is not None:
-                renames[column] = self.new_name(f"{owner}_{column}")
+                renames[column] = self.new_name(f"{self.start}_{column}")
         if renames:
             self.add("pick", {"columns": list(self.columns), "renames": renames})
         return renames

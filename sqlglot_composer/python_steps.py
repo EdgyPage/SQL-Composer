@@ -22,7 +22,10 @@ from .core import kinds
 from .core.clauses import Statement
 from .core.refusals import kind_name, refuse
 from .core.shared import in_words, with_article
-from .core.tables import COMPARABLE_VALUES, Column, Table, literal, type_family, value_family
+from .core.tables import (
+    COMPARABLE_VALUES, Column, Table, literal, table_node, type_family, value_family,
+)
+from .core.trees import Node
 from .unchecked import UncheckedStatement
 from .core.writing import hive_text
 from .project_files import logic_notebook
@@ -229,10 +232,13 @@ def saving_hive(step: PythonStep, rows: pd.DataFrame, call: str) -> str | None:
         values = [_saved_value(value, table._column(name), call)
                   for value, name in zip(row, columns)]
         lines.append("  " + ", ".join(values))
-    partition = f" PARTITION ({', '.join(partitioned_by)})" if partitioned_by else ""
-    return (f"INSERT OVERWRITE TABLE {table._name}{partition}\n"
+    names = [hive_text(Node("Column", name=name)) for name in columns]
+    partition = ""
+    if partitioned_by:
+        partition = f" PARTITION ({', '.join(names[-len(partitioned_by):])})"
+    return (f"INSERT OVERWRITE TABLE {hive_text(table_node(table._name))}{partition}\n"
             f"SELECT stack({len(lines)},\n" + ",\n".join(lines)
-            + f"\n) AS ({', '.join(columns)})")
+            + f"\n) AS ({', '.join(names)})")
 
 
 def _check_rows_saved(step: PythonStep, rows: object, call: str) -> None:

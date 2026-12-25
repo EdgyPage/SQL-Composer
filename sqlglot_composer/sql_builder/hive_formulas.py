@@ -25,6 +25,8 @@ TURNED = {"=": "=", "<>": "<>", ">": "<", ">=": "<=", "<": ">", "<=": ">="}
 # SQL's functions of one value, by Excel's name for each.
 FUNCTIONS = {exp.Upper: "UPPER", exp.Lower: "LOWER", exp.Length: "LEN", exp.Year: "YEAR",
              exp.Month: "MONTH", exp.Day: "DAY", exp.Abs: "ABS"}
+# SQL's totals, by the start of Excel's names for each, SUM and SUMIFS.
+TOTAL_FUNCTIONS = {exp.Sum: "SUM", exp.Avg: "AVERAGE", exp.Max: "MAX", exp.Min: "MIN"}
 
 
 def with_reserved_names_quoted(tree: exp.Expression) -> exp.Expression:
@@ -138,6 +140,62 @@ def _if_of(value: exp.Expression) -> exp.Expression:
         given = exp.If(this=condition, true=each.args["true"].copy(),
                        false=given.copy() if given is not None else None)
     return given
+
+
+# --- A formula that reads another table -------------------------------------------------------
+
+
+def totals_as_formulas(select: exp.Select, table: str, matched: dict[str, str]
+                       ) -> dict[str, str] | None:
+    """Each total of a SELECT that groups `table` alone, by its name, as the formula of a New
+    column that gives it: SUMIFS(table[mins], table[job_id], [@job_id]), or SUM(table[mins]).
+    `matched` holds the column of the row that each column it groups by must equal. None where
+    no formula says all of it."""
+    parts = {name for name, value in select.args.items() if value}
+    if parts - {"expressions", "from_", "where", "group"}:
+        return None
+    group = select.args.get("group")
+    keys = [key.name for key in group.expressions] if group is not None else []
+    criteria: list[str | None] = []
+    if sorted(keys) != sorted(matched):
+        return None
+    for key in keys:
+        criteria += [f"{table}[{key}]", f"[@{matched[key]}]"]
+    if select.args.get("where") is not None:
+        for item in condition_items(select.args["where"].this) or [{}]:
+            criteria += [f"{table}[{item.get('column')}]", _criterion(item)]
+    if None in criteria:
+        return None
+    formulas = {each.alias_or_name: _total_formula(each.unalias(), table, criteria)
+                for each in select.expressions if each.alias_or_name not in keys}
+    return None if None in formulas.values() else formulas
+
+
+def _criterion(item: dict[str, object]) -> str | None:
+    """What a formula ending in IFS writes for a condition on a value, such as "FAILED", 5 or
+    ">5"; None for any other."""
+    value = str(item.get("value", ""))
+    if item.get("with") != "value" or not value or value[0] == '"' or (
+            re.search(r"[*?~]", value) or "blank" in str(item["comparison"])):
+        return None
+    sign = "" if item["comparison"] == "=" else item["comparison"]
+    if not sign and not isinstance(cell_value(value), str):
+        return value
+    return f'"{sign}{value}"'
+
+
+def _total_formula(total: exp.Expression, table: str, criteria: list[str]) -> str | None:
+    if isinstance(total, exp.Count) and isinstance(total.this, exp.Star):
+        return f"COUNTIFS({', '.join(criteria)})" if criteria else None
+    if not isinstance(total.this, exp.Column):
+        return None
+    of = f"{table}[{total.this.name}]"
+    if isinstance(total, exp.Count):
+        return None if criteria else f"COUNTA({of})"
+    name = TOTAL_FUNCTIONS.get(type(total))
+    if name is None:
+        return None
+    return f"{name}IFS({', '.join([of, *criteria])})" if criteria else f"{name}({of})"
 
 
 # --- A condition ------------------------------------------------------------------------------

@@ -16,12 +16,14 @@ from sqlglot.errors import SqlglotError
 
 from ..core.shared import in_words
 from ..core.writing import read_hive, sql_text
-from .drawing import CannotDraw
+from ..workbooks.formulas import LINES_LABEL
+from .drawing import SETTINGS_NAMES, CannotDraw
 from .hive_formulas import bare_sql
 from .pasted import PastedTable, is_plain, name_among, unused_name
 
-# The comments SQL Builder writes itself on top of what it saves.
-OWN_COMMENT = re.compile(r"Made by SQL Builder\.|Shape \d+, .*: In the rows you gave, .*")
+# The comments SQL Builder writes itself on top of what it saves, the first on all of it.
+MADE_BY = "Made by SQL Builder."
+OWN_COMMENT = re.compile(rf"{re.escape(MADE_BY)}|Shape \d+, .*: In the rows you gave, .*")
 # What a table, or a query in brackets, of a FROM may have for a drawing to say all of it.
 SOURCE_PARTS = {"this", "db", "catalog", "alias", "with_"}
 # The columns Hive gives any SELECT itself, which no table has: a GROUP BY's, and each row's.
@@ -52,7 +54,9 @@ class NamedQuery:
     """The SELECT to draw. Each table and each query of a WITH has one name in all of it, and
     each column is after the alias of what it is read from: `tables`, by those names; `bodies`,
     each query of a WITH, taken out of the tree; `columns`, what each of those gives; `target`,
-    the table the statement writes, or ""; `left_out`, what of the text isn't in it; and
+    the table the statement writes, or ""; `lines_said`, the lines of the drawing a comment of
+    SQL Builder's own says it was, in order, the one saved last; `own_sql`, the SQL as given
+    where SQL Builder made it, else ""; `left_out`, what of the text isn't in it; and
     `taken_for`, a line for each column of a query inside another that could be either's."""
 
     tree: exp.Query
@@ -60,6 +64,8 @@ class NamedQuery:
     bodies: dict[str, exp.Query] = field(default_factory=dict)
     columns: dict[str, list[str]] = field(default_factory=dict)
     target: str = ""
+    lines_said: list[str] = field(default_factory=list)
+    own_sql: str = ""
     left_out: list[str] = field(default_factory=list)
     taken_for: list[str] = field(default_factory=list)
 
@@ -118,13 +124,24 @@ def _the_select(text: str) -> NamedQuery:
         named.target = target.name
         named.left_out.append(f"that it writes the table {sql_text(target)}: this gives its "
                               "rows alone")
+    _read_comments(statements[at], named)
+    return named
+
+
+def _read_comments(statement: exp.Expression, named: NamedQuery) -> None:
+    """Take the comments out of a statement: what SQL Builder's own say, and the rest, which
+    the drawing leaves out."""
     comments = []
-    for node in statements[at].walk():
+    for node in statement.walk():
         comments += node.comments or []
         node.comments = None
-    named.left_out += [f"the comment “{comment.strip()}”" for comment in comments
-                       if comment.strip() and not OWN_COMMENT.match(comment.strip())]
-    return named
+    for comment in [comment.strip() for comment in comments]:
+        if comment == MADE_BY:
+            named.own_sql = sql_text(named.tree)
+        elif comment.startswith(LINES_LABEL):
+            named.lines_said = comment.removeprefix(LINES_LABEL).split(", ")
+        elif comment and not OWN_COMMENT.match(comment):
+            named.left_out.append(f"the comment “{comment}”")
 
 
 def _query_of(statement: exp.Expression) -> exp.Query | None:
@@ -167,7 +184,7 @@ def _name_sources(node: exp.Expression, visible: dict[str, str], named: NamedQue
         visible = dict(visible)
         for cte in before.expressions:
             _name_sources(cte.this, visible, named, known)
-            name = unused_name(_plain(cte.alias), [*named.bodies, *named.tables])
+            name = _unused_plain_name(cte.alias, named)
             _rename_outputs(cte)
             named.bodies[name] = cte.this
             visible[cte.alias.lower()] = name
@@ -218,14 +235,18 @@ def _table_name(node: exp.Table, named: NamedQuery, known: dict[str, PastedTable
     for name, table in known.items():
         if name.lower() in (found.full_name.lower(), found.table.lower()):
             found.columns, found.is_known = list(table.columns), True
-    name = unused_name(_plain(node.name), [*named.tables, *named.bodies])
+    name = _unused_plain_name(node.name, named)
     named.tables[name] = found
     return name
 
 
-def _plain(name: str) -> str:
-    """`name` with each character SQL Builder's names don't take as _."""
-    return name if is_plain(name) else re.sub(r"[^A-Za-z0-9_]", "_", name)
+def _unused_plain_name(name: str, named: NamedQuery) -> str:
+    """A name for a table or a query of a WITH that SQL Builder takes: `name`, each character
+    its names don't take as _, with a number where that is taken."""
+    plain = name if is_plain(name) else re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if plain[0].isdigit():
+        plain = f"_{plain}"
+    return unused_name(plain, [*named.tables, *named.bodies, *SETTINGS_NAMES])
 
 
 # --- Whose each column is ---------------------------------------------------------------------

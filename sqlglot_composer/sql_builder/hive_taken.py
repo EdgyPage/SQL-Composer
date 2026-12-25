@@ -16,7 +16,7 @@ from ..workbooks import builder_answers
 from . import steps
 from .drawing import WORK, CannotDraw, Drawing
 from .hive_reader import ANY_COLUMN, ReadDrawing, read_drawing
-from .pasted import PastedTable
+from .pasted import PastedTable, unused_name
 
 
 def tables_known(drawing: Drawing) -> dict[str, PastedTable]:
@@ -43,13 +43,7 @@ def _real_name_read(read: ReadDrawing, name: str) -> str:
 
 
 def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
-    """The drawing as it would be with the shapes read in place of its own: a new one. Refused
-    where they take several lines."""
-    if len(read.lines) > 1:
-        # MERGE: ticket 68's Drawing holds several lines. Then set `lines` and `result` here.
-        raise CannotDraw(f"This SQL takes {counted(len(read.lines), 'line')} of shapes, "
-                         f"{in_words([line.name for line in read.lines])}, and a drawing here "
-                         "has one. Read the SQL of one of its queries alone.")
+    """The drawing as it would be with the lines read in place of its own: a new one."""
     taken = Drawing()
     databases = {real["database"] for real in read.names.values()}
     only_one = databases.pop() if len(databases) == 1 else ""
@@ -70,12 +64,17 @@ def drawing_of(read: ReadDrawing, drawing: Drawing) -> Drawing:
             taken.names[name]["database"] = real["database"]
         if real["table"] != name:
             taken.names[name]["table"] = real["table"]
-    taken.lines, taken.result, taken.shown = copy.deepcopy(read.lines), read.result, read.result
+    taken.lines, taken.result = copy.deepcopy(read.lines), read.result
+    taken.shown = read.result
     kept = {_whole_name(taken, name).lower() for name in taken.sources}
     for name in drawing.sources:
         whole = _whole_name(drawing, name)
-        if whole in known and whole.lower() not in kept and name not in taken.sources:
-            _keep_table(drawing, name, taken, name)  # the SQL doesn't read it: it stays, to use
+        if whole in known and whole.lower() not in kept:
+            # The SQL doesn't read it: it stays, to use.
+            unused = unused_name(name, [*taken.sources, *(line.name for line in taken.lines)])
+            _keep_table(drawing, name, taken, unused)
+            if unused != name:
+                taken.names[unused] = {"table": name} | taken.names.get(unused, {})
     return taken
 
 
@@ -92,6 +91,7 @@ def take(drawing: Drawing, taken: Drawing) -> None:
     one change, which Undo takes back."""
     for name in WORK:
         setattr(drawing, name, getattr(taken, name))
+    drawing.shown = taken.shown
     drawing.remember()
 
 
@@ -101,6 +101,10 @@ def said_of(read: ReadDrawing) -> list[str]:
     tables = [f"{_real_name_read(read, name)} ({counted(len(columns), 'column')})"
               for name, columns in read.tables.items()]
     lines = [f"It reads {in_words(tables)}."]
+    if len(read.lines) > 1:
+        names = in_words([line.name for line in read.lines])
+        lines.append(f"It takes {len(read.lines)} lines of steps, {names}: one for each query "
+                     "that another joins, stacks or reads twice.")
     if read.is_proven:
         lines.append("Checked: on rows made up to try it, the drawing gives the rows your SQL "
                      "gives.")
@@ -153,7 +157,7 @@ def workbook_results(workbook: bytes, database: str) -> list[WorkbookResult]:
         if not result.why_not_drawn:
             try:
                 sql = result.sql.replace(builder_answers.DATABASE + ".", "")
-                result.drawing = read_drawing(sql, known)
+                result.drawing = read_drawing(sql, known, name)
             except CannotDraw as why:
                 result.why_not_drawn = str(why)
         results.append(result)

@@ -78,6 +78,32 @@ def _null_safe_equals_hive(generator: sqlglot.Generator, equals: exp.NullSafeEQ)
     return generator.binary(equals, "<=>")
 
 
+def _name_hive(generator: sqlglot.Generator, name: exp.Identifier) -> str:
+    """A name as it is quoted already, or in backticks where it starts with an underscore, such
+    as _c0, which Hive reads no other way, whatever made the tree."""
+    if name.name.startswith("_") and not name.quoted:
+        name = exp.to_identifier(name.name, quoted=True)
+    return generator.identifier_sql(name)
+
+
+def _lateral_hive(generator: sqlglot.Generator, lateral: exp.Lateral) -> str:
+    """A LATERAL VIEW with its alias in backticks where it needs them, such as `order` or `_t`:
+    sqlglot writes the alias of one without the backticks it was read with."""
+    text = generator.lateral_sql(lateral)
+    alias = lateral.args.get("alias")
+    if not lateral.args.get("view") or alias is None or not isinstance(alias.this,
+                                                                       exp.Identifier):
+        return text
+    bare, written = f" {alias.name}", f" {_name_hive(generator, alias.this)}"
+    columns = ""
+    if alias.args.get("columns"):
+        before, _, columns = text.rpartition(f"{bare} AS ")
+        text, columns = f"{before}{bare}", f" AS {columns}"
+    if not text.endswith(bare):
+        return generator.lateral_sql(lateral)  # a sqlglot that quotes it itself
+    return f"{text.removesuffix(bare)}{written}{columns}"
+
+
 def _hive_with_hints() -> sqlglot.Dialect:
     """sqlglot's Hive, but writing a query's hint, such as /*+ MAPJOIN(jobs) */, which Hive
     reads and sqlglot's Hive leaves out. Only this copy of the dialect is changed.
@@ -86,7 +112,9 @@ def _hive_with_hints() -> sqlglot.Dialect:
     whatever sqlglot version runs; and keeps each variance's meaning and Hive's name for it.
     sqlglot's Hive writes VAR_SAMP as VARIANCE, which Hive reads as the population variance,
     and VAR_POP as VARIANCE_POP, which Hive hasn't got; and reads VARIANCE as the sample one.
-    Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given.
+    Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given. A
+    name that starts with an underscore is in backticks, and a LATERAL VIEW's alias keeps its
+    own.
     """
     sorting = {}
     if sort_array_class() is exp.ArraySort:
@@ -101,6 +129,8 @@ def _hive_with_hints() -> sqlglot.Dialect:
             exp.Variance: _sample_variance_hive,
             exp.VariancePop: _population_variance_hive,
             exp.NullSafeEQ: _null_safe_equals_hive,
+            exp.Identifier: _name_hive,
+            exp.Lateral: _lateral_hive,
             **sorting,
         },
     })

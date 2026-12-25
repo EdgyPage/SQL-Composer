@@ -230,14 +230,20 @@ def _after_inner_type(word: str, text: str, count: int) -> str | None:
 def _after_field_name(text: str) -> str | None:
     """What follows a struct's "name:", or None when the name isn't a plain word."""
     field = re.match(r"\s*([a-z_][a-z0-9_]*)\s*:", text)
-    if field is None or not plain_name(field.group(1)):
+    if field is None or not simple_name(field.group(1)):
         return None
     return text[field.end():]
 
 
-def plain_name(name: str) -> bool:
-    """Whether Hive can take the name as it is; any other name goes in backticks."""
+def simple_name(name: str) -> bool:
+    """Whether a name is one word of letters, digits and _, none of Hive's own."""
     return bool(SIMPLE_NAME.fullmatch(name)) and name.upper() not in HIVE_RESERVED
+
+
+def plain_name(name: str) -> bool:
+    """Whether Hive can take the name as it is; any other name goes in backticks. Hive's own
+    _c0 does: a name starts with a letter or a digit there."""
+    return simple_name(name) and not name.startswith("_")
 
 
 # --- The kinds of Node ---------------------------------------------------------------------

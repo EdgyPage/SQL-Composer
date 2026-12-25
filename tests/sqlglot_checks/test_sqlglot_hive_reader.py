@@ -27,6 +27,10 @@ from builder_notebook import (
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from test_sql_builder import DRAWN
+from test_sql_builder_lines import (
+    DRAWN as LINES_DRAWN, WITH_FORMULAS, FAILED as FAILED_RUNS, draw, grouped, join, lines_of,
+    new_column, pick,
+)
 
 from excel_eval_tasks import TASKS
 from formula_workbook import saved
@@ -38,7 +42,9 @@ from sqlglot_composer.onboarding.workbook_conversion import workbook_finals
 from sqlglot_composer.sql_builder.drawing import CannotDraw, Drawing, Shape
 from sqlglot_composer.sql_builder.hive_check import CannotTell, gives_the_same_rows
 from sqlglot_composer.sql_builder.hive_reader import ReadDrawing, read_drawing
-from sqlglot_composer.sql_builder.hive_taken import drawing_of, said_of, workbook_results
+from sqlglot_composer.sql_builder.hive_taken import (
+    drawing_of, said_of, tables_known, workbook_results,
+)
 from sqlglot_composer.sql_builder.pasted import PastedTable, pasted_text
 from sqlglot_composer.workbooks.reader import read_workbook
 
@@ -88,6 +94,92 @@ def test_a_drawing_saved_as_sql_opens_as_the_same_shapes_and_saves_the_same(
         assert [kind for kind, _ in shapes] == [shape.kind for shape in drawing.shapes]
     else:
         assert shapes == [(shape.kind, shape.answers) for shape in drawing.shapes]
+
+
+def opened_from_its_sql(drawing: Drawing) -> Drawing:
+    """A drawing saved as a .hql and opened from it, with its tables' CSVs still in."""
+    read = read_drawing(drawing.sql_to_save(), tables_known(drawing))
+    assert read.is_proven and read.left_out == []
+    return drawing_of(read, drawing)
+
+
+SEVERAL = {name: lines for name, (lines, *_) in {**LINES_DRAWN, **WITH_FORMULAS}.items()}
+# The one drawing here whose SQL another order gives too: a Pick before a Join, or after it.
+IN_ANOTHER_ORDER = "on a table another line starts from"
+
+
+@pytest.mark.parametrize("drawn", list(SEVERAL))
+def test_a_drawing_of_several_lines_saved_as_sql_opens_as_the_same_lines(drawn: str) -> None:
+    builder = draw(SEVERAL[drawn])
+    drawing = builder.drawing
+    first, second, *_ = drawing.sql_to_save().splitlines()
+    names = ", ".join(line.name for line in drawing.lines)
+    assert first == "-- Made by SQL Builder."
+    assert second == f"-- Lines drawn in SQL Builder, in order (keep this line): {names}"
+    again = opened_from_its_sql(drawing)
+    assert again.sql_to_save() == drawing.sql_to_save()
+    assert (again.result, again.shown) == (drawing.result, drawing.result)
+    before = lines_of(builder)
+    builder.drawing = again
+    after = lines_of(builder)
+    for lines in (before, after):
+        for _, _, shapes in lines:
+            for _, answers in shapes:
+                if "formula" in answers:  # a space after a comma says nothing
+                    answers["formula"] = answers["formula"].replace(", ", ",")
+    if drawn == IN_ANOTHER_ORDER:
+        assert [line[:2] for line in after] == [line[:2] for line in before]
+    else:
+        assert after == before
+
+
+@pytest.mark.parametrize("formula", [
+    'SUMIFS(runs[mins], runs[job_id], [@job_id], runs[status], "FAILED")',
+    "COUNTIFS(runs[job_id], [@job_id])/60", "AVERAGEIFS(runs[mins], runs[job_id], [@job_id])",
+    "SUM(runs[mins])", "COUNTA(runs[run_id])",
+    "XLOOKUP([@job_id], runs[job_id], runs[mins], 0)"])
+def test_a_formula_that_reads_another_table_opens_as_that_formula(formula: str) -> None:
+    drawing = draw([("result", "jobs", [new_column("found", formula)])]).drawing
+    again = opened_from_its_sql(drawing)
+    assert [shape.answers for shape in again.shapes] == [{"name": "found", "formula": formula}]
+    assert again.sql_to_save() == drawing.sql_to_save()
+
+
+@pytest.mark.parametrize("kind", ["Inner", "LeftOuter", "RightOuter", "FullOuter", "LeftAnti"])
+def test_a_join_of_each_kind_opens_as_that_kind(kind: str) -> None:
+    columns = [] if kind == "LeftAnti" else ["team"]
+    kept = [] if kind in ("Inner", "LeftOuter") else [FAILED_RUNS]
+    joined = join("jobs", *columns)[1] | {"kind": kind}
+    drawing = draw([("result", "runs", [*kept, ("join", joined)])]).drawing
+    again = opened_from_its_sql(drawing)
+    assert [shape.kind for shape in again.shapes] == [shape.kind for shape in drawing.shapes]
+    assert again.shapes[-1].answers == joined
+    assert again.sql_to_save() == drawing.sql_to_save()
+
+
+def test_a_pick_after_a_new_column_opens_after_it() -> None:
+    drawing = draw([("result", "runs", [new_column("twice", "[@mins]*2"),
+                                        pick("run_id", "twice")])]).drawing
+    again = opened_from_its_sql(drawing)
+    assert again.lines == drawing.lines and again.sql_to_save() == drawing.sql_to_save()
+
+
+def test_a_pick_before_a_new_column_saves_no_query_around_it() -> None:
+    drawing = draw([("result", "runs", [pick("run_id", "mins"),
+                                        new_column("twice", "[@mins]*2")])]).drawing
+    assert "WITH" not in drawing.sql_to_save()
+    again = opened_from_its_sql(drawing)
+    assert [shape.kind for shape in again.shapes] == ["pick", "new_column"]
+    assert again.sql_to_save() == drawing.sql_to_save()
+
+
+def test_a_line_the_saved_one_does_not_read_changes_nothing_of_its_sql() -> None:
+    of_runs = [new_column("twice", "[@mins]*2"), pick("run_id", "twice")]
+    alone = draw([("doubled", "runs", of_runs)]).drawing
+    beside = draw([("other", "runs", [grouped([], ("n", "Count rows", ""))]),
+                   ("doubled", "runs", of_runs)]).drawing
+    assert beside.sql_to_save() == alone.sql_to_save()
+    assert [line.name for line in opened_from_its_sql(beside).lines] == ["result"]
 
 
 # --- The queries of the repo ------------------------------------------------------------------
@@ -146,6 +238,8 @@ def outcomes(queries: list[str]) -> Counter[str]:
             counts["asks" if "inputs/" in str(why) else "refused"] += 1
             continue
         assert read.is_proven, f"{read.why_unproven}: {query}"
+        assert drawing_of(read, Drawing()).lines == read.lines  # whatever they are
+        counts["in several lines"] += len(read.lines) > 1
         assert all(why_and_sql.count(": ") >= 2 for why_and_sql in read.as_written())
         counts["with parts as written" if read.as_written() else "drawn whole"] += 1
     return counts
@@ -155,13 +249,14 @@ def test_the_queries_of_the_evaluations_are_drawn() -> None:
     tools = TESTS.parent / "tools"
     paths = [tools / name for name in ("copilot_eval_tasks.py", "usability_scenarios.py")]
     counts = outcomes(queries_in(texts_in(*[path for path in paths if path.exists()])))
-    assert counts == {"drawn whole": 16, "with parts as written": 2}
+    assert counts == {"drawn whole": 16, "with parts as written": 2, "in several lines": 0}
 
 
 def test_queries_written_as_people_write_them_are_drawn() -> None:
     text = (TESTS / "fixtures" / "work_style_queries.hql").read_text(encoding="utf-8")
     counts = outcomes(queries_in([text]))
-    assert counts == {"drawn whole": 87, "with parts as written": 9, "asks": 7}
+    assert counts == {"drawn whole": 87, "with parts as written": 9, "asks": 7,
+                      "in several lines": 4}
 
 
 def test_the_queries_the_convert_tests_convert_are_drawn() -> None:
@@ -169,6 +264,7 @@ def test_the_queries_the_convert_tests_convert_are_drawn() -> None:
     turned away."""
     counts = outcomes(queries_in(texts_in(*sorted(TESTS.glob("test_convert*.py")))))
     assert counts["drawn whole"] >= 110 and counts["with parts as written"] >= 35
+    assert counts["in several lines"] >= 10
     assert counts["asks"] + counts["refused"] <= 20
 
 
@@ -267,6 +363,53 @@ def test_a_query_inside_with_the_alias_of_the_one_around_it_keeps_its_own_column
     read = read_drawing("SELECT id FROM ops.a WHERE dt = (SELECT MAX(dt) FROM ops.a)")
     assert written(read) == ["dt = (SELECT MAX(dt) FROM a)"]
     assert read.is_proven
+
+
+SEVERAL_LINES = {
+    "a WITH's queries joined": (
+        "WITH a AS (SELECT job_id, COUNT(*) AS n FROM ops.runs GROUP BY job_id), b AS (SELECT "
+        "job_id, MAX(cost) AS top FROM ops.jobs GROUP BY job_id) SELECT a.job_id, a.n, b.top "
+        "FROM a LEFT JOIN b ON a.job_id = b.job_id", ["b", "result"]),
+    "two queries in brackets joined": (
+        "SELECT a.job_id, a.n, b.top FROM (SELECT job_id, COUNT(*) AS n FROM ops.runs GROUP BY "
+        "job_id) a JOIN (SELECT job_id, MAX(cost) AS top FROM ops.jobs GROUP BY job_id) b ON "
+        "a.job_id = b.job_id", ["b", "result"]),
+    "a query of the WITH read twice": (
+        "WITH t AS (SELECT job_id, COUNT(*) AS n FROM ops.runs GROUP BY job_id) SELECT "
+        "x.job_id, y.n AS most FROM t x JOIN t y ON x.job_id = y.job_id WHERE x.n > 1",
+        ["t", "result"]),
+    "two queries stacked": (
+        "WITH a AS (SELECT job_id, status FROM ops.runs WHERE mins > 1), b AS (SELECT job_id, "
+        "status FROM ops.jobs WHERE cost > 1) SELECT job_id, status FROM a UNION ALL SELECT "
+        "job_id, status FROM b", ["b", "result"])}
+
+
+@pytest.mark.parametrize("sql, names", SEVERAL_LINES.values(), ids=SEVERAL_LINES)
+def test_sql_of_several_queries_is_a_drawing_of_several_lines(sql: str, names: list[str]
+                                                              ) -> None:
+    known = {f"ops.{name}": table for name, table in TABLES.items()}
+    read = read_drawing(sql, known)
+    drawing = filled(drawing_of(read, Drawing()))
+    assert [line.name for line in drawing.lines] == names and drawing.result == "result"
+    assert read.is_proven and read.as_written() == []
+    shown = drawing.answered()["shapes"][-1]["rows"]
+    assert Counter(map(tuple, shown)) == rows_on_sqlite(sql)
+    assert rows_on_sqlite(drawing.sql_to_save()) == rows_on_sqlite(sql)
+    again = opened_from_its_sql(drawing)
+    assert again.lines == drawing.lines and again.sql_to_save() == drawing.sql_to_save()
+
+
+def test_a_table_beside_the_sql_gives_way_to_a_line_of_its_name() -> None:
+    """Your drawing's own table stays, under another name, where the SQL's WITH has it."""
+    drawing = Drawing()
+    drawing.add_table("totals", "a,b\n1,2")
+    drawing.database = "ops"
+    taken = drawing_of(read_drawing(SEVERAL_LINES["a query of the WITH read twice"][0].replace(
+        "WITH t ", "WITH totals ").replace("FROM t ", "FROM totals ").replace(
+        "JOIN t ", "JOIN totals ")), drawing)
+    assert [line.name for line in taken.lines] == ["totals", "result"]
+    assert taken.names["totals_2"] == {"table": "totals"} and "totals" not in taken.sources
+    assert taken.why_not_saved() == ""
 
 
 # --- The SQL it shows and saves, and the rows shown -------------------------------------------
@@ -589,12 +732,32 @@ def test_sql_pasted_is_shown_beside_your_drawing_until_you_put_it_in() -> None:
     set_to(builder, "SQL to draw", FAILED)
     press(builder, "Draw this SQL")
     assert "Checked:" in words_of(builder.whole) and drawn_kinds(builder) == ["pick"]
+    assert "It isn't in your drawing yet." in words_of(builder.whole)
     press(builder, "Put it in my drawing")
     assert drawn_kinds(builder) == ["filter", "pick"]
     assert builder.drawing.table("runs").rows != []  # the rows given stay
     assert "Undo" in note_of(builder)
     press(builder, "Undo")
     assert drawn_kinds(builder) == ["pick"]
+
+
+def test_sql_of_two_lines_is_put_in_with_a_name_for_each() -> None:
+    builder = builder_with_a_drawing()
+    set_to(builder, "SQL to draw", SEVERAL_LINES["a query of the WITH read twice"][0])
+    press(builder, "Draw this SQL")
+    assert "It takes 2 lines of steps, t and result" in words_of(builder.whole)
+    press(builder, "Put it in my drawing")
+    assert [value for _, value in control(builder, "Line").options] == ["t", "result"]
+    assert control(builder, "Save the line").value == "result"
+    press(builder, "Undo")
+    assert [line.name for line in builder.drawing.lines] == ["result"]
+
+
+def test_a_file_of_sql_names_the_line_it_is_drawn_as() -> None:
+    builder = builder_with_a_drawing()
+    give_file(builder, "Open SQL or a workbook", "failed_runs.hql", FAILED.encode())
+    press(builder, "Put it in my drawing")
+    assert builder.drawing.result == "failed_runs"
 
 
 def test_one_filter_changed_changes_the_sql_there_alone() -> None:

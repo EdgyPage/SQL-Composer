@@ -17,10 +17,11 @@ import json
 import re
 import shutil
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NoReturn
 
+import pandas as pd
 import pytest
 from conftest import project_on_the_path, tree_state
 from converted_scripts import Case, code_of, differences, silent_differences
@@ -119,10 +120,10 @@ def _dev(short: str) -> str:
     return f"mart_dev.{short}_team_x"
 
 
-def _lines(root: Path) -> dict[str, str]:
+def _lines(root: Path, query: Callable[[str], pd.DataFrame] | None = None) -> dict[str, str]:
     """Each line project.check() says of a converted table, by the table's file."""
     found = {}
-    for line in Project(root).check().lines:
+    for line in Project(root).check(query).lines:
         if SETTLED in line:
             found[line.split(" ", 1)[0]] = line
     return found
@@ -186,7 +187,7 @@ def test_only_the_wrong_tables_are_named(project: Path) -> None:
     others = {_file_of("mart_dev.renamed"), _file_of("mart.doubles_team_x"),
               _file_of(_dev("as_text")), _file_of(_dev("refused")),
               _file_of("mart_dev.after_use_default"), _file_of(_dev("use_reads")),
-              _file_of(_dev("no_create")), _file_of(_dev("renamed_new"))}
+              _file_of(_dev("renamed_new"))}
     assert set(_lines(project)) == named | others
 
 
@@ -379,16 +380,110 @@ def test_a_script_changed_since_isnt_the_one_it_was_converted_from(
     assert re.search(r"wasn't checked.*right_day\.hql, has changed", line)
 
 
-def test_a_table_with_no_create_table_is_said_to_be_unchecked(project: Path) -> None:
+def _waiting_line(root: Path, query: Callable[[str], pd.DataFrame] | None = None) -> str:
+    """The one line of the tables whose columns' order no script says, or ""."""
+    lines = [line for line in Project(root).check(query).lines
+             if "nothing in this Project says their order" in line]
+    assert len(lines) < 2
+    return "".join(lines)
+
+
+NO_CREATE = _file_of(_dev("no_create"))
+
+
+def _described_as(*columns: str) -> tuple[ByPlaceHive, list[str]]:
+    """A warehouse with the original of no_create, and each statement it is sent."""
+    hive, sent = ByPlaceHive(), []
+    listed = ", ".join(f"{column} BIGINT" for column in columns)
+    hive.execute(f"CREATE TABLE team_x.no_create ({listed})")
+    answer = hive.query
+
+    def noted(statement: str) -> pd.DataFrame:
+        sent.append(statement)
+        return answer(statement)
+
+    hive.query = noted
+    return hive, sent
+
+
+def test_tables_whose_order_no_script_says_are_one_line(project: Path) -> None:
     """Nothing in the Project says the order of its columns, which Hive fills by position."""
-    file = _file_of(_dev("no_create"))
-    line = _lines(project)[file]
-    assert re.search(r"wasn't checked.*no CREATE TABLE for team_x\.no_create.*Run DESCRIBE "
-                     r"team_x\.no_create.*in this order: mins and job_id", line)
-    hive = ByPlaceHive()
-    hive.execute("CREATE TABLE team_x.no_create (job_id BIGINT, mins BIGINT)")
+    second = _copy_of_no_create(project)
+    line = _waiting_line(project)
+    assert line.startswith("2 converted tables weren't checked")
+    assert f"{NO_CREATE} and {second}" in line and "project.check(query)" in line
+    assert NO_CREATE not in _lines(project)
+
+
+def _copy_of_no_create(project: Path) -> str:
+    """The table no_create again, as another batch of 8.10 made it; its file."""
+    archive = next((project / "admin/removed").glob("*-upgrade_9.0"))
+    held = [(path, path.relative_to(archive).as_posix())
+            for path in archive.rglob("*no_create*")]
+    for path, relative in sorted(held):
+        target = archive / relative.replace("no_create", "no_order")
+        if path.is_dir():
+            shutil.copytree(path, target, dirs_exist_ok=True)
+        elif not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    changed = [path for path in archive.rglob("*no_order*") if path.is_dir()]
+    files = [path for folder in changed for path in folder.rglob("*") if path.is_file()]
+    files += [path for path in archive.rglob("*no_order*") if path.is_file()]
+    for path in dict.fromkeys(files):
+        path.write_text(path.read_text(encoding="utf-8").replace("no_create", "no_order"),
+                        encoding="utf-8")
+    table = project / NO_CREATE
+    second = NO_CREATE.replace("no_create", "no_order")
+    (project / second).write_text(table.read_text(encoding="utf-8").replace(
+        "no_create", "no_order"), encoding="utf-8")
+    return second
+
+
+def test_check_with_your_query_settles_a_table_whose_order_no_script_says(
+        project: Path) -> None:
+    """DESCRIBE says it is right: nothing is left to run or to compare, then or later."""
+    hive, sent = _described_as("mins", "job_id")
+    assert _waiting_line(project, hive.query) == ""
+    assert sent.count("DESCRIBE team_x.no_create") == 1
+    assert _waiting_line(project) == "" and NO_CREATE not in _lines(project)
+    sent.clear()
+    assert _waiting_line(project, hive.query) == ""
+    assert "DESCRIBE team_x.no_create" not in sent
+
+
+def test_check_with_your_query_names_a_table_filled_in_another_order(project: Path) -> None:
+    hive, _ = _described_as("job_id", "mins")
+    line = _lines(project, hive.query)[NO_CREATE]
+    assert "by position" in line and "its mins went to job_id" in line
+    assert _lines(project)[NO_CREATE] == line
     assert "its mins went to job_id" in _run_the_call(line, hive)
-    assert file not in _lines(project)
+    assert NO_CREATE not in _lines(project) and _waiting_line(project) == ""
+
+
+def test_an_original_describe_does_not_find_stays_in_the_one_line(project: Path) -> None:
+    def stops(statement: str) -> NoReturn:
+        raise ValueError("Table not found")
+
+    line = _waiting_line(project, stops)
+    assert "DESCRIBE gave none for team_x.no_create (ValueError: Table not found)" in line
+    assert SETTLED in line
+
+
+def test_an_original_whose_columns_no_longer_fit_is_said(project: Path) -> None:
+    hive, _ = _described_as("job_id", "mins", "cost")
+    assert re.search("wasn't checked.*job_id, mins and cost.*doesn't fit",
+                     _lines(project, hive.query)[NO_CREATE])
+
+
+def test_the_upgrade_and_a_check_with_no_query_send_nothing(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    _write_the_frozen_project(root)
+    printed = _upgrade(root)
+    checklist = (root / "admin/upgrade_9.0.md").read_text(encoding="utf-8")
+    assert checklist.count("nothing in this Project says their order") == 1
+    assert "DESCRIBE team_x" not in printed + checklist
+    assert not list((root / "admin/removed").glob("*/described.json"))
 
 
 @pytest.mark.parametrize(("found", "is_named"), [
@@ -402,7 +497,7 @@ def test_an_older_compare_that_matched_tells_the_order(project: Path, found: str
     hive = _archived(project, "tables/mart_dev__no_create_team_x/conversion/in_dev.hql")
     hive.with_name("compare.md").write_text(
         f"## Every row\n\nThe Statement and the original {found}\n", encoding="utf-8")
-    assert (_file_of(_dev("no_create")) in _lines(project)) == is_named
+    assert (NO_CREATE in _waiting_line(project)) == is_named
 
 
 def test_a_table_its_script_renames_is_made_under_its_last_name(project: Path) -> None:

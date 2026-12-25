@@ -8,6 +8,7 @@ are kept whole, as written, `hive_reader.py` says, once it has checked what is d
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -16,10 +17,10 @@ from sqlglot import exp
 from ..core.writing import sql_text
 from ..workbooks import builder_answers
 from ..workbooks.power_query import JOIN_KINDS, ROWS_BEFORE
-from .drawing import CannotDraw
-from .hive_formulas import filter_conditions, formula_of
+from .drawing import CannotDraw, Line
+from .hive_formulas import filter_conditions, formula_of, totals_as_formulas
 from .hive_names import HIVES_OWN_COLUMNS, NamedQuery, own_parts, own_queries
-from .hive_rows import DrawnRows, Line, compare_answers, every_row
+from .hive_rows import DrawnRows, compare_answers, every_row
 from .pasted import name_among, unused_name
 
 # The parts of a SELECT the shapes are drawn from, or a query as written takes; a SELECT with
@@ -50,11 +51,23 @@ WHY_SET = "no shape takes the rows of one query out of another's"
 
 @dataclass
 class Choices:
-    """What the check found the shapes don't give right: the SELECTs to keep whole as written,
-    by their number, and whether every value worked out is kept as written."""
+    """How to draw. What the check found the shapes don't give right: `whole`, the SELECTs to
+    keep whole as written, by their number, and `has_no_formulas`, whether every value worked
+    out is. And what SQL Builder's own SQL may have been: `unpicked`, the lines, by name, that
+    keep each column, as the SQL leaves out those nothing reads with no Pick; `picks_in_each`,
+    whether each SELECT inside another ends with a Pick, not the last one alone; `picks_first`,
+    whether a Pick stands before the values worked out from its columns; `in_formulas`, which
+    joins are a New column's formula that reads another table: "none", those of "totals", or
+    "every" one; and `turns_joins`, whether a LEFT JOIN is the Join of kind RightOuter whose
+    rows the SQL reads first."""
 
     whole: set[int] = field(default_factory=set)
     has_no_formulas: bool = False
+    unpicked: set[str] = field(default_factory=set)
+    picks_in_each: bool = False
+    picks_first: bool = True
+    in_formulas: str = "none"
+    turns_joins: bool = False
 
 
 @dataclass
@@ -78,15 +91,16 @@ class _Scope:
 
 class Drawer:
     """Draws the lines of a query. `lines` holds each line drawn, after those it reads, and
-    `line_columns` the columns of each. `why_not_given` says why the conversion doesn't give a
-    column, drawn as a shape of this kind with these answers after these rows, the SQL it is
-    drawn from, or ""."""
+    `line_columns` the columns of each. `why_column_not_given` says why the conversion doesn't
+    give a column, drawn as a shape of this kind with these answers after these rows, which may
+    read these lines, the SQL it is drawn from, or ""."""
 
     def __init__(self, named: NamedQuery, choices: Choices,
-                 why_not_given: Callable[[str, dict[str, object], exp.Expression, DrawnRows],
-                                         str]
+                 why_column_not_given: Callable[
+                     [str, dict[str, object], exp.Expression, DrawnRows, list[Line]], str]
                  ) -> None:
-        self.named, self.choices, self.why_not_given = named, choices, why_not_given
+        self.named, self.choices = named, choices
+        self._why_column_not_given = why_column_not_given
         self.lines: list[Line] = []
         self.line_columns: dict[str, list[str]] = {}
         self.selects_drawn = 0
@@ -97,12 +111,24 @@ class Drawer:
                 self._reads[table.name] = self._reads.get(table.name, 0) + 1
 
     def draw(self, result: str) -> None:
-        """Draw the whole query, its last line named `result`."""
+        """Draw the whole query, its last line named `result`, the others in the order a drawing
+        of SQL Builder's says it had."""
         self._add_line(result, self._query_rows(self.named.tree))
+        said = self.named.lines_said
+        if sorted(said) == sorted(line.name for line in self.lines):
+            self.lines.sort(key=lambda line: said.index(line.name))
+
+    def why_not_given(self, kind: str, answers: dict[str, object], value: exp.Expression,
+                      rows: DrawnRows) -> str:
+        """Why the conversion doesn't give a column drawn after these rows as the SQL `value`,
+        or ""."""
+        return self._why_column_not_given(kind, answers, value, rows, self.lines)
 
     # --- Lines --------------------------------------------------------------------------------
 
     def _add_line(self, name: str, rows: DrawnRows) -> None:
+        if name in self.choices.unpicked:
+            rows.shown = {column: column for column in rows.columns}
         rows.finish()
         self.lines.append(Line(name, rows.start, rows.shapes))
         self.line_columns[name] = list(rows.columns)
@@ -128,13 +154,21 @@ class Drawer:
         """The rows a FROM reads first: a table's, a line's, or a query's own shapes, which go
         on in this line."""
         if isinstance(node, exp.Subquery):
-            return self._query_rows(node.this)
+            return self._inner_rows(node.this)
         name = node.name
-        if name in self.named.bodies and self._reads[name] == 1:
-            return self._query_rows(self.named.bodies[name])
+        if (name in self.named.bodies and self._reads[name] == 1
+                and name not in self.named.lines_said):
+            return self._inner_rows(self.named.bodies[name])
         name, columns = self._named_source(node)
         is_unknown = name in self.named.tables and not self.named.tables[name].is_known
         return DrawnRows(name, list(columns), [], columns, is_unknown)
+
+    def _inner_rows(self, query_tree: exp.Expression) -> DrawnRows:
+        """The rows of a query that goes on in its reader's line."""
+        rows = self._query_rows(query_tree)
+        if self.choices.picks_in_each:
+            rows.finish(is_whole_line=False)
+        return rows
 
     # --- A query ------------------------------------------------------------------------------
 
@@ -154,7 +188,11 @@ class Drawer:
                               for column in own_parts(query_tree, exp.Column))
         if number in self.choices.whole or reads_hives_own or not given <= PARTS_READ:
             return self._select_as_written(query_tree)
-        return _SelectDrawer(self, query_tree).rows
+        if self.choices.turns_joins and _reads_joined_table_first(query_tree):
+            query_tree = _joined_the_other_way(query_tree)
+        rows = _SelectDrawer(self, query_tree).rows
+        rows.leave_number_out()
+        return rows
 
     def _stacked_rows(self, query_tree: exp.SetOperation) -> DrawnRows:
         """A UNION's rows: the first query's, with a Stack of the second, the same columns in
@@ -182,6 +220,9 @@ class Drawer:
 
     def _stacked_with(self, query_tree: exp.Expression, first: DrawnRows) -> str:
         """The table or line stacked under `first`, its columns named as those are."""
+        reads = None
+        if isinstance(query_tree, exp.Select) and query_tree.args.get("from_") is not None:
+            reads = query_tree.args["from_"].this.name
         rows = self._query_rows(query_tree)
         names = list(first.columns)
         if len(rows.shown) != len(names):
@@ -206,6 +247,8 @@ class Drawer:
                 shown[name] = column
         rows.shown = shown
         name = self._line_name("stacked")
+        if reads in self.named.bodies and reads not in self.line_columns:
+            name = reads  # its shapes are this line's
         self._add_line(name, rows)
         return name
 
@@ -243,6 +286,31 @@ class Drawer:
                 continue
             name, _ = self._named_source(table)
             others[name] = name
+
+
+def has_joined_table_first(query_tree: exp.Query) -> bool:
+    """Whether a SELECT in a query may be a Join of kind RightOuter."""
+    return any(map(_reads_joined_table_first, query_tree.find_all(exp.Select)))
+
+
+def _reads_joined_table_first(select: exp.Select) -> bool:
+    """Whether a SELECT has one LEFT JOIN, and its FROM the alias SQL Builder's SQL gives the
+    table a Join brings in, as a Join of kind RightOuter is written."""
+    joins = select.args.get("joins") or []
+    return (len(joins) == 1 and joins[0].side == "LEFT" and joins[0].kind in ("", "OUTER")
+            and select.args.get("from_") is not None
+            and re.fullmatch(r"j\d*", select.args["from_"].this.alias) is not None)
+
+
+def _joined_the_other_way(select: exp.Select) -> exp.Select:
+    """A copy of a SELECT whose one LEFT JOIN is the RIGHT JOIN of the same rows."""
+    select = select.copy()
+    source, [join] = select.args["from_"], select.args["joins"]
+    first, joined = source.this.copy(), join.this.copy()
+    source.set("this", joined)
+    join.set("this", first)
+    join.set("side", "RIGHT")
+    return select
 
 
 def put_rows_columns_in(tree: exp.Expression, scope: _Scope, owner: str) -> None:
@@ -312,8 +380,11 @@ class _SelectDrawer:
         self.scope = _Scope()
         self.scope.add(source.alias.lower(), self.rows.shown)
         self._conditions = self._where_parts()
+        # The formula each column of a join drawn as New columns is, by its alias and its name.
+        self._looked_up: dict[tuple[str, str], str] = {}
         for join in self.select.args.get("joins") or []:
-            self._join(join)
+            if not self._look_up(join):
+                self._join(join)
         for lateral in self.select.args.get("laterals") or []:
             self._lateral(lateral)
         self._filter(self._conditions)
@@ -354,7 +425,7 @@ class _SelectDrawer:
         if kind not in JOIN_KINDS or not pairs or rest:
             self._join_as_written(join, alias, other, needed)
             return
-        renames = self.rows.rename_away(needed, self._owner())
+        renames = self.rows.rename_away(needed)
         self.scope.rename(renames)
         keys = [renames.get(before, before) for before, _ in pairs]
         self.rows.add("join", {"other": other, "keys": keys,
@@ -362,8 +433,64 @@ class _SelectDrawer:
                                "columns": needed})
         self.scope.add(alias, {name: name for name in needed})
 
-    def _owner(self) -> str:
-        return self.select.args["from_"].this.alias.lower()
+    def _look_up(self, join: exp.Join) -> bool:
+        """Take a join as what a New column's formula reads another table by, as SUMIFS and
+        XLOOKUP do, where the choices say so; else give False."""
+        choice = self.drawer.choices.in_formulas
+        node, alias = join.this, join.this.alias.lower()
+        matched: dict[str, str] = {}
+        if choice == "none" or join.args.get("on") is None and join.kind != "CROSS":
+            return False
+        if join.kind != "CROSS":
+            pairs, rest = self._matched(join, alias)
+            matched = {key: before for before, key in pairs}
+            if join.side != "LEFT" or join.kind not in ("", "OUTER") or rest:
+                return False
+        formulas = None
+        if isinstance(node, exp.Subquery) and isinstance(node.this, exp.Select):
+            source = node.this.args["from_"].this
+            if self._is_table_or_line(source):
+                name, _ = self.drawer._named_source(source)
+                formulas = totals_as_formulas(node.this, name, matched)
+        elif choice == "every" and len(matched) == 1 and self._is_table_or_line(node):
+            name, columns = self.drawer._named_source(node)
+            [(key, before)] = matched.items()
+            formulas = {column: f"XLOOKUP([@{before}], {name}[{key}], {name}[{column}])"
+                        for column in columns}
+        for column, formula in (formulas or {}).items():
+            self._looked_up[alias, column.lower()] = formula
+        return formulas is not None
+
+    def _is_table_or_line(self, node: exp.Expression) -> bool:
+        """Whether a formula can name what a FROM reads."""
+        return isinstance(node, exp.Table) and (
+            node.name in self.drawer.named.tables or node.name in self.drawer.named.lines_said)
+
+    def _formula_looking_up(self, value: exp.Expression) -> str | None:
+        """The formula of a value that reads a column of `_looked_up`, or None."""
+        found: list[str] = []
+
+        def looked_up(node: exp.Expression) -> exp.Expression:
+            column, otherwise = node, ""
+            if isinstance(node, exp.Coalesce) and len(node.expressions) == 1:
+                column, otherwise = node.this, formula_of(node.expressions[0]) or ""
+            formula = None
+            if isinstance(column, exp.Column):
+                formula = self._looked_up.get((column.table.lower(), column.name.lower()))
+            if formula is None:
+                return node
+            if formula.startswith("XLOOKUP") and otherwise:
+                formula = f"{formula.removesuffix(')')}, {otherwise})"
+            found.append(formula)
+            placeholder = f"looked_up_{len(found)}"
+            return exp.column(placeholder)
+
+        written = formula_of(self._in_rows(value.copy().transform(looked_up)))
+        if written is None or not found:
+            return None
+        for at, formula in enumerate(found, start=1):
+            written = written.replace(f"[@looked_up_{at}]", formula)
+        return written
 
     def _matched(self, join: exp.Join, alias: str
                  ) -> tuple[list[tuple[str, str]], list[exp.Expression]]:
@@ -421,10 +548,20 @@ class _SelectDrawer:
             if (isinstance(tested, exp.Is) and isinstance(tested.expression, exp.Null)
                     and isinstance(tested.this, exp.Column) and tested.this.table == alias
                     and tested.this.name in [key for _, key in pairs] and len(read) == 1):
-                self._conditions = [each for each in self._conditions if each is not condition]
+                # What the SQL says before it, of the rows before alone, is a Filter before.
+                at = [each is condition for each in self._conditions].index(True)
+                first = list(filter(self._reads_the_rows_alone, self._conditions[:at]))
+                self._filter(first)
+                drawn = {id(each) for each in [condition, *first]}
+                self._conditions = [each for each in self._conditions if id(each) not in drawn]
                 self.select.args["where"].this.replace(exp.true())
                 return "LeftAnti"
         return kind
+
+    def _reads_the_rows_alone(self, condition: exp.Expression) -> bool:
+        """Whether a condition reads columns of the rows drawn so far alone."""
+        return all(self.scope.of(column) is not None
+                   for column in condition.find_all(exp.Column))
 
     def _join_as_written(self, join: exp.Join, alias: str, other: str, needed: list[str]
                          ) -> None:
@@ -623,6 +760,8 @@ class _SelectDrawer:
 
     def _show_columns(self) -> None:
         """Draw each column of the SELECT that isn't one of the rows, and show them all."""
+        if self.drawer.choices.picks_first:
+            self._pick_first()
         shown: dict[str, str] = {}
         for each in self.select.expressions:
             name, value = each.alias, each.this
@@ -633,8 +772,25 @@ class _SelectDrawer:
             shown[name] = column
         self.rows.shown = shown
 
+    def _pick_first(self) -> None:
+        """Draw a Pick of the columns the SELECT starts with where all else it says reads those
+        alone: after the values it works out, a Pick would take a query more in the SQL."""
+        named = [each.alias for each in self.select.expressions]
+        columns = [self.scope.of(each.this) if isinstance(each.this, exp.Column) else None
+                   for each in self.select.expressions]
+        plain = columns[:columns.index(None)] if None in columns else []
+        read = {self.scope.of(column) for column in self.select.find_all(exp.Column)
+                if column.find_ancestor(exp.Join, exp.Where, exp.Having) is None}
+        if plain and named[:len(plain)] == plain and set(plain) < set(self.rows.columns) and (
+                read <= {*plain, None} and not any(columns[len(plain):])):
+            self.rows.add("pick", {"columns": plain, "renames": {}})
+
     def _add_value(self, name: str, value: exp.Expression) -> None:
         """Draw a value of each row as a new column: a Compare, a New column, or as written."""
+        looking_up = self._formula_looking_up(value) if self._looked_up else None
+        if looking_up is not None:
+            self.rows.add("new_column", {"name": name, "formula": looking_up})
+            return
         given = self._in_rows(value)
         if self._compare(name, given):
             return

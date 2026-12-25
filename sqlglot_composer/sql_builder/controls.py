@@ -548,6 +548,9 @@ class SQLBuilder:
                              f'onboarding.convert("{path.stem}", file="{path.name}", '
                              "query=query). If this is that notebook, leave the file where it "
                              f'is, and write file="{path.as_posix()}".')
+                if WORKBOOK_FILE not in [each.suffix for each in paths]:
+                    lines.append("To go on with the drawing later, open the .hql file at Read "
+                                 "SQL.")
             if path.suffix == WORKBOOK_FILE:
                 if self.drawing.lines_left_out():
                     lines.append("The .xlsx file holds every line.")

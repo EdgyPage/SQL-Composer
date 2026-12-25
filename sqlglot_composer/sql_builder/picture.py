@@ -15,12 +15,14 @@ from ..core.shared import counted, shortened
 from . import steps
 from .drawing import Drawing, Line, Shape
 
-# How many boxes stand in a row, and their sizes and the gaps between them, in pixels.
+# How many boxes stand in a row, and their sizes and the gaps between them, down and across, in
+# pixels: so many that a row of several lines is whole in a notebook 1,360 pixels wide.
 IN_A_ROW = 4
 BOX_WIDTH = 190
 BOX_HEIGHT = 52
 LINE_HEIGHT = 14
 GAP = 40
+GAP_ACROSS = 24
 MARGIN = 12
 # Of several lines: how high a line's name is, how far apart the arrows between lines run down
 # the left, and how far each stands from the boxes it passes.
@@ -235,7 +237,7 @@ def _shape_box(drawing: Drawing, number: int, left: int, tops: list[int], chosen
     marks = (" unfinished" if problems else "") + (" chosen" if number == chosen else "")
     label = f"{number + 1}. {steps.STEP_OF[shape.kind].label}"
     return _Box("output" if is_last and drawing.shown == drawing.result else "derived",
-                [label, summary(shape), counted_rows], left + place * (BOX_WIDTH + GAP),
+                [label, summary(shape), counted_rows], left + place * (BOX_WIDTH + GAP_ACROSS),
                 tops[row] + (BOX_HEIGHT + GAP if shape.is_beside else 0), row, marks)
 
 

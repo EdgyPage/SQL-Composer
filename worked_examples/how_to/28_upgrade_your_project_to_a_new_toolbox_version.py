@@ -100,9 +100,9 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
   admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to run
   it with.
 - If the table is right as it is, add the line `RIGHT_AS_IT_IS = True` to its file.
-- If the line says its script has no CREATE TABLE, run the DESCRIBE it names in your warehouse.
-  If the columns come in the order the line gives, the table is right. If they don't, it is
-  wrong.
+- If one line names several tables, as nothing says the order of their columns, run
+  `project.check(query)`, with your query. It asks your warehouse for that order and checks them
+  for you: a table that is right is named no more, and one that is wrong gets a line of its own.
 - If the line says the table wasn't checked for another reason, compare it with its script
   yourself, then do one of the first two.
 

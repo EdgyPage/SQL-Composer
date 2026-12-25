@@ -19,7 +19,7 @@ except ImportError:  # controls.py then makes no panel
     widgets = None
 
 from .drawing import CannotDraw, Drawing
-from .hive_reader import read_drawing
+from .hive_reader import RESULT, read_drawing
 from .hive_taken import (
     WorkbookResult,
     drawing_of,
@@ -36,6 +36,8 @@ WHAT_IT_DOES = (
     "Paste a query, or open one saved as a .hql or .txt file, and press Draw this SQL: SQL "
     "Builder shows it as steps. Open a Formula workbook, an .xlsx, to see the SQL of each of "
     "its results. Your own drawing stays as it is until you press Put it in my drawing.")
+# Over the picture of what was read, as your own drawing's stands above the tabs.
+NOT_IN_YET = "<h3>What you gave, drawn. It isn't in your drawing yet.</h3>"
 
 
 class ReadPanel:
@@ -93,9 +95,10 @@ class ReadPanel:
         self._results = []
         self._show([], "")
 
-    def _read_sql(self) -> None:
+    def _read_sql(self, called: str = RESULT) -> None:
+        """Draw the SQL in the box, its last line named `called` where the SQL gives no name."""
         self._forget()
-        read = read_drawing(self.sql.value, tables_known(self.drawing))
+        read = read_drawing(self.sql.value, tables_known(self.drawing), called)
         self._show(said_of(read), read.sql, functools.partial(drawing_of, read, self.drawing))
 
     def _open(self, name: str, content: bytes) -> None:
@@ -109,7 +112,7 @@ class ReadPanel:
         except UnicodeDecodeError as error:
             raise CannotDraw(f"Could not read {name}, as it isn't text. Open a .hql or .txt "
                              "file of SQL, or a workbook saved as .xlsx.") from error
-        self._read_sql()
+        self._read_sql(Path(name).stem)
 
     def _open_workbook(self, name: str, content: bytes) -> None:
         """Draw a workbook's own steps where SQL Builder draws them all; else show each result's
@@ -152,7 +155,7 @@ class ReadPanel:
         if drawn is not None:
             try:
                 self._taken = drawn()
-                picture = picture_html(self._taken, None)
+                picture = shown_html(NOT_IN_YET) + picture_html(self._taken, None)
             except CannotDraw as why:
                 lines = [str(why), *lines]
         written = f"<h3>Its SQL</h3><pre>{html.escape(sql)}</pre>" if sql else ""

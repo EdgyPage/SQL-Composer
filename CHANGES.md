@@ -33,8 +33,9 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   value in another column, kept Partitions the script empties, read the original table for good, or
   changed a SET value. The Upgrade reads each script again, from `admin/removed/`, and names each table that
   still does so, with what goes wrong and the call that makes it again. It also names each table it
-  couldn't check, such as one whose script has no CREATE TABLE: Hive fills columns by position, and
-  nothing in the Project says their order. `project.check()` repeats both until the table is made again, or until its file says
+  couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
+  for their order: one line names all of these, and `project.check(query)`, with your query, sends
+  DESCRIBE for each and settles it, with nothing for you to run or compare. `project.check()` repeats both until the table is made again, or until its file says
   `RIGHT_AS_IT_IS = True`.
 - **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
   wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
@@ -137,13 +138,19 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   checked first: its SQL must give the rows yours gives, on rows made up to try both, or it says
   it isn't proven. A calculation, such as `mins + cost`, is a New column only over rows you gave:
   a New column takes a blank as 0 or as empty text, and your SQL doesn't, so with no rows it is
-  kept as written. A query that takes several lines of shapes is refused for now.
+  kept as written. SQL of several queries, such as two totals joined or a `WITH` query read
+  twice, is a drawing of several lines, each named as its query. A `.hql` SQL Builder saved opens
+  as the lines it was, which a comment on top of it names.
 - **The Workbook check keeps the right groups.** A `HAVING` with a total and a grouped column,
   such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
   the check and in the rows SQL Builder shows. The Hive written was right.
 - **The SQL of any Formula workbook.** Read SQL opens an `.xlsx` too, and shows the SQL of each
   result with what the conversion refused or marked. A PivotTable is drawn where the shapes say
   it; for bins, a Top 10, a calculated item or a base item it shows the SQL alone, and why.
+- **A name that starts with an underscore is in backticks.** Hive refuses `SELECT _c0`, its own name
+  for a column with none, and reads `` `_c0` ``. Each Statement, conversion and SQL Builder's SQL now
+  writes such a name so. A LATERAL VIEW's alias in backticks, such as `` `order` ``, keeps them, and
+  a Python step saves rows to a table or column named as one of Hive's own words.
 - **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
   and draw the logic as shapes with the notebook's own controls. The rows come from CSV files in
   the folder `inputs/` beside your notebook, each named as its table, such as

@@ -21,7 +21,8 @@ from ..core.shared import (
     counted, escaped_literal, in_words, items_of, python_literal, singular_or_plural,
     split_table_name,
 )
-from ..core.tables import FILE_FORMATS, PURGE
+from ..core.tables import FILE_FORMATS, PURGE, table_node
+from ..core.writing import hive_text
 from ..project import NO_SUCH_TABLE, in_small_letters
 from ..project_files import TABLE_FILE_ENDS
 from ..project_log import SAID
@@ -857,7 +858,8 @@ class _ConversionTable:
             settings = self.events.settings_before(first)
             self.converted = converting.unread_query(first.text, settings, first.note)
             decisions_text = 'KIND = "rebuilt"\nWRITE = None'
-            whole = f"INSERT OVERWRITE TABLE {self.name}\n{first.text}"
+            written = hive_text(table_node(self.name))
+            whole = f"INSERT OVERWRITE TABLE {written}\n{first.text}"
             text = self.table_file(self.definition(root, {}, [], ()) + decisions_text,
                                    whole, False, None, first, needs_columns=True)
             write_file(self.files, relative, text)

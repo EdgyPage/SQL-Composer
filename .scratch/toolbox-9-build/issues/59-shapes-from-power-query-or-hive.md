@@ -59,3 +59,19 @@ The user, 2026-12-23: "I would love if the builder was bi-directional ie you can
   - **A column that could be the outer query's** (14): said, by name, with the CSV that would settle it, and not asked for, as most such queries mean the inner table.
   - **Read again,** over the 103 of the last attack, the convert tests' and all of the corpus's: wherever sqlite could run both, the SQL shown gives the rows of the SQL given; no saved SQL changed once CSVs with blanks and more columns were in, nor through Excel. Three queries, each showing one column twice or a RIGHT JOIN, save other SQL the first time they are saved again, and the same from then on.
   - The answer that holds the SQL of a shape as written is now `written`, not `hive`: `test_only_the_edition_files_read_hive_or_name_its_dialect` failed on the commit before. `tests/snapshot` isn't written.
+- **Joined with 68, 2026-12-24.** `hive_rows.Line` is gone, and `drawing_of` sets every line and the result. The reader builds one drawing of all its lines, so the SQL it checks and shows is the one saved.
+  - **Counted again**, each drawing put into SQL Builder, saved, and opened again. The evaluations' 18: 16 whole, 2 with parts as written. The last attack's 103: 87, 9, and 7 ask for a CSV's header. The convert
+    tests', now 195: 134, 49, 11 ask, 1 refused (a TABLESAMPLE). The corpus's 390: 160, 229, 1 refused. In several lines: 0, 4, 10 and 19. None is unproven, and none is refused for its lines. So the lean CTE
+    rule and the check disagree on none.
+  - **A `.hql` of several lines names them in a comment**, the one the Excel file has. A file with one line is named as the file is. Of SQL Builder's own SQL the reader looks for the drawing that saves that very
+    SQL: a New column that reads another table (SUMIFS, COUNTIFS, AVERAGEIFS, MAXIFS, SUM, COUNTA, XLOOKUP) and a RightOuter Join open as they were.
+  - **What a `.hql` can't bring back.** Two drawings can give one SQL: a Pick before a Join or after it, or a Filter before an inner or a left Join or after it. It opens as one of them, and saves the same bytes. One of the
+    52 drawings of the tests is such. A shape whose column nothing reads, and a line the saved one doesn't read, aren't in the SQL. Of 113 random drawings, 88 save the same bytes: 5 of the others hold a
+    formula the Toolbox refuses, and most of the rest a shape nothing reads. The Excel file brings all of it back.
+  - Changed beside it: the SQL of a line is the same whatever else is drawn; a Pick goes before a New column that needs no more, which saves a query in the SQL; a Pick that does nothing isn't drawn; four
+    boxes fit across at 1,360 pixels; and what was read has a heading that says it isn't in your drawing yet.
+  - **A name that starts with an underscore is in backticks**, `_c0`, everywhere: the one writer of Hive, `core/writing.py`, does it, so a tree read from someone's SQL is covered too. The Hive corpus didn't change.
+    Two faults beside it: a LATERAL VIEW's alias lost its backticks, and a Python step's INSERT had none.
+  - Copilot file 12 listed `AsWritten` as a function of Table; its tool now leaves it out. File 11's N1 says `_c0`.
+  - Seen in JupyterLab 4.7.0 at 1,360 by 900: SQL of two lines read, put in, saved, and its `.hql` opened again.
+  - **Open for one thing alone:** the beginner reader, the last line of Done when. The code review hasn't run either.

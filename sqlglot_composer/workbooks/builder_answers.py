@@ -32,7 +32,7 @@ import sqlglot
 from sqlglot import exp
 
 from ..core.shared import in_words, singular_or_plural
-from ..core.trees import plain_name
+from ..core.trees import simple_name
 from ..core.writing import sql_text, typed_hive
 from .check import column_types, hive_value, NotRun, query_of, run_over_the_workbook
 from .formula_reader import (
@@ -225,7 +225,7 @@ def _tied_text(book: Workbook, drawing: _Drawing, number: int) -> str:
     alike = exp.Window(this=exp.Count(this=exp.Star()), partition_by=[*keys, *order],
                        over="OVER")
     asked = exp.select(exp.alias_(ranked, "place"), exp.alias_(alike, "alike")).from_(
-        _with_plain_names(before).subquery("rows_before"))
+        _with_simple_names(before).subquery("rows_before"))
     try:
         places = run_over_the_workbook(asked, cut_off, DATABASE).rows
     except NotRun:
@@ -249,17 +249,17 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
             ) -> dict[str, object]:
     """What SQL Builder shows of one table: its `columns`, a [name, Hive type] each; its `rows`;
     `unknown`, why some values are ?, and `unknown_columns`, the columns they are in;
-    `refused`; its `hive_text`; `to_put_right`, each name the Hive still needs before it can
-    run; and `copy` and `limited`, that Hive ready to run, the second with a LIMIT, with a
-    comment line on top for each of those and each refusal. A table with no Hive has its
-    refusals alone."""
+    `refused`; its `hive_text`; `queries`, the name of each query of its WITH; `to_put_right`,
+    each name the Hive still needs before it can run; and `copy` and `limited`, that Hive ready
+    to run, the second with a LIMIT, with a comment line on top for each of those and each
+    refusal. A table with no Hive has its refusals alone."""
     read = _pieces_read(final, book)
     refused = [_refusal_text(note, book) for note in hive.notes
                if note.kind == REFUSED and _place_of(note) in read]
     if final not in hive.finals:
         return {"columns": [], "rows": [], "unknown": "", "unknown_columns": [],
-                "refused": refused, "hive_text": "", "to_put_right": [], "copy": "",
-                "limited": ""}
+                "refused": refused, "hive_text": "", "queries": [], "to_put_right": [],
+                "copy": "", "limited": ""}
     tree = hive.finals[final].copy()
     worked_out = _worked_out(tree, book)
     to_put_right = names.write_into(tree) + _columns_to_fill_in(tree)
@@ -270,7 +270,8 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
         limited = f"{text}\nLIMIT {ROWS_TO_EXPLORE}"
     return {"columns": worked_out.columns, "rows": worked_out.rows,
             "unknown": worked_out.why_unknown, "unknown_columns": worked_out.unknown,
-            "refused": refused, "hive_text": text, "to_put_right": to_put_right,
+            "refused": refused, "hive_text": text,
+            "queries": [cte.alias for cte in tree.ctes], "to_put_right": to_put_right,
             "copy": "\n".join([*comments, text]),
             "limited": "\n".join([*comments, limited])}
 
@@ -393,7 +394,7 @@ class _Names:
 
     def __post_init__(self) -> None:
         self.database = self.database.strip()
-        self.is_refused = self.database != "" and not plain_name(self.database)
+        self.is_refused = self.database != "" and not simple_name(self.database)
         if self.is_refused:
             self.database = ""
         self.tables = {name.lower(): given for name, given in self.tables.items()}
@@ -409,7 +410,7 @@ class _Names:
             pasted = source.name
             given = self.tables.get(pasted.lower(), {})
             database = given.get("database", "").strip()
-            if database and not plain_name(database):
+            if database and not simple_name(database):
                 refused.append(f"another database for {pasted}")
                 source.set("db", exp.Identifier(this=DATABASE, quoted=False))
             elif database:
@@ -417,7 +418,7 @@ class _Names:
             elif not self.database:
                 without_database.append(pasted)
             table = given.get("table", "").strip()
-            if table and not plain_name(table):
+            if table and not simple_name(table):
                 refused.append(f"another table name for {pasted}")
                 to_fill_in = f"<{pasted}>"  # a blank for the person, as <database> is
                 source.set("this", exp.Identifier(this=to_fill_in, quoted=False))
@@ -460,7 +461,7 @@ def _worked_out(tree: exp.Query, book: Workbook) -> _WorkedOut:
     """A query's columns and rows, run as the Workbook check runs it. Where that stops, each
     column that stops it is unknown, and the others are worked out without it; where no row
     can be told, one row of ? stands for them."""
-    query = _with_plain_names(tree)
+    query = _with_simple_names(tree)
     names = query.named_selects
 
     def rows_of(columns: list[str]) -> list[tuple[object, ...]]:
@@ -502,7 +503,7 @@ def _with_known_functions(query: exp.Query) -> exp.Query:
     return changed
 
 
-def _with_plain_names(tree: exp.Query) -> exp.Query:
+def _with_simple_names(tree: exp.Query) -> exp.Query:
     """The query as the check reads its Hive, each `<...>` still to fill in named as the
     pasted rows name it."""
     named = tree.copy()

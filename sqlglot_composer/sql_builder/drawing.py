@@ -41,7 +41,7 @@ from ..workbooks.formula_reader import (
     parts_of,
     read_formula,
 )
-from ..workbooks.formulas import COMPARISONS, KEYS, PARAMETERS
+from ..workbooks.formulas import COMPARISONS, KEYS, LINES_LABEL, PARAMETERS
 from ..workbooks.power_query import JOIN_KINDS
 from . import steps
 from .hive_formulas import typed_text
@@ -161,6 +161,7 @@ class Drawing:
         self.names: dict[str, dict[str, str]] = {}
         self.files: dict[str, SampleFile] = {}
         self.left_without_rows = ""  # the only table, once its file was unticked
+        self._written: list[str] = []  # the lines written together, while they are
         self.keys: tuple[str, PastedTable] | None = None  # an opened workbook's Keys
         self.tables_to_keep: list[KeptTable] = []
         # Each table as last read, with the rows and the opened table it was read from.
@@ -245,10 +246,8 @@ class Drawing:
         self._check_line_name(line.name, line.name)
 
     def _is_line_name(self, name: str, was: str) -> bool:
-        """Whether the line `was` can have this name. Excel gives no Table a name that starts
-        with a digit."""
-        others = [*self._names_taken(but=was), *SETTINGS_NAMES]
-        return is_plain(name) and not name[0].isdigit() and name_among(others, name) is None
+        """Whether the line `was` can have this name."""
+        return is_line_name(name) and name_among(self._names_taken(but=was), name) is None
 
     def _names_taken(self, but: str = "") -> list[str]:
         """The names of the tables and the lines, without the line `but`."""
@@ -1235,6 +1234,7 @@ class Drawing:
         taken = {*self._names_taken(), *([self.keys[0]] if self.keys is not None else [])}
         for name in names:
             there = self.on_line(name)
+            there._written = names
             there._write_line(tables, queries, taken, answers or {})
         self._keep_what_was_opened(tables, is_part=len(names) < len(self.lines))
         return tables, queries
@@ -1287,8 +1287,14 @@ class Drawing:
 
     def _is_start_shared(self) -> bool:
         """Whether another line has or reads the Table the line shown starts from, so that New
-        columns put on it would be that line's too."""
+        columns put on it would be that line's too: one written with it, so that its SQL is the
+        same whatever else is drawn, or any, where a formula of its own names the line."""
         others = [line.name for line in self.lines if line.name != self.shown]
+        names_itself = any(
+            name_among(_tables_named(str(shape.answers.get("formula", ""))), self.shown)
+            for shape in self.shapes)
+        if self._written and not names_itself:
+            others = [name for name in others if name in self._written]
         return self.is_line(self.start) or any(
             self.start in self.on_line(name)._names_read() for name in others)
 
@@ -1476,8 +1482,9 @@ class Drawing:
 
     def sql_to_save(self) -> str:
         """The text of the .hql saved, which onboarding.convert reads: one SELECT, under a line
-        that says what made it; refused while there is none, or a name in it is still to be
-        given."""
+        that says what made it, and, where it holds several lines of the drawing, one that
+        names them, by which Read SQL opens them again; refused while there is none, or a name
+        in it is still to be given."""
         why, finals = self.why_no_sql(), self.finals()
         if why:
             raise CannotDraw(why)
@@ -1491,7 +1498,16 @@ class Drawing:
         [result] = finals.values()
         if result["to_put_right"]:
             raise CannotDraw(" ".join(result["to_put_right"]))
-        return f"-- Made by SQL Builder.\n{self.hive_to_copy()};\n"
+        held = [name for name in self.lines_behind(self.result)
+                if name in [*result["queries"], self.result]]
+        label = f"-- {LINES_LABEL}{', '.join(held)}\n" if len(held) > 1 else ""
+        return f"-- Made by SQL Builder.\n{label}{self.hive_to_copy()};\n"
+
+
+def is_line_name(name: str) -> bool:
+    """Whether a line can have this name, if nothing else has it. Excel gives no Table a name
+    that starts with a digit."""
+    return is_plain(name) and not name[0].isdigit() and name_among(SETTINGS_NAMES, name) is None
 
 
 def _dotted(database: str, table: str) -> str:

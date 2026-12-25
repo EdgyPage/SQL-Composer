@@ -542,7 +542,8 @@ class Project:
 
         - each table a Toolbox before 9 converted that doesn't do what its script does, with
           what goes wrong and the call that makes it again, and each it couldn't check, until
-          its file says RIGHT_AS_IT_IS = True;
+          its file says RIGHT_AS_IT_IS = True. Those whose script doesn't say the order of
+          their columns are one line, and your `query` settles them;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
         - a blank such as <LOCATION> left in a table's settings, or one such as
@@ -568,6 +569,10 @@ class Project:
         FORMATTED, and gives a line for each that differs from stored_as= in the table's .py
         file, with what to do. One you haven't created yet is no problem. A file that doesn't
         import is one of the lines, and the other tables are still checked.
+
+        For each converted table whose script doesn't say the order of its columns, it sends
+        DESCRIBE of the original, once, keeps the answer in `admin/removed/`, and checks that
+        table too.
 
         For a new source column, the suggested change is optional. To carry it to
         Saved tables, leave the local file alone and use the two cells this prints. The Project
@@ -595,7 +600,7 @@ class Project:
         with files_read_afresh(self.root):
             files = project_lineage.table_files(self.root)
             unbuilt_and_loop_lines = self._unbuilt_and_loop_lines(files)
-            converted_lines = older_conversion_lines(self.root, files.tables)
+            converted_lines, _ = older_conversion_lines(self.root, files.tables, query)
         # Whatever stops a table's file, the other tables are still checked.
         import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
                         f"checked: {type(error).__name__}: {one_line_message(error)}. Fix "

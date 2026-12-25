@@ -129,7 +129,7 @@ def test_a_column_has_its_name_and_its_tables() -> None:
 
 @pytest.mark.parametrize(("name", "plain"), [
     ("status", True), ("run_id", True), ("order", False), ("Order", False), ("my col", False),
-    ("1st", False), ("_x", True),
+    ("1st", False), ("_x", False),
 ])
 def test_a_name_is_plain_unless_it_is_reserved_or_not_a_word(name: str, plain: bool) -> None:
     assert plain_name(name) is plain

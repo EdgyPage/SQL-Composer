@@ -41,6 +41,8 @@ LISTED = {
 # A function each of those files lists, which the conversion has now.
 DROPPED = {"11": "PROPER", "12": "Text.Proper", "20": "StdDevp", "23": "STDEV.S"}
 NEW = "NEWLY.LEARNT"
+# A step SQL Builder alone writes, which Excel hasn't got and no Copilot may write.
+SQL_BUILDERS_OWN = {"12": ["SQLBuilder.AsWritten"]}
 
 
 def source_of(number: str) -> str:
@@ -81,7 +83,8 @@ def test_a_file_lists_every_function_of_the_conversion_it_teaches(number: str) -
     written = functions_of(number)
     every = [name for module, table in LISTED[number]
              for name in getattr(toolbox_module(module), table)]
-    assert [name for name in every if not names(written, name)] == []
+    not_listed = [name for name in every if not names(written, name)]
+    assert not_listed == SQL_BUILDERS_OWN.get(number, [])
 
 
 @pytest.mark.parametrize("number", EXCEL_FILES)

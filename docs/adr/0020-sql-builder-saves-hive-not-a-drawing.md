@@ -44,6 +44,13 @@ standard format ... I don't want to develop yet another parsing capability."
   hasn't got is stood in for, alike in both. A SELECT whose shapes give other rows is kept whole,
   as written. Rows can show two queries differ and never that they are one, so "checked" says
   what was done, not more.
+- **SQL of several queries is a drawing of several lines** (ticket 68's). A query of a WITH read
+  once goes on in its reader's line; one joined, stacked or read twice is a line of its name.
+- **A `.hql` of several lines says so in a comment**, the one the Excel file has: "Lines drawn in
+  SQL Builder, in order (keep this line): ...". It names lines alone, and `convert` reads past it.
+  Of SQL Builder's own `.hql`, the reader takes the drawing that saves the very same SQL, where it
+  finds one. Two drawings can give one SQL, as a Filter before or after an inner Join, and a
+  column nothing reads isn't in it at all: the Excel file is what keeps those.
 - **A PivotTable is drawn from its SQL**, by the same reader, so nothing reads a pivot twice.
 
 ## Consequences
