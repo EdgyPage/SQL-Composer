@@ -58,9 +58,20 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   save, in a hidden folder, `.ipynb_checkpoints/`. The Upgrade read those copies as files of
   yours: it rewrote them, put marks for you in them, and an old or half-typed copy could stop
   the whole Upgrade. It now passes over them, and each stays as it was.
-- **An old folder in `tables/` can look empty after the Upgrade.** If one such as
-  `tables/mart__team_days/` is still there and Jupyter shows nothing in it, it holds only
-  Jupyter's hidden copies, and you can delete it.
+- **An old folder of `tables/` that holds only those copies goes with its notebook**, to
+  `admin/removed/`: Jupyter shows nothing in it, so it would look empty.
+- **The Upgrade stops only for what a table or a Scheduled run needs.** A copy, a Template nobody
+  filled in, a file in another encoding or a log with a Git conflict in it used to stop it, one at
+  each try. Each now stays, or is kept in `admin/removed/`, with a box that says why. Where it must
+  stop, as where a table reads one named `raw.global`, which Python can't import, it names every
+  such file at once, with what to do. It leaves other libraries' code in the Project alone, and
+  carries what 8.x knew: a converted table's script and compare report, a prod copy's other name,
+  and one you edited by hand.
+- **A table of yours whose name Python can't import, such as `mart.2024_fails`, stays behind**
+  where nothing that works reads it: its files go to `admin/removed/`, nothing in 9 writes it, and
+  a box says how to have it in 9 under another name. The table in your warehouse is as it was.
+- **If a scheduler runs a table's `.hql` by its path, change the path there.** Each is beside its
+  table's file now. One box in the checklist lists every old path with its new one.
 - **`export()` and `project.check()` pass over those copies too.** `export()` no longer records
   the copy of a Building block as a new one, and `project.check()` no longer lists an `#
   UPGRADE` mark that is left only in a copy. If your Lineage state already has a row for a copy,

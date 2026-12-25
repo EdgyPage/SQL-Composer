@@ -10,8 +10,8 @@ import json
 import re
 from pathlib import Path
 
-from .notebooks import read_cells
-from .project_files import REFERENCE, TABLE_FOLDER, file_text, table_notebook, table_stem
+from .notebooks import read_cells_if_readable
+from .project_files import REFERENCE, python_text, table_notebook, table_stem
 
 # Each Workflow's folder in a Project.
 WORKFLOWS_FOLDER = Path("admin") / "workflows"
@@ -41,11 +41,32 @@ CHECKLIST = "checklist.md"
 
 def promoted_record(root: Path) -> dict[str, dict[str, object]]:
     """admin/workflows/promote/promoted.json: each prod table promote made, by its name; none
-    before the first promote."""
-    path = root / PROMOTED
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+    before the first promote, nor from a file that is no longer such a record, as one with a
+    Git conflict in it."""
+    record = json_record(root / PROMOTED)
+    return {prod: entry for prod, entry in (record or {}).items()
+            if isinstance(entry, dict) and isinstance(entry.get("dev"), str)}
+
+
+def json_record(path: Path) -> dict[str, object] | None:
+    """What a record 8.x kept as JSON holds; None where it isn't there or can't be read."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def originals_converted(root: Path) -> dict[str, str]:
+    """The table its script writes, such as ops.fails, for each table a batch made from one that
+    writes a table, by its name in dev."""
+    originals: dict[str, str] = {}
+    for batch in batch_folders(root):
+        found = (json_record(batch / BATCH_RECORD) or {}).get("originals")
+        if isinstance(found, dict):
+            originals.update({name: original for name, original in found.items()
+                              if isinstance(original, str)})
+    return originals
 
 
 # admin/sent.csv: one row for each send to the Warehouse of a Project's notebook or script.
@@ -93,18 +114,16 @@ PIVOT_FILTER_RECORD = "pivot_filters.json"
 def dev_code_hash(root: Path, dev: str) -> str:
     """A dev table's code's hash: its Table reference and its notebook's code cells, which a
     run of the notebook leaves as they were."""
-    reference = file_text(REFERENCE.path(root, table_stem(dev)))
+    reference = python_text(REFERENCE.path(root, table_stem(dev)))
     return content_hash(f"{reference}\n{logic_text(root, dev)}".encode())
 
 
 def logic_text(root: Path, dev: str) -> str:
     """The code of a Table notebook, each code cell, joined; nothing for a table with no
-    Table folder."""
-    stem = table_stem(dev)
-    if not TABLE_FOLDER.path(root, stem).is_dir():
-        return ""
-    cells = read_cells(root / table_notebook(stem))
-    return "\n".join(text for kind, text in cells if kind == "code")
+    notebook Jupyter can open."""
+    notebook = root / table_notebook(table_stem(dev))
+    cells = read_cells_if_readable(notebook) if notebook.is_file() else None
+    return "\n".join(text for kind, text in cells or [] if kind == "code")
 
 
 def reference_hash(text: str) -> str:

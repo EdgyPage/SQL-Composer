@@ -247,6 +247,25 @@ def test_a_file_that_does_not_import_leaves_the_other_tables_checked(root: Path)
 # A table whose write doesn't build
 
 
+def test_a_copied_table_file_is_named_with_the_table_it_holds(root: Path) -> None:
+    project = _project(root)
+    copy = _write(root, "tables/mart_dev/team_days_old.py",
+                  (root / TEAM_DAYS).read_text(encoding="utf-8"))
+    [line] = _lines_naming(project.check(), "tables/mart_dev/team_days_old.py")
+    assert "mart_dev.team_days" in line.replace("mart_dev.team_days_old", "")
+    assert "doesn't import" not in line
+    assert "move" in line.lower() or "rename" in line.lower()
+    copy.unlink()
+    assert _lines(project.check()) == ["Nothing to do: 2 tables checked."]
+
+
+def test_the_projects_tables_leave_out_a_copied_table_file(root: Path) -> None:
+    project = _project(root)
+    _write(root, "tables/mart_dev/team_days_old.py",
+           (root / TEAM_DAYS).read_text(encoding="utf-8"))
+    assert [table._name for table in project.tables] == ["mart_dev.team_days", "ops.job_events"]
+
+
 def test_a_table_whose_write_does_not_build_is_named_with_its_error(root: Path) -> None:
     project = _project(root)
     before, write = TEAM_DAYS_FILE.replace("{decisions}", ANSWERED).split("def write()")

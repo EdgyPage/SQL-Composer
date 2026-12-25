@@ -3,13 +3,16 @@
 Nothing is run here: upgrade_proof.py runs the old files and the new ones, and compares what
 they give. The logic and the definitions it uses keep their original source. Only imports, the
 table constructor and the Decisions need to change.
+
+A file that can't be read so raises CannotCarry. upgrades.py decides what that stops: the
+Upgrade, where a table or a Scheduled run that works needs the file, and else nothing: the file
+gets a box in the checklist. What it stops for, it says in one refusal, refuse_to_carry.
 """
 
 from __future__ import annotations
 
 import ast
 import io
-import keyword
 import re
 import symtable
 import tokenize
@@ -19,8 +22,9 @@ from typing import NamedTuple, NoReturn
 
 from . import project_files
 from .core.refusals import refuse
-from .sql_builder.core.shared import in_words, split_table_name
-from .notebooks import LOGIC, first_line, read_cells
+from .sql_builder.core.shared import in_words, singular_or_plural, split_table_name
+from .notebooks import LOGIC, first_line, read_cells_if_readable
+from .project_shared import PLACEHOLDER
 from .table_files import function_called
 
 # Each comment a Table reference of 8.13 holds above a Decision's lines, which the Upgrade to 9
@@ -101,26 +105,126 @@ NAMES_TAKEN_OUT = {
     "write_table_reference": "it is refused when called: `onboarding.add_table(...)` adds a "
     "table you read",
 }
+# A comment on a file's first or second line that names its encoding, as PEP 263 has it.
+_NAMES_AN_ENCODING = re.compile(r"[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
 # Where the helpers and the logic start in a table's text, until its file is written.
 _PART_STARTS = "# --- project.upgrade(): the next part of the file starts here ---\n"
 # The Decision lines of a Table reference, which are the table's own, never another's.
 _DECISION_LINES = ("KIND", "WRITE", "VERSION", "SEED", "TAGS")
 
 
+# Why a table's name has to be one Python can import.
+IMPORTED_BY_NAME = "In Toolbox 9 a table's file is imported by the table's own name."
+# Why the Upgrade reads each file as text.
+NEEDS_NAMES = ("The Upgrade needs to find each table and its imports without running your "
+               "files.")
+
+
+class CannotCarry(Exception):  # noqa: N818 - it says what happened
+    """Raised for a file the Upgrade can't carry into 9 as it is: the file, what is wrong with
+    it, why that matters, and the step that mends it, with no full stop; `step_in_9` is the
+    step once the Upgrade went on without it, where it is another. `was_broken` says that
+    8.x couldn't read it either. `table` is the table whose name alone is what is wrong.
+    `read_by` holds each file found to read it."""
+
+    def __init__(self, file: str, problem: str, step: str, why: str = NEEDS_NAMES, *,
+                 step_in_9: str = "", was_broken: bool = False, table: str = "") -> None:
+        super().__init__(f"{file}: {problem}")
+        self.file = file
+        self.problem = problem
+        self.step = step
+        self.step_in_9 = step_in_9 or step
+        self.why = why
+        self.was_broken = was_broken
+        self.table = table
+        self.read_by: list[str] = []
+
+    def for_reader(self, file: str) -> CannotCarry:
+        """The same, as found by reading `file`."""
+        found = CannotCarry(self.file, self.problem, self.step, self.why,
+                            step_in_9=self.step_in_9, was_broken=self.was_broken,
+                            table=self.table)
+        found.read_by = [file]
+        return found
+
+    def problem_in(self, file: str) -> str:
+        """What is wrong, as the checklist says it of `file`, which may only read this one."""
+        return self.problem if file == self.file else f"It reads {self.file}. {self.problem}"
+
+    def problem_and_readers(self) -> str:
+        """What is wrong, and each other file that reads this one."""
+        others = [file for file in dict.fromkeys(self.read_by) if file != self.file]
+        if not others:
+            return self.problem
+        reads = singular_or_plural(len(others), "reads", "read")
+        return f"{self.problem} {in_words(others)} {reads} it."
+
+
+def refuse_to_carry(stops: list[CannotCarry]) -> NoReturn:
+    """Stop the Upgrade, naming every file at once that a table or a Scheduled run needs and
+    that can't be carried, each with the step that mends it."""
+    found: dict[str, CannotCarry] = {}
+    for stop in stops:
+        first = found.setdefault(str(stop), stop)
+        if first is not stop:
+            first.read_by += stop.read_by
+    if len(found) == 1:
+        [stop] = found.values()
+        refuse(what=f"project.upgrade() cannot update {stop.file}. "
+               f"{stop.problem_and_readers()}",
+               why=stop.why, fix=f"{stop.step}, then run the Upgrade again.", error=ValueError)
+    problem_lines, step_lines = [], []
+    for number, stop in enumerate(found.values(), 1):
+        problem_lines.append(f"\n{number}. {stop.file}: {stop.problem_and_readers()}")
+        step_lines.append(f"\n{number}. {stop.file}: {stop.step}.")
+    refuse(what=f"project.upgrade() cannot update {len(found)} files.{''.join(problem_lines)}",
+           why="A table that works or a Scheduled run needs each of them, so going on without "
+           "one would stop it. Any other file it can't read only gets a box in the checklist. "
+           "The Project is as it was before this call.",
+           fix=f"Do each of these, then run the Upgrade again.{''.join(step_lines)}",
+           error=ValueError)
+
+
 def _stop_table_upgrade(
-        file: str, problem: str,
-        why: str = "The Upgrade needs to find each table and its imports without running "
-        "your files.",
-        fix: str = "Check the named file and its imports") -> NoReturn:
-    refuse(what=f"project.upgrade() cannot update {file}. {problem}",
-           why=why, fix=f"{fix}, then run the Upgrade again.", error=ValueError)
+        file: str, problem: str, why: str = NEEDS_NAMES,
+        fix: str = "Check the named file and its imports", *,
+        was_broken: bool = False) -> NoReturn:
+    raise CannotCarry(file, problem, fix, why, was_broken=was_broken)
 
 
 def _upgrade_tree(text: str, file: str) -> ast.Module:
     try:
         return ast.parse(text)
     except SyntaxError as error:
-        _stop_table_upgrade(file, f"Python stopped at line {error.lineno}. {error.msg}.")
+        _stop_table_upgrade(file, f"Python stopped at line {error.lineno}. {error.msg}.",
+                            was_broken=True)
+
+
+def why_python_cant_read(path: Path) -> str | None:
+    """Why Python can't read a .py file, as a sentence, or None where it can."""
+    file = project_files.read_python(path)
+    if file is None:
+        return ("Python can't read it, as it isn't saved in UTF-8 and its first line names no "
+                "encoding.")
+    try:
+        ast.parse(file.text)
+    except (SyntaxError, ValueError) as error:
+        return _why_not_python(file.text, error)
+    return None
+
+
+def _why_not_python(text: str, error: SyntaxError | ValueError) -> str:
+    blank = PLACEHOLDER.search(text)
+    if blank is not None:
+        return f"It was never filled in, as its {blank[0]} says."
+    if isinstance(error, SyntaxError):
+        return f"Python stops at line {error.lineno}: {error.msg}."
+    return f"Python can't read it: {error}."
+
+
+# What the checklist says after why Python can't read a file.
+STAYS_UNREAD = ("8.x couldn't read it either, so it stays as it is. Delete it if you don't "
+                "need it.")
 
 
 def one_assignment(node: ast.AST) -> tuple[str, ast.expr] | None:
@@ -132,55 +236,348 @@ def one_assignment(node: ast.AST) -> tuple[str, ast.expr] | None:
     return None
 
 
-def _checked_table_name(variable: str, call: ast.Call, path: Path) -> str:
-    arguments = [given.value for given in call.keywords if given.arg == "name"]
-    if call.args:
-        arguments.append(call.args[0])
-    if len(arguments) != 1 or not isinstance(arguments[0], ast.Constant):
-        _stop_table_upgrade(path.name, 'Write the name out, as in Table("ops.jobs", ...).')
-    name = arguments[0].value
-    if not isinstance(name, str) or project_files.table_stem(name) != path.stem:
-        _stop_table_upgrade(path.name, "The table's name and the file's name differ. "
-                            "Use two underscores in place of the dot. For example, "
-                            'Table("ops.jobs", ...) belongs in references/ops__jobs.py.')
-    database, table = split_table_name(name)
-    for part in (database, table):
-        if not part.isidentifier() or keyword.iskeyword(part) or part == "__init__":
-            _stop_table_upgrade(path.name, f"Python cannot import {name} as a table.")
-    if table != variable:
-        _stop_table_upgrade(path.name, f"Write {table} = Table(...) for {name}.")
-    return name
+# --- What references/ holds ------------------------------------------------------------------
 
 
-def _reference_name(text: str, path: Path) -> str:
-    """Read the name from Table(...). Splitting the file at __ can split a Database's name."""
-    names = []
-    for node in _upgrade_tree(text, path.name).body:
+class References(NamedTuple):
+    """What references/ and the Table folders hold. By a file's name with no ending, such as
+    ops__jobs: `names`, the table of each Table reference the Upgrade carries, and
+    `not_carried`, why another table can't be, which stops whatever needs it. `box_texts` is
+    what the checklist says of a file, by its path."""
+
+    names: dict[str, str]
+    not_carried: dict[str, CannotCarry]
+    box_texts: dict[str, str]
+
+
+class _TableMade(NamedTuple):
+    """A Table(...) of a file: the variable it is given to, and its name, "" for one that isn't
+    written out."""
+
+    variable: str
+    name: str
+
+
+def _is_table_call(call: ast.expr, tree: ast.Module) -> bool:
+    """Whether a call makes a Table: Table(...), sc.Table(...) under `import sqlglot_composer
+    as sc`, or T(...) under `import Table as T`."""
+    if not isinstance(call, ast.Call):
+        return False
+    tables, modules = {"Table"}, set()
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(TOOLBOX):
+            tables |= {alias.asname or alias.name for alias in node.names
+                       if alias.name == "Table"}
+        elif isinstance(node, ast.Import):
+            modules |= {alias.asname or alias.name for alias in node.names
+                        if alias.name == TOOLBOX}
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr == "Table" and ast.unparse(call.func.value) in modules
+    return isinstance(call.func, ast.Name) and call.func.id in tables
+
+
+def _tables_made(tree: ast.Module) -> list[_TableMade]:
+    """Each Table(...) a file gives a variable at its top."""
+    made = []
+    for node in tree.body:
         assigned = one_assignment(node)
-        if not assigned:
+        if assigned is None or not _is_table_call(assigned[1], tree):
             continue
         variable, call = assigned
-        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
-            continue
-        if call.func.id != "Table":
-            continue
-        name = _checked_table_name(variable, call, path)
-        names.append(name)
-    if len(names) != 1:
-        _stop_table_upgrade(path.name, "The file needs one Table(...) assignment.")
-    return names[0]
+        arguments = [given.value for given in call.keywords if given.arg == "name"]
+        arguments += call.args[:1]
+        name = ""
+        if len(arguments) == 1 and isinstance(arguments[0], ast.Constant):
+            name = str(arguments[0].value)
+        made.append(_TableMade(variable, name))
+    return made
 
 
-def reference_names(root: Path) -> dict[str, str]:
-    """Each reference's module stem and the full table name it holds."""
-    names = {}
+def _not_for_python(file: str, name: str) -> CannotCarry:
+    """Why a table you read whose name Python can't import can't be carried, and what to
+    do."""
+    view, hive = project_files.view_to_make(name)
+    stem, variable = project_files.table_stem(view), split_table_name(view)[1]
+    reference = project_files.REFERENCE.shown(stem)
+    step = (f"Make a view of {name} with a name Python can import, in a Database you can write "
+            f"to: {hive} Then rename {file} to {reference}, write {variable} = "
+            f'Table("{view}", ...) in it, and import `from references.{stem} import '
+            f"{variable}` where {name} is read, or take the import out where nothing uses it")
+    in_9 = (f"Make a view of it, {hive} Then run onboarding.add_table(\"{view}\", query), and "
+            f"import `from tables.{view} import {variable}`")
+    return CannotCarry(file, f"Python can't import a table named {name}.", step,
+                       IMPORTED_BY_NAME, step_in_9=in_9, table=name)
+
+
+def saved_table_not_for_python(file: str, name: str) -> CannotCarry:
+    """The same of a table whose own logic writes it. A view would keep the rows it had, as
+    nothing would write the table, so its table takes another name."""
+    database, table = split_table_name(name)
+    new_name, _ = project_files.view_to_make(name)
+    stem = project_files.table_stem(new_name)
+    hive = f"ALTER TABLE `{database}`.`{table}` RENAME TO {new_name};"
+    step = (f"Give your table a name Python can import: {hive} Then write that name in {file} "
+            f"and in the table's notebook, and name both files and the Table folder {stem}")
+    in_9 = (f"Give your table a name Python can import: {hive} "
+            f"{_step_to_make_its_file(new_name)}")
+    return CannotCarry(file, f"Python can't import a table named {name}.", step,
+                       IMPORTED_BY_NAME, step_in_9=in_9, table=name)
+
+
+def _step_to_make_its_file(name: str) -> str:
+    """How to have a table in 9 from the notebook the Upgrade didn't carry."""
+    return (f'Make its file with onboarding.add_table("{name}", query), and put its # logic '
+            "cell there, below a SavedTable in place of its Table. Where it is read, write "
+            f"`from tables.{name} import {split_table_name(name)[1]}`")
+
+
+def _why_its_name_wont_do(stem: str, made: list[_TableMade]) -> tuple[str, str]:
+    """What is wrong with the Table reference of a table with logic of its own, and what to
+    write in its place."""
+    name = project_files.table_name_of_stem(stem)
+    table = split_table_name(name)[1]
+    for each in made:
+        if each.name == name:
+            return (f"It gives {name} the name {each.variable}.",
+                    f"Write {table} = Table(...) in it, and {table} in each import of it")
+    tables_in_it = [each.name for each in made if each.name]
+    if tables_in_it:
+        return (f"It holds {in_words(tables_in_it)}, and its name and its notebook's are "
+                f"{name}'s.",
+                "Name the file, the Table folder and its notebook for the table, with two "
+                "underscores in place of the dot, as references/ops__jobs.py is for ops.jobs")
+    return (f"It doesn't write its table out, as in {table} = Table(\"{name}\", ...).",
+            f'Write {table} = Table("{name}", ...) in it, the name and the columns written out')
+
+
+def _box_of_your_file(made: list[_TableMade], names: dict[str, str]) -> str:
+    """What the checklist says of a file in references/ that is no Table reference 9 carries."""
+    from . import project
+
+    tables_in_it = list(dict.fromkeys(each.name or each.variable for each in made))
+    copied = [name for name in tables_in_it if name in names.values()]
+    if copied:
+        [first, *_] = copied
+        return (f"It holds {first} again, which is in {project.table_file_path(first)} now, so "
+                "9 makes no table of this file, and it stays as it is. Delete it if it is a "
+                "copy you don't need.")
+    if tables_in_it:
+        return (f"It stays where it is, and each import of it still works. It holds "
+                f"{in_words(tables_in_it)}, and 9 looks for each table in a file of its own, "
+                "tables/<db>/<table>.py. To have project.tables list one, move it there, and "
+                "change each import of it.")
+    return ("It holds no table, so it stays where it is, and each import of it still works. 9 "
+            "has no use for references/: move the file to building_blocks/ when you like, and "
+            "change each import of it.")
+
+
+def read_references(root: Path) -> References:
+    """Sort each file of references/, and each Table notebook, by what the Upgrade can do with
+    it. The table's name comes from Table(...): splitting the file's name at __ can split a
+    Database's."""
+    found = References({}, {}, {})
+    others: dict[str, list[_TableMade]] = {}
     for path in project_files.table_references(root):
-        if "__" in path.stem:
-            names[path.stem] = _reference_name(path.read_text(encoding="utf-8-sig"), path)
-    for notebook in (root / "tables").glob("*__*/*.ipynb"):
-        if notebook.parent.name == notebook.stem and notebook.stem not in names:
-            _stop_table_upgrade(notebook.name, "Its Table reference is missing.")
-    return names
+        shown = project_files.REFERENCE.shown(path.stem)
+        unread = why_python_cant_read(path)
+        if unread is not None:
+            found.box_texts[shown] = f"{unread} {STAYS_UNREAD}"
+            continue
+        made = _tables_made(ast.parse(project_files.python_text(path)))
+        own = [each for each in made if each.name and (
+            project_files.table_stem(each.name) == path.stem)]
+        if own and not project_files.is_importable(own[-1].name):
+            found.not_carried[path.stem] = _not_for_python(shown, own[-1].name)
+        elif own and own[-1].variable == split_table_name(own[-1].name)[1]:
+            found.names[path.stem] = own[-1].name
+            second = [each.name or each.variable for each in made if each not in own]
+            if second:
+                found.box_texts[shown] = _box_of_a_second_table(own[-1].name, second)
+        else:
+            others[path.stem] = made
+    _sort_the_others(root, others, found)
+    return found
+
+
+def _box_of_a_second_table(name: str, second: list[str]) -> str:
+    """What the checklist says of the Table reference of `name`, which holds others too."""
+    from . import project
+
+    return (f"It held {in_words(second)} beside {name}, so {project.table_file_path(name)} "
+            "holds both now, and each import of them works. 9 looks for a table in a file of "
+            f"its own, so project.tables lists {name} alone. To have it list "
+            f"{in_words(second)}, move that Table(...) to its own file, "
+            "tables/<db>/<table>.py, and change each import of it.")
+
+
+def _sort_the_others(root: Path, others: dict[str, list[_TableMade]], found: References
+                     ) -> None:
+    """Sort the files with no Table reference of their name, and the Table notebooks with
+    none."""
+    for stem, made in others.items():
+        shown = project_files.REFERENCE.shown(stem)
+        is_a_copy = any(each.name in found.names.values() for each in made)
+        if is_a_copy or not (root / project_files.table_notebook(stem)).is_file():
+            found.box_texts[shown] = _box_of_your_file(made, found.names)
+            continue
+        problem, step = _why_its_name_wont_do(stem, made)
+        found.not_carried[stem] = CannotCarry(
+            shown, problem, step, "In Toolbox 9 a table's file is imported by the table's own "
+            "name, and the Upgrade reads that name without running your files.",
+            step_in_9=_step_to_make_its_file(project_files.table_name_of_stem(stem)))
+    for notebook in sorted((root / "tables").glob("*__*/*.ipynb")):
+        stem = notebook.stem
+        if notebook.parent.name != stem or stem in found.names or stem in found.not_carried:
+            continue
+        shown = project_files.REFERENCE.shown(stem)
+        name = project_files.table_name_of_stem(stem)
+        problem = f"Its Table reference, {shown}, is missing."
+        if (root / shown).is_file():
+            problem = f"Its Table reference, {shown}, gives no table {name}."
+        found.not_carried[stem] = CannotCarry(
+            project_files.table_notebook(stem), problem,
+            f'Write {shown}, with {split_table_name(name)[1]} = Table("{name}", ...)',
+            "Each table's file in 9 starts from its Table reference.",
+            step_in_9=_step_to_make_its_file(name))
+
+
+def is_your_file(stem: str, names: dict[str, str], root: Path) -> bool:
+    """Whether references/<stem>.py is a file of the user's that stays there, and so does each
+    import of it: no Table reference, and no Database the Project actions wrote."""
+    path = root / project_files.REFERENCE.shown(stem)
+    return stem not in names and path.is_file() and not project_files.is_database_module(path)
+
+
+def reference_text(path: Path) -> str:
+    """A Table reference's text for its new file, which is UTF-8: without the comment that
+    names another encoding."""
+    lines = project_files.python_text(path).split("\n")
+    file = project_files.read_python(path)
+    if file is not None and not file.encoding.startswith("utf-8"):
+        lines[:2] = [line for line in lines[:2] if not _NAMES_AN_ENCODING.match(line)]
+    return "\n".join(lines)
+
+
+def has_blank_columns(text: str) -> bool:
+    """Whether a Table reference's columns are still the Template's <COLUMNS>."""
+    return any(isinstance(node, ast.keyword) and node.arg == "columns"
+               and PLACEHOLDER.search(ast.unparse(node.value))
+               for node in ast.walk(ast.parse(text)))
+
+
+# --- What code reads from references/ ---------------------------------------------------------
+
+
+class _Read(NamedTuple):
+    """What code reads from references/: the file's name, such as ops__jobs, the name it takes
+    from it, "" for the whole file, and the line."""
+
+    stem: str
+    name: str
+    line: int
+
+
+def _file_it_is_from(stem: str, name: str, root: Path) -> str:
+    """The file in references/ that gives a name: for one read through a Database, the file
+    the Database imports it from."""
+    line = names_given(f"references.{stem}", root, every=True).get(name, "")
+    if not is_a_database(stem, root) or not line.startswith("from references."):
+        return stem
+    return ast.parse(line).body[0].module.removeprefix("references.")
+
+
+def is_a_database(stem: str, root: Path) -> bool:
+    path = root / project_files.REFERENCE.shown(stem)
+    return path.is_file() and project_files.is_database_module(path)
+
+
+def _read_from_references(tree: ast.Module, module: str, root: Path) -> list[_Read]:
+    """Each thing the code of `module` reads from references/. A star import, or an import of a
+    whole Database, reads only the names the code goes on to use."""
+    loaded = _names_loaded(tree)
+    found = []
+    for node in ast.walk(tree):
+        source = _module_named(node, module) if isinstance(node, ast.ImportFrom) else ""
+        if source.startswith("references."):
+            stem = source.removeprefix("references.")
+            names = [alias.name for alias in node.names]
+            if names == ["*"]:
+                names = sorted(loaded & names_given(source, root).keys())
+            found += [_Read(_file_it_is_from(stem, name, root), name, node.lineno)
+                      for name in names]
+        elif source == "references" or _imports_whole_references(node):
+            for alias in node.names:
+                stem = alias.name.removeprefix("references.")
+                if not is_a_database(stem, root):
+                    found.append(_Read(stem, "", node.lineno))
+                    continue
+                local = alias.asname or alias.name
+                names = [use.attr for use in ast.walk(tree) if isinstance(use, ast.Attribute)
+                         and ast.unparse(use.value) == local]
+                found += [_Read(_file_it_is_from(stem, name, root), name, node.lineno)
+                          for name in names]
+    return found
+
+
+def reads_not_carried(tree: ast.Module, module: str, root: Path, references: References
+                      ) -> list[tuple[int, CannotCarry]]:
+    """Each thing the code of `module` reads that 9 has no place for, with its line: a table
+    that can't be carried, by an import or by its name in project.load(...), or a line of the
+    user's in a Database's file."""
+    found = []
+    for stem, name, line in _read_from_references(tree, module, root):
+        if stem in references.not_carried:
+            found.append((line, references.not_carried[stem]))
+        elif is_a_database(stem, root) and name in names_given(
+                f"references.{stem}", root, every=True):
+            found.append((line, CannotCarry(
+                project_files.REFERENCE.shown(stem),
+                f"It holds {name}, a line of yours, and 9 has no file for a Database.",
+                f"Move {name} into a file in building_blocks/, and import it from there",
+                "8.x's Project actions wrote that file, and Toolbox 9 has none, so the name "
+                "would be gone.")))
+    for name, line in tables_loaded(tree):
+        stop = references.not_carried.get(project_files.table_stem(name))
+        if stop is not None:
+            found.append((line, stop))
+    return found
+
+
+def tables_loaded(tree: ast.Module) -> list[tuple[str, int]]:
+    """Each table code names in project.load(...) or project.table_reference(...), with its
+    line. A setup file the code runs may be what imports project."""
+    imports = ProjectImports([tree])
+    imports.modules.add("project")
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and imports.action(node.func) in ("load",
+                                                                        "table_reference"):
+            name = fixed_table_name(node)
+            if name is not None:
+                found.append((name, node.lineno))
+    return found
+
+
+def files_needed(starts: list[tuple[str, ast.Module]], root: Path) -> set[str]:
+    """Each .py file of the Project, by its path, that the code of `starts` imports, each its
+    module's name and its tree, or that one of those files imports in turn. A Database is not
+    followed: it imports every table it has, read or not."""
+    needed: set[str] = set()
+    pending = list(starts)
+    while pending:
+        module, tree = pending.pop()
+        for imported in _modules_read(list(ast.walk(tree)), module):
+            parts = imported.split(".")
+            for path in (root.joinpath(*parts[:-1], f"{parts[-1]}.py"),
+                         root.joinpath(*parts, "__init__.py")):
+                relative = path.relative_to(root).as_posix()
+                if (relative in needed or not path.is_file()
+                        or project_files.is_database_module(path)):
+                    continue
+                needed.add(relative)
+                if why_python_cant_read(path) is None:
+                    pending.append((imported, ast.parse(project_files.python_text(path))))
+    return needed
 
 
 def _globals_read(scope: symtable.SymbolTable) -> set[str]:
@@ -359,9 +756,15 @@ def _needed_helpers(logic: str, before: list[str], after: list[str], file: str,
 
 def _notebook_code(notebook: Path) -> list[str]:
     """Each code cell's text, its lines ended as Python ends them: a cell pasted on Windows can
-    hold two characters there, which a file written on Windows would make into two ends."""
+    hold two characters there, which a file written on Windows would make into two ends. None
+    of a notebook Jupyter couldn't open."""
     return [text.replace("\r\n", "\n").replace("\r", "\n")
-            for kind, text in read_cells(notebook) if kind == "code"]
+            for kind, text in read_cells_if_readable(notebook) or [] if kind == "code"]
+
+
+def logic_cell_count(notebook: Path) -> int:
+    """How many cells of a Table notebook start with # logic. 8.x ran the first alone."""
+    return sum(first_line(text) == LOGIC for text in _notebook_code(notebook))
 
 
 def names_the_setup_cell_made(notebook: Path) -> set[str]:
@@ -380,15 +783,25 @@ def names_the_setup_cell_made(notebook: Path) -> set[str]:
 
 
 def notebook_logic(notebook: Path, root: Path) -> str:
-    """The logic and the definitions it takes from other cells, without running any of them."""
+    """The logic and the definitions it takes from other cells, without running any of them.
+    Of two # logic cells the first is the table's, as in 8.x."""
+    file = notebook.relative_to(root).as_posix()
     cells = _notebook_code(notebook)
     logic = [text for text in cells if first_line(text) == LOGIC]
-    if len(logic) != 1:
-        _stop_table_upgrade(notebook.name, "It needs one code cell starting with # logic.")
-    _upgrade_tree(logic[0], notebook.name)
+    if not logic:
+        problem = "It has no code cell starting with # logic, so 8.x read no logic in it."
+        if read_cells_if_readable(notebook) is None:
+            problem = "It isn't a notebook Jupyter can open, so 8.x couldn't read it either."
+        _stop_table_upgrade(file, problem, was_broken=True)
+    try:
+        ast.parse(logic[0])
+    except (SyntaxError, ValueError) as error:
+        _stop_table_upgrade(file, "8.x couldn't run its # logic cell. "
+                            f"{_why_not_python(logic[0], error)}", was_broken=True)
     index = cells.index(logic[0])
-    code = _without_an_older_seed(logic[0], notebook.name)
-    helpers = _needed_helpers(code, cells[:index], cells[index + 1:], notebook.name, root)
+    after = [text for text in cells[index + 1:] if first_line(text) != LOGIC]
+    code = _without_an_older_seed(logic[0], file)
+    helpers = _needed_helpers(code, cells[:index], after, file, root)
     code = code.strip().removeprefix(LOGIC).lstrip("\n")
     code = code.removeprefix("# 2. The logic: imports, the rows it reads, and functions only\n")
     return f"{helpers}\n\n{_PART_STARTS}{code}" if helpers else code
@@ -592,9 +1005,10 @@ def _module_named(node: ast.ImportFrom, module: str) -> str:
 
 
 def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None,
-                within: tuple[str, ...] = ()) -> dict[str, str]:
+                within: tuple[str, ...] = (), *, every: bool = False) -> dict[str, str]:
     """Each name `from <module> import *` gives, with the import that gives it alone, such as
-    {"FIRST_DAY": "from building_blocks.dates import FIRST_DAY"}. The Project's own files are
+    {"FIRST_DAY": "from building_blocks.dates import FIRST_DAY"}; with `every`, each name an
+    import can take from it, its __all__ aside. The Project's own files are
     read as text and never run, one in `rewritten`, by its path, as its new text. What another
     module gives isn't known here, so it gives none."""
     if module == TOOLBOX:
@@ -621,7 +1035,7 @@ def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None
         if assignment and assignment[0] == "__all__":
             exported = [item.value for item in ast.walk(assignment[1])
                         if isinstance(item, ast.Constant)]
-    if exported is not None:
+    if exported is not None and not every:
         return {name: given[name] for name in exported if name in given}
     return {name: line for name, line in given.items() if not name.startswith("_")}
 
@@ -838,11 +1252,13 @@ def reads_no_longer_given(texts: list[str], module: str, root: Path,
     return lost
 
 
-def reference_tree(text: str, file: str, root: Path, reads: set[str] | None = None
-                   ) -> ast.Module:
+def reference_tree(text: str, file: str, root: Path, names: dict[str, str],
+                   reads: set[str] | None = None) -> ast.Module:
     """Write out what a star import from references/ gives: a Database's, the tables its
-    __all__ names, only those in `reads` when it is given; a Table reference's, the names the
-    reference holds. Its table's new file holds the logic too, whose names it never gave."""
+    __all__ names, only those in `reads` when it is given, and else only those in `names`, which
+    the Upgrade carries; a Table reference's, the names the reference holds. Its table's new
+    file holds the logic too, whose names it never gave. A file of yours stays, and so does its
+    star import."""
     tree = _upgrade_tree(text, file)
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom) or node.names[0].name != "*":
@@ -851,34 +1267,38 @@ def reference_tree(text: str, file: str, root: Path, reads: set[str] | None = No
             continue
         database = node.module.removeprefix("references.")
         path = root / project_files.REFERENCE.shown(database)
-        if not path.is_file():
+        if not path.is_file() or is_your_file(database, names, root):
             continue
-        if not project_files.is_database_module(path):
-            given = names_given(node.module, root)
-            handed_on = {name for name, line in given.items() if name not in _DECISION_LINES
-                         and not line.startswith(f"from {TOOLBOX}")}
-            handed_on |= (reads or set()) - {"Table"}
-            node.names = [ast.copy_location(ast.alias(name=name), node)
-                          for name in given if name in handed_on]
-            continue
-        module = _upgrade_tree(path.read_text(encoding="utf-8-sig"), path.name)
-        for statement in module.body:
-            assignment = one_assignment(statement)
-            if not assignment or assignment[0] != "__all__":
-                continue
-            exports = assignment[1]
-            if not isinstance(exports, (ast.List, ast.Tuple)) or not exports.elts:
-                continue
-            if all(isinstance(item, ast.Constant) and isinstance(item.value, str)
-                   for item in exports.elts):
-                node.names = [ast.copy_location(ast.alias(name=item.value), node)
-                              for item in exports.elts
-                              if reads is None or item.value in reads]
-                break
+        if project_files.is_database_module(path):
+            given = _tables_a_database_exports(path, node.module, file)
+            wanted = reads
+            if wanted is None:
+                wanted = {name for name in given
+                          if _file_it_is_from(database, name, root) in names}
         else:
-            _stop_table_upgrade(file, f"Name each table you import from {node.module} "
-                                "in place of the star.")
+            given = names_given(node.module, root)
+            wanted = {name for name, line in given.items() if name not in _DECISION_LINES
+                      and not line.startswith(f"from {TOOLBOX}")}
+            wanted |= (reads or set()) - {"Table"}
+        node.names = [ast.copy_location(ast.alias(name=name), node)
+                      for name in given if name in wanted]
     return tree
+
+
+def _tables_a_database_exports(path: Path, module: str, file: str) -> list[str]:
+    """The names a Database's __all__ lists, which `from references.ops import *` gives."""
+    for statement in _upgrade_tree(project_files.python_text(path), path.name).body:
+        assignment = one_assignment(statement)
+        if not assignment or assignment[0] != "__all__":
+            continue
+        exports = assignment[1]
+        if not isinstance(exports, (ast.List, ast.Tuple)) or not exports.elts:
+            continue
+        if all(isinstance(item, ast.Constant) and isinstance(item.value, str)
+               for item in exports.elts):
+            return [item.value for item in exports.elts]
+    _stop_table_upgrade(file, f"Name each table you import from {module} "
+                        "in place of the star.")
 
 
 def _from_reference(node: ast.ImportFrom, names: dict[str, str], own: str) -> list[str]:
@@ -914,39 +1334,44 @@ def _rewrite_module_import(tree: ast.Module, alias: ast.alias, name: str, own: s
     return [f"import tables.{name} as {stem}"]
 
 
-def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str,
+def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str, root: Path,
                                taken: set[str], own: str = ""
                                ) -> dict[ast.stmt | ast.expr, str]:
-    """Edits for Table reference imports in a Building block or a table's code."""
+    """Edits for Table reference imports in a Building block or a table's code. An import of a
+    file of yours in references/ stays, as the file does."""
     edits: dict[ast.stmt | ast.expr, str] = {}
     # In a function or a try, an import may be all there is.
     nothing = dict.fromkeys(ast.walk(tree), "pass") | dict.fromkeys(tree.body, "")
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("references."):
+            if is_your_file(node.module.removeprefix("references."), names, root):
+                continue
+            lines = _from_reference(node, names, own)
+        elif _imports_whole_references(node):
+            lines = []
+            for alias in node.names:
+                stem = alias.name.removeprefix("references.")
+                if stem in names:
+                    lines += _rewrite_module_import(tree, alias, names[stem], own, edits, taken)
+                elif is_your_file(stem, names, root) or (
+                        isinstance(node, ast.Import) and stem == alias.name):
+                    lines.append(_import_of(node, [alias]))
+                else:
+                    lines += _rewrite_database_import(stem, alias.asname or alias.name, tree,
+                                                      names, own, edits, taken, file)
+        else:
             continue
-        join = "\n" + " " * node.col_offset
-        if isinstance(node, ast.ImportFrom):
-            if node.module and node.module.startswith("references."):
-                edits[node] = join.join(_from_reference(node, names, own)) or nothing[node]
-                continue
-            if node.module != "references":
-                continue
-        elif not any(alias.name.startswith("references.") for alias in node.names):
-            continue
-        lines = []
-        for alias in node.names:
-            if isinstance(node, ast.Import) and not alias.name.startswith("references."):
-                lines.append(f"import {ast.unparse(alias)}")
-                continue
-            stem = alias.name.removeprefix("references.")
-            if stem in names:
-                lines += _rewrite_module_import(tree, alias, names[stem], own, edits, taken)
-            else:
-                local = alias.asname or alias.name
-                lines += _rewrite_database_import(stem, local, tree, names, own, edits,
-                                                  taken, file)
-        edits[node] = join.join(lines) or nothing[node]
+        edits[node] = ("\n" + " " * node.col_offset).join(lines) or nothing[node]
     return edits
+
+
+def _imports_whole_references(node: ast.AST) -> bool:
+    """Whether code imports files of references/ whole, as `from references import ops` and
+    `import references.ops__jobs as ref` do."""
+    if isinstance(node, ast.ImportFrom):
+        return node.module == "references"
+    return isinstance(node, ast.Import) and any(
+        alias.name.startswith("references.") for alias in node.names)
 
 
 def _open_decision_line(nothing_proposed: re.Match[str]) -> str:
@@ -996,16 +1421,31 @@ def _current_comments(text: str, name: str) -> str:
     return "\n".join(line for i, line in enumerate(lines) if i not in omitted)
 
 
-def _saved_table_import(tree: ast.Module) -> dict[ast.stmt | ast.expr | ast.alias, str]:
-    """The edit that has the Table reference import SavedTable for Table. A later import of
+def _saved_table_import(tree: ast.Module, table: str
+                        ) -> dict[ast.stmt | ast.expr | ast.alias, str]:
+    """The edit that has the Table reference import SavedTable for Table, and Table too where
+    the only import of it gives it to more than the call that makes `table`. A later import of
     Table is the user's own logic's, such as for a hint."""
+    imports = []
     for node in tree.body:
         if isinstance(node, ast.ImportFrom) and node.module == TOOLBOX:
-            for alias in node.names:
-                if alias.name == "Table":
-                    local_name = f" as {alias.asname}" if alias.asname else ""
-                    return {alias: f"SavedTable{local_name}"}
-    return {}
+            imports += [alias for alias in node.names if alias.name in ("Table", "*")]
+    if not imports or imports[0].name == "*":
+        return {}
+    [first, *others] = imports
+    if first.asname:
+        return {first: f"SavedTable as {first.asname}"}
+    calls_that_make_it = []
+    for node in tree.body:
+        assignment = one_assignment(node)
+        if assignment is None:
+            continue
+        variable, value = assignment
+        if variable == table and isinstance(value, ast.Call):
+            calls_that_make_it.append(value.func)
+    is_read_too = any(isinstance(node, ast.Name) and node.id == "Table"
+                      and node not in calls_that_make_it for node in ast.walk(tree))
+    return {first: "SavedTable, Table" if is_read_too and not others else "SavedTable"}
 
 
 def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
@@ -1013,7 +1453,8 @@ def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
     """Change the table's class, remove SEED unless some code reads it, and expose the Script
     tag Decisions, which TAGS holds: always in the Table reference, and in the logic where a
     script_tag(TAGS[...]) reads it. Any other TAGS of the logic is the user's own."""
-    edits = _saved_table_import(tree) if saved else {}
+    table = split_table_name(name)[1]
+    edits = _saved_table_import(tree, table) if saved else {}
     holds_tags = len(text.split("\n"))
     if not _reads_script_tags(tree):
         holds_tags = len(text.partition(_PART_STARTS)[0].split("\n"))
@@ -1031,9 +1472,11 @@ def _table_edits(tree: ast.Module, text: str, saved: bool, taken: set[str],
                 _stop_table_upgrade(name, "There are two TAGS assignments.")
             edits[node] = _script_tag_decisions(value, text, taken, name)
             tags = True
-        elif (target == split_table_name(name)[1] and isinstance(value, ast.Call)
-              and isinstance(value.func, ast.Name) and value.func.id == "Table"):
-            edits[value.func] = constructor
+        elif target == table and _is_table_call(value, tree):
+            if isinstance(value.func, ast.Attribute):
+                edits[value.func] = f"{ast.unparse(value.func.value)}.{constructor}"
+            elif value.func.id == "Table":  # another name for it imports SavedTable
+                edits[value.func] = constructor
     return edits
 
 
@@ -1229,9 +1672,9 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
     text = f"{reference.rstrip()}\n\n{_PART_STARTS}{logic}" if logic else reference
     _upgrade_tree(text, name)
     text = _current_comments(text, name)
-    tree = reference_tree(text, name, root, reads=names_read(text, name))
+    tree = reference_tree(text, name, root, names, reads=names_read(text, name))
     taken = names_in_use(tree)
-    edits = rewrite_reference_imports(tree, names, name, taken, own=name)
+    edits = rewrite_reference_imports(tree, names, name, root, taken, own=name)
     text = rewritten_loads(edited_python(text, edits), names)
     edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name, keeps_seed)
     written = _imports_first(edited_python(text, edits), name)
@@ -1242,30 +1685,27 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
 
 def block_text(text: str, names: dict[str, str], relative: str, root: Path, *,
                hands_on: bool = True) -> str:
-    """A Building block's imports and any Database names it used to read a table. Its
+    """The new imports, and the new names of any Database's tables, of a Building block or of a
+    file of yours in references/. Its
     project.load calls stay: a run may call the block once for each day (ADR 0022). Unless it
     `hands_on` what it doesn't read itself, a Database's star import leaves only the tables it
     reads."""
-    try:
-        ast.parse(text)
-    except SyntaxError:
-        if "references" not in text:
-            return text  # no code of 8.x's to change
     module = ".".join(Path(relative).with_suffix("").parts)
     text = with_tables_named(text, module, relative, root)
     reads = None if hands_on else names_read(text, relative)
-    tree = reference_tree(text, relative, root, reads=reads)
+    tree = reference_tree(text, relative, root, names, reads=reads)
     taken = names_in_use(tree)
-    written = edited_python(text, rewrite_reference_imports(tree, names, relative, taken))
+    written = edited_python(text, rewrite_reference_imports(tree, names, relative, root, taken))
     written = _with_your_names_or_refused(written, module, relative, root)
     _upgrade_tree(written, relative)
     return written
 
 
-def _top_level_imports(text: str, module: str) -> list[str]:
-    """Both from building_blocks.x import f and from building_blocks import x load x."""
+def _modules_read(nodes: list[ast.AST], module: str) -> list[str]:
+    """Each module that code of `module` may load. Both from building_blocks.x import f and
+    from building_blocks import x load x."""
     imports = []
-    for node in _upgrade_tree(text, module).body:
+    for node in nodes:
         if isinstance(node, ast.Import):
             imports.extend(alias.name for alias in node.names)
         if isinstance(node, ast.ImportFrom):
@@ -1299,7 +1739,8 @@ def loop_of_imports(planned: dict[str, str]) -> list[str]:
                 continue
             visited.add(module)
             if module not in imports:
-                imports[module] = _top_level_imports(files[module], module)
+                imports[module] = _modules_read(_upgrade_tree(files[module], module).body,
+                                                module)
             for dependency in imports[module]:
                 if dependency == table:
                     return path
@@ -1308,18 +1749,18 @@ def loop_of_imports(planned: dict[str, str]) -> list[str]:
     return []
 
 
-def refuse_loop(path: list[str]) -> NoReturn:
-    """Refuse a table whose imports lead back to it, as loop_of_imports gives them."""
+def stop_of_a_loop(path: list[str]) -> CannotCarry:
+    """What stops a table whose imports lead back to it, as loop_of_imports gives them."""
     table = path[0]
     chain = " imports ".join([*path, table])
-    said = (f"The imports form a loop. {chain}. Move one of these imports inside the function "
-            "that uses it.")
+    problem = (f"The imports form a loop. {chain}. Move one of these imports inside the "
+               "function that uses it.")
     if path[-1].startswith("building_blocks."):
         block = f"{path[-1].replace('.', '/')}.py"
         name = table.removeprefix("tables.")
-        said += (f" If no function in {block} reads {name}, take its import out of {block}, "
-                 "and write it in the # logic cell of each table that reads it.")
-    _stop_table_upgrade(table, said)
+        problem += (f" If no function in {block} reads {name}, take its import out of {block}, "
+                    "and write it in the # logic cell of each table that reads it.")
+    return CannotCarry(table, problem, "Check the named file and its imports")
 
 
 class ProjectImports:

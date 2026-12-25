@@ -323,7 +323,7 @@ def test_convert_says_when_the_file_before_gave_other_columns(messy: Path) -> No
             onboarding.convert("right_money", script, query=hive.query, overwrite={
                 file: "overwrite", file.replace(".py", ".hql"): "overwrite",
                 file.replace(".py", ".original.hql"): "overwrite"} if time == "again" else {
-                file: "overwrite"})
+                file: "overwrite", file.replace(".py", ".original.hql"): "overwrite"})
         printed[time] = said.getvalue()
     assert "the file before gave it other columns" in printed["first"]
     assert "it has amount, which the file doesn't give" in printed["first"]

@@ -290,6 +290,22 @@ def test_a_name_python_keeps_for_itself_is_refused_before_writing(project: Path)
     assert list((project / "tables").rglob("*.py")) == [project / "tables/__init__.py"]
 
 
+@pytest.mark.parametrize("name", ["ops.2024_runs", "raw.global"])
+def test_a_source_python_cannot_import_is_refused_with_a_view_to_make(
+        project: Path, name: str) -> None:
+    # The table is someone else's, so its own name can't be changed.
+    from sqlglot_composer.onboarding import add_table
+
+    source = StandIn(Table(name, columns={"job_id": "bigint", "minutes": "int"}))
+    with pytest.raises(ValueError, match=name) as refused:
+        add_table(name, source)
+
+    said = " ".join(str(refused.value).split())
+    assert " view" in said
+    assert "Start each part with a letter" not in said
+    assert list((project / "tables").rglob("*.py")) == [project / "tables/__init__.py"]
+
+
 def test_outside_a_project_it_is_refused_saying_so_and_writes_nothing(
         tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     from sqlglot_composer.onboarding import add_table

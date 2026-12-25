@@ -5,7 +5,8 @@ Project.upgrade(): both Example projects as 8.10 left them, both as 8.13 left th
 in-use 8.10 Project, `tests/in_use/8.10/`.
 
 - Every table's Hive is the same byte for byte: the .hql the old Toolbox exported is carried
-  as it was, and the table's file of 9 exports the same create() and the same writes.
+  as it was, and the table's file of 9 exports the same create() and the same writes. A
+  converted table's script and compare's report are carried beside it (ticket 86).
 - Every Scheduled run, run as a scheduler runs it, gives the same rows. An Example project's
   runs write to one stand-in warehouse, and each table they wrote holds the same rows. The
   in-use Project's run on the Example database, as they did when 8.10's rows were recorded in
@@ -45,6 +46,7 @@ from conftest import ROOT, project_on_the_path, toolbox_module
 from workflow_warehouse import Warehouse
 
 from sqlglot_composer import project, set_admin_log
+from sqlglot_composer.project_files import ORIGINAL_DATABASE
 from sqlglot_composer.saved_tables import SavedTable
 
 IN_USE = "in_use/8.10"
@@ -63,7 +65,7 @@ STEP_LINE = re.compile(r"^-- \d+ of \d+: .*\n", re.MULTILINE)
 # Where 9 keeps a file that project.start() doesn't make.
 LAYOUT_OF_9 = re.compile(
     r"README\.md"
-    r"|tables/\w+/\w+\.(py|hql|hivevars)|tables/reference_sheet\.csv"
+    r"|tables/\w+/\w+\.(py|hql|hivevars|original\.hql|compare\.md)|tables/reference_sheet\.csv"
     r"|building_blocks/(prod/)?\w+\.py"
     r"|scheduled_runs/(\w+)/\3\.(ipynb|hql)"
     r"|admin/lineage/lineage_state\.csv"
@@ -115,6 +117,21 @@ def hive_files_before(name: str) -> dict[str, Path]:
     return found
 
 
+def conversion_files_before(name: str) -> dict[str, bytes]:
+    """What 8.x kept of each converted table, its script and compare's report, by where 9 keeps
+    it: beside the table's file (ticket 86)."""
+    return {carried_to(path.parts[-3].replace("__", ".", 1), end): path.read_bytes()
+            for file, end in (("statement.hql", ".original.hql"), ("compare.md", ".compare.md"))
+            for path in FROZEN[name].glob(f"tables/*/conversion/{file}")}
+
+
+def without_its_database(script: bytes) -> bytes:
+    """An .original.hql without the first line the Upgrade adds where its script names tables
+    with no Database."""
+    first, _, rest = script.partition(b"\n")
+    return rest if first.startswith(ORIGINAL_DATABASE.encode()) else script
+
+
 def carried_to(table: str, end: str) -> str:
     """Where 9 keeps a table's file: tables/mart/team_days.py for "mart.team_days", ".py"."""
     return f"tables/{table.replace('.', '/')}{end}"
@@ -138,7 +155,11 @@ def test_every_tables_exported_hive_is_carried_byte_for_byte(
     before = {carried_to(table, ".hql"): path.read_bytes()
               for table, path in hive_files_before(name).items()}
     assert {path: hive for path, hive in after.items()
-            if path.startswith("tables/") and path.endswith(".hql")} == before
+            if path.startswith("tables/") and path.endswith(".hql")
+            and not path.endswith(".original.hql")} == before
+    assert {path: without_its_database(content) for path, content in after.items()
+            if path.startswith("tables/") and path.endswith((".original.hql", ".compare.md"))
+            } == conversion_files_before(name)
 
 
 def test_every_table_exports_the_same_create_and_writes(name: str, copy: Path) -> None:

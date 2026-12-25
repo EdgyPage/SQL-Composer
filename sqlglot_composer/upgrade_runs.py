@@ -11,18 +11,18 @@ its file and line, and the file stays as it is.
 from __future__ import annotations
 
 import ast
-import io
 import json
 import re
 import sys
-import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 from . import upgrade_tables, upgrades
 from .notebooks import read_cells_if_readable
-from .project_files import REFERENCE, SCHEDULED_RUN, files_under, is_database_module
+from .project_files import (
+    REFERENCE, SCHEDULED_RUN, files_under, is_database_module, read_python,
+)
 from .project_shared import one_line_message
 from .sql_builder.core.shared import counted, in_words, python_literal
 
@@ -113,13 +113,31 @@ def _run_file(path: Path, relative: str) -> _RunFile | None:
         code = [_Code(number, text, _tree_of(text))
                 for number, (kind, text) in enumerate(cells, start=1) if kind == "code"]
         return _RunFile(relative, code, "utf-8")
-    data = path.read_bytes()
-    try:
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
-        text = data.decode(encoding)
-    except (SyntaxError, UnicodeDecodeError):
+    file = read_python(path)
+    if file is None:
         return None
-    return _RunFile(relative, [_Code(None, text, _tree_of(text))], encoding)
+    return _RunFile(relative, [_Code(None, file.text, _tree_of(file.text))], file.encoding)
+
+
+def _run_paths(root: Path) -> list[Path]:
+    """Each notebook and .py file in scheduled_runs/, at any depth."""
+    return [path for path in files_under(root / SCHEDULED_RUN.folder)
+            if path.suffix in (".ipynb", ".py")]
+
+
+def run_trees(root: Path) -> list[tuple[str, ast.Module]]:
+    """The code of each file of the Scheduled runs, a notebook's cells together, as Python reads
+    it, with the file's path; none of what a past run saved."""
+    trees = []
+    for path in _run_paths(root):
+        relative = path.relative_to(root).as_posix()
+        file = None if is_saved_output(path) else _run_file(path, relative)
+        if file is not None:
+            statements: list[ast.stmt] = []
+            for code in file.code:
+                statements += [] if code.tree is None else code.tree.body
+            trees.append((relative, ast.Module(statements, [])))
+    return trees
 
 
 def _names_bound_by(statement: ast.stmt) -> set[str]:
@@ -135,20 +153,13 @@ def _names_at_the_top(tree: ast.Module) -> set[str]:
     return set().union(*map(_names_bound_by, tree.body))
 
 
-def _is_a_file_of_yours(module: str, moved: Moved, root: Path) -> bool:
-    """Whether references.<module> is a Python file the user keeps there, which stays."""
-    reference = root / REFERENCE.shown(module)
-    return (module not in moved.tables and reference.is_file()
-            and not is_database_module(reference))
-
-
 # --- An import from references/ ---------------------------------------------------------------
 
 
 def _names_given_by_star(stem: str, moved: Moved, root: Path) -> list[str]:
     """What `from references.ops__jobs import *` gave that the table's new file still has. A
     star import of that file would give its logic's names too, over the run's own."""
-    old = ast.parse((root / REFERENCE.shown(stem)).read_text(encoding="utf-8-sig"))
+    old = ast.parse((root / REFERENCE.shown(stem)).read_bytes())
     database, table = moved.tables[stem].split(".", 1)
     new = ast.parse(moved.table_texts[f"tables/{database}/{table}.py"])
     still_there = _names_at_the_top(new)
@@ -183,7 +194,7 @@ def _from_module(node: ast.ImportFrom, words: set[str], moved: Moved, root: Path
     nothing in 9 to import."""
     module = node.module.removeprefix(f"{_REFERENCES}.")
     is_star = node.names[0].name == "*"
-    if _is_a_file_of_yours(module, moved, root):
+    if upgrade_tables.is_your_file(module, moved.tables, root):
         return None
     if module in moved.tables:
         given = ", ".join(ast.unparse(alias) for alias in node.names)
@@ -260,6 +271,7 @@ class _Boxes:
         self.file = file
         self.moved = moved
         self.root = root
+        self.tables = {name.lower() for name in moved.tables.values()}
         trees = [code.tree for code in file.code if code.tree is not None]
         self.imports = upgrade_tables.ProjectImports(trees)
         bound = [upgrade_tables.binding_name(node)
@@ -288,7 +300,8 @@ class _Boxes:
     def _moved_file_in(self, text: str, code: str) -> str | None:
         """Where a file that `text`, a piece of `code`, names is in 9; None when it names none
         that moved."""
-        if _is_a_file_of_yours(text.removeprefix(f"{_REFERENCES}."), self.moved, self.root):
+        if upgrade_tables.is_your_file(text.removeprefix(f"{_REFERENCES}."), self.moved.tables,
+                                       self.root):
             return None
         for stem, name in self.moved.tables.items():
             if re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", text):
@@ -314,6 +327,12 @@ class _Boxes:
             action = self.imports.action(node)
             if action is not None and not is_kept(action):
                 return upgrade_tables.missing_action_mark(action)
+        if isinstance(node, ast.Call) and self.imports.action(node.func) in (
+                "load", "table_reference"):
+            name = upgrade_tables.fixed_table_name(node)
+            if name is not None and name.lower() not in self.tables:
+                return (f"the Project has no table {name}, so this line stopped the run in 8.x "
+                        "too. Delete the run if you no longer need it, or take the line out")
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             if _reads_a_module_named_tables(node):
                 return ("in 9 `tables` is the Project's own folder of tables, which hides "
@@ -522,8 +541,7 @@ def _is_gone(module: str) -> bool:
 
 def carry_runs(upgrade: upgrades.Upgrade, moved: Moved) -> None:
     """Carry each file in scheduled_runs/, at any depth, in its place."""
-    folder = upgrade.root / SCHEDULED_RUN.folder
-    paths = [path for path in files_under(folder) if path.suffix in (".ipynb", ".py")]
+    paths = _run_paths(upgrade.root)
     outputs = [path for path in paths if is_saved_output(path)]
     files = []
     for path in paths:

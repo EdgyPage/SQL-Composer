@@ -230,6 +230,8 @@ def test_a_scheduled_runs_start_call_needs_no_mark(
 
     assert run.read_bytes() == before
     checklist = (copy / "admin/upgrade_9.0.md").read_text(encoding="utf-8")
-    [box] = [line for line in checklist.splitlines() if line.startswith("- [ ] ")]
+    # The other box says where each table's .hql is now (ticket 86).
+    [box, moved] = [line for line in checklist.splitlines() if line.startswith("- [ ] ")]
+    assert "tables/mart__team_day/mart__team_day.hql is now tables/mart/team_day.hql" in moved
     assert box.startswith("- [ ] scheduled_runs/my_run/my_run.ipynb, cell 1, line 3: Toolbox "
                           "9's Project has no scan_hive")
