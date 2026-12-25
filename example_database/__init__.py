@@ -90,9 +90,8 @@ import pandas as pd
 
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.core.refusals import refuse
-from sqlglot_composer.sql_builder.core.shared import in_words
+from sqlglot_composer.sql_builder.core.shared import QUOTED_OR_COMMENT, in_words
 from sqlglot_composer.core.tables import Table
-from sqlglot_composer.unchecked import SAID
 
 from .executor import run_query
 
@@ -480,7 +479,7 @@ _STAND_IN_WAREHOUSE = StandIn(*[table for table, _ in _TABLES.values()], partiti
 def _blanked_comment_or_string(found: re.Match[str]) -> str:
     """What a comment or quoted text in the Hive is blanked to: a comment to nothing, and
     quoted text to ''."""
-    if found.group().startswith("--"):
+    if found["comment"] is not None:
         return ""
     return "''"
 
@@ -491,7 +490,7 @@ def _outside_brackets(text: str) -> str:
     What is left is the query itself: a window's OVER (...) and a Derived table's
     WITH ... AS (...) are inside brackets, and a string can say anything.
     """
-    without_strings = SAID.sub(_blanked_comment_or_string, text)
+    without_strings = QUOTED_OR_COMMENT.sub(_blanked_comment_or_string, text)
     depth, outside = 0, []
     for character in without_strings:
         depth += {"(": 1, ")": -1}.get(character, 0)

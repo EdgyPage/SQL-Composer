@@ -1,7 +1,7 @@
 # Quotes and comments in Hive read in one place
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: nothing
 Size: M
 
@@ -59,3 +59,19 @@ gives with_today a /* */ comment.
   sqlglot_composer/unchecked.py:424, both built on SAID
 
 ## Comments
+
+- 2026-12-25, built. Every fault in Settled was run first and is as told; each has a test that failed for that reason. `shared.py` holds `QUOTED_OR_COMMENT` and `without_comments`; `with_today`, `what_it_does`,
+  `unchecked_text`, the file format a CREATE gives, and `split_statements` read by it. `SAID` and `_QUOTED_OR_COMMENT` are gone. The end-to-end test converts the sweep's script and writes it inside `run_log().day()` for
+  two days.
+- **Not as Settled says: `setting_given` doesn't use `without_comments`.** That would take `/*/2026/*/` out of `/data/*/2026/*/part`, and `/* rows */` off `10 /* rows */`, which are kept today. As far as I know Hive 3 takes
+  only a `--` outside quotes off a SET line; I had no Hive to run it on. So `shared.set_value_read_from` takes off that alone, and `variables_set_by` uses it too. Without that, `LogicToday.values_set` would have kept a comment it
+  cuts today. It mends a preview too, which filled the value's comment and blanks into its Hive.
+- `variables_set_by` reads only `SET name=value` as `hive_settings` writes it, so `_logic_of` writes a script's own lines, `set  x = 5`, that way first. Otherwise an unchanged file would be said to have a change of yours.
+- Near relations, fixed the same way: a string kept open over a line end by a backslash; an ORC or PARQUET only named in a comment, which became the table's format; the note on `/* ... */ DROP TABLE`; and a Hive variable only
+  named in a comment, for which `write()` refused to run (`unset_variables_in`).
+- Outside Files: `scheduled_runs.py`'s `step_texts` gives `with_today` each piece apart, as each is sent. A build prints a table's SET lines above its write, and a folder's `/*` there would have hidden CURRENT_DATE in the write
+  printed. `example_database/__init__.py` imported `SAID`. Tests are in the test files of each.
+- The rows for ticket 75 in `standards.md` name `hive_types.calculated_type` and `hive_types.aggregate_type`, as its Settled does; they are true once 75 is merged.
+- Found and left, each there before and none about quotes: a script that sets a variable twice (`a=1`, `b=${a}`, `a=2`) is converted with `a=2` alone, so `b` is 2 where Hive had 1; `SET hive.exec.parallel;`, which only shows a value,
+  is converted to one that empties it; a folder with an unquoted `/*` in a SET line stops convert with sqlglot's own TokenError; and `PURGE /* a comment */` after a DROP PARTITION is refused, where `PURGE` alone is read.
+- For the whole-suite phase, which writes `tests/snapshot/known.txt`: the Hive of the new tests.

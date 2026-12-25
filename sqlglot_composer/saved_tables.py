@@ -39,8 +39,8 @@ from .core.refusals import refuse
 from .core.run_values import Hivevar, latest_partition
 from .sql_builder.core.shared import (
     OF_A_BARE_SET, counted, escaped_literal, hive_variables_in, in_words, items_of,
-    name_with_namespace, python_literal, singular_or_plural, split_table_name,
-    unset_variables_in, with_variables_filled_in,
+    name_with_namespace, python_literal, set_value_read_from, singular_or_plural,
+    split_table_name, unset_variables_in, with_variables_filled_in,
 )
 from .core.script_tags import tag_name
 from .core.tables import FILE_FORMATS, PURGE, Column, python_text
@@ -1796,7 +1796,7 @@ def variables_set_by(lines: list[str]) -> dict[str, str]:
     for line in lines:
         name, _, value = line.removeprefix("SET ").partition("=")
         found[name_with_namespace(name.strip(), OF_A_BARE_SET)] = with_variables_filled_in(
-            value, found)
+            set_value_read_from(value), found)
     return found
 
 

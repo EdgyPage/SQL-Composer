@@ -59,6 +59,29 @@ def test_a_file_you_recorded_nothing_in_is_made_again_with_no_word(
     assert "carried over" not in printed and "the file before" not in printed
 
 
+def test_the_logic_an_upgrade_kept_is_the_same_however_its_set_lines_are_written(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture) -> None:
+    settings = "SET hivevar:low=10;\nSET hivevar:least=${hivevar:low};\n"
+    query = "SELECT job_id FROM ops.job_events WHERE minutes > ${hivevar:least};"
+    onboarding.convert("slow", settings + query, query=warehouse)
+    # The Hive an 8.x convert kept, which an Upgrade to 9 moved here.
+    kept = (project / "admin/removed/20261201-080000-upgrade_9.0/tables/mart_dev__slow"
+            / "conversion/in_dev.hql")
+    kept.parent.mkdir(parents=True)
+    kept.write_text("set  hivevar:low =  10 -- the day's least\n;\n"
+                    "SET hivevar:least=${low};\nSET hive.exec.parallel;\n"
+                    f"INSERT OVERWRITE TABLE mart_dev.slow {query}", encoding="utf-8")
+    capsys.readouterr()
+
+    onboarding.convert(
+        "slow", settings + query.replace(">", "<"), query=warehouse, overwrite=dict.fromkeys(
+            [SLOW, SLOW.replace(".py", ".hql"), SLOW.replace(".py", ".original.hql")],
+            "overwrite"))
+
+    assert "< ${hivevar:least}" in (project / SLOW).with_suffix(".hql").read_text("utf-8")
+    assert "the logic of the file before" not in capsys.readouterr().out
+
+
 def test_the_name_you_gave_a_column_is_carried_and_what_reads_it_too(
         project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture) -> None:
     hive = "SELECT job_id, SUM(minutes) FROM ops.job_events GROUP BY job_id"

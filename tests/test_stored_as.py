@@ -194,6 +194,18 @@ def test_a_scripts_own_format_wins_over_the_setting(
     check_line(stored_as_line(project, FILE), own)
 
 
+@pytest.mark.parametrize("comment", [
+    "/* the team's */ COMMENT 'was STORED AS ORC'", "/* was STORED AS ORC */",
+    "-- the team's, was STORED AS ORC\n"])
+def test_a_format_only_named_in_a_comment_isnt_the_scripts(
+        project: Path, capsys: pytest.CaptureFixture[str], comment: str) -> None:
+    choose(project, dev="PARQUET", prod="PARQUET")
+    capsys.readouterr()
+    convert_script(f"{comment} STORED AS TEXTFILE")
+    check_line(stored_as_line(project, FILE), "PARQUET")
+    assert "your Hive says STORED AS TEXTFILE" in capsys.readouterr().out
+
+
 def test_a_create_with_no_insert_takes_the_dev_format(project: Path) -> None:
     choose(project, dev="PARQUET", prod="PARQUET")
     onboarding.convert("daily", "CREATE TABLE reports.runs (run_id BIGINT);",

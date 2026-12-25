@@ -98,6 +98,19 @@ def test_show_hive_puts_the_semicolon_after_a_last_comment_on_its_own_line(
         capsys: pytest.CaptureFixture[str]) -> None:
     show_hive(no_note("SELECT 1 -- the one row\n"))
     assert capsys.readouterr().out.endswith("\nSELECT 1 -- the one row\n;\n")
+
+
+@pytest.mark.parametrize(("text", "end"), [
+    ("/* the day's */ SELECT 1 -- it's one", "\n;"),
+    ("SELECT 1 /* the day's\nrow */, 2 -- it's two", "\n;"),
+    ("SELECT '/*', 1 -- it's one", "\n;"),
+    ("SELECT 'two\\\n -- lines'", ";"),
+    ("SELECT 1 /* the day's */", ";"),
+])
+def test_an_apostrophe_in_a_comment_hides_no_comment_after_it(
+        text: str, end: str, capsys: pytest.CaptureFixture[str]) -> None:
+    show_hive(no_note(text))
+    assert capsys.readouterr().out.endswith(f"\n{text}{end}\n")
     show_hive(no_note("SELECT '--' AS dashes"))
     assert capsys.readouterr().out.endswith("\nSELECT '--' AS dashes;\n")
 
@@ -174,8 +187,9 @@ def test_it_runs_on_the_example_database() -> None:
     ("ALTER TABLE mart.daily_runs SET LOCATION '/data/mart/daily_runs'",
      "admin.set_location"),
     ("-- tidy up\n  Drop table mart.daily_runs", "admin.drop_table"),
+    ("/* the team's */ DROP TABLE mart.daily_runs", "admin.drop_table"),
 ], ids=["truncate", "truncate a partition", "drop table", "drop partition", "add columns",
-        "tblproperties", "location", "after a comment"])
+        "tblproperties", "location", "after a comment", "after a block comment"])
 def test_text_that_changes_a_table_gets_a_note_naming_the_admin_function(text: str,
                                                                          function: str) -> None:
     with pytest.warns(UserWarning) as noted:
