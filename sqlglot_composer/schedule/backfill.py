@@ -270,8 +270,9 @@ def _write_history_days(root: Path, progress: column_changes.Progress,
     for day in progress.days:
         missing = [change for change in changes if day not in change.written]
         if missing and day in days:
-            with log.day(day):
-                progress.refresh_tables(root)
+            # A day worked out in a table's file, or in a Building block, is this Run day's.
+            with log.day(day), project.files_read_afresh(root):
+                progress.check_files(root)
                 for change in missing:
                     days |= _write_once(root, progress, change, day, query, execute, empty_days)
     # A failed day is in the cells change.run() prints last. log.done() names a Days cell.
@@ -295,7 +296,8 @@ def run(root: Path, progress: column_changes.Progress, days: list[str],
                                        empty_days):
                 return False
             histories = []
-            progress.refresh_tables(root)
-            _write_once(root, progress, change, "rebuilt", query, execute, empty_days)
+            with project.files_read_afresh(root):
+                progress.check_files(root)
+                _write_once(root, progress, change, "rebuilt", query, execute, empty_days)
     return _write_history_days(root, progress, histories, days_to_write, query, execute,
                                empty_days)

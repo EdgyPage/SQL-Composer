@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import importlib
 import os
 import re
 import stat
@@ -111,7 +112,7 @@ def _file(root: Path, name: str) -> Path:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Project]:
     monkeypatch.chdir(tmp_path)
-    with project_on_the_path(tmp_path, ("tables",)):
+    with project_on_the_path(tmp_path, ("tables", "building_blocks")):
         Project.start()
         _file(tmp_path, SOURCE).parent.mkdir()
         _file(tmp_path, FIRST).parent.mkdir()
@@ -846,6 +847,192 @@ def test_an_append_on_just_one_run_day_stops_before_edits(project: Project) -> N
         with pytest.raises(ValueError, match="INSERT_OVERWRITE"):
             change.run(_query, sent.append, days=DAYS)
     assert not sent and _files(project.root) == before
+
+
+# A Building block a table's file reads
+
+
+def _any_day_has_rows(hive: str) -> pd.DataFrame:
+    """Your query, on a warehouse that holds rows for every day, today's among them."""
+    return pd.DataFrame({"rows": [1]})
+
+
+def _take_the_day_from_a_block(project: Project, name: str, day: str,
+                               imported_in_write: bool = False) -> None:
+    """Have a table's file take its day from building_blocks/the_day.py, worked out there as
+    Python imports it."""
+    block = project.root / "building_blocks/the_day.py"
+    block.write_text('"""The day a SELECT reads."""\n'
+                     f"from sqlglot_composer import run_value, today\n\nDAY = {day}\n",
+                     encoding="utf-8")
+    file = _file(project.root, name)
+    text = file.read_text(encoding="utf-8").replace("run_value(today)", "DAY")
+    line = "from building_blocks.the_day import DAY\n"
+    if imported_in_write:
+        text = text.replace("    return statement(", f"    {line}    return statement(")
+    else:
+        text = text.replace("from sqlglot_composer.saved_tables",
+                            f"{line}from sqlglot_composer.saved_tables")
+    file.write_text(text, encoding="utf-8")
+
+
+def _read_one_day(project: Project) -> None:
+    """The Rebuilt table keeps just today's runs."""
+    text = ALL_RUNS.replace("FROM(checked_runs, reads_all_partitions=True)",
+                            "FROM(checked_runs), WHERE(equals(checked_runs.dt, "
+                            "run_value(today)))")
+    text = text.replace("import FROM, INSERT_OVERWRITE, SELECT, Statement, create_table, "
+                        "statement\n",
+                        "import (\n    FROM, INSERT_OVERWRITE, SELECT, WHERE, Statement, "
+                        "create_table, equals,\n    run_value, statement, today,\n)\n")
+    _file(project.root, FINAL).write_text(text, encoding="utf-8")
+
+
+def _days_written(sent: list[str], name: str) -> list[list[str]]:
+    """The days each write of a table names."""
+    return [re.findall(r"\d{4}-\d\d-\d\d", hive) for hive in _writes(sent)
+            if hive.split()[3] == name]
+
+
+@pytest.mark.parametrize("day", ["today().isoformat()", "run_value(today)"])
+def test_a_day_in_a_building_block_is_worked_out_for_each_run_day(
+        project: Project, day: str) -> None:
+    _take_the_day_from_a_block(project, FIRST, day)
+    project.table(FIRST)  # as a notebook that has used the table holds it
+    sent: list[str] = []
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_any_day_has_rows, sent.append, days=DAYS)
+    assert _days_written(sent, FIRST) == [["2026-09-23"], ["2026-09-24"]]
+    assert project.check().ok
+
+
+@pytest.mark.parametrize("day", ["today().isoformat()", "run_value(today)"])
+def test_a_building_block_imported_in_write_is_read_for_each_run_day(
+        project: Project, day: str) -> None:
+    _take_the_day_from_a_block(project, FIRST, day, imported_in_write=True)
+    sent: list[str] = []
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_any_day_has_rows, sent.append, days=DAYS)
+    assert not sent  # write() does more than return a statement, so its SELECT is the user's
+
+    file = _file(project.root, FIRST)
+    file.write_text(file.read_text(encoding="utf-8").replace(
+        "job_runs.job_id,", "job_runs.job_id, job_runs.status,"), encoding="utf-8")
+    project.write_decision(FIRST, "ADD_STATUS", True)
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_any_day_has_rows, sent.append, days=DAYS)
+    assert _days_written(sent, FIRST) == [["2026-09-23"], ["2026-09-24"]]
+    assert project.check().ok
+
+
+def test_an_append_a_building_block_chooses_on_one_run_day_stops_before_edits(
+        project: Project) -> None:
+    _take_the_day_from_a_block(project, FIRST, "today().isoformat()", imported_in_write=True)
+    file = _file(project.root, FIRST)
+    text = file.read_text(encoding="utf-8").replace("FROM, INSERT_OVERWRITE,",
+                                                    "FROM, INSERT_INTO, INSERT_OVERWRITE,")
+    file.write_text(text.replace(
+        "INSERT_OVERWRITE(run_history)", 'INSERT_INTO(run_history) if DAY == "2026-09-24" '
+        "else INSERT_OVERWRITE(run_history)"), encoding="utf-8")
+    before = _files(project.root)
+    sent: list[str] = []
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    with pytest.raises(ValueError, match="INSERT_INTO cannot rewrite"):
+        change.run(_any_day_has_rows, sent.append, days=DAYS)
+    assert not sent and _files(project.root) == before
+
+
+@pytest.mark.parametrize(("day", "open_since"), [
+    ("today().isoformat()", "2026-09-20"),
+    ("run_value(today)", "2026-09-20"),
+    ("run_value(today)", None),
+])
+def test_a_rebuilt_table_reads_a_building_blocks_day_as_of_now(
+        project: Project, day: str, open_since: str | None) -> None:
+    _read_one_day(project)
+    _take_the_day_from_a_block(project, FINAL, day)
+    if open_since is not None:
+        with as_of(open_since):
+            project.table(FINAL)  # a notebook left open since then
+    sent: list[str] = []
+    with as_of("2026-09-25"):
+        change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+        change.run(_any_day_has_rows, sent.append, days=DAYS)
+    assert _writes(sent)[-1].startswith(f"INSERT OVERWRITE TABLE {FINAL}")
+    assert "checked_runs.dt = '2026-09-25'" in _writes(sent)[-1]
+
+
+@pytest.mark.parametrize("edited_while_waiting", [False, True])
+def test_a_preview_leaves_no_stand_in_for_the_notebooks_next_import(
+        project: Project, edited_while_waiting: bool) -> None:
+    if edited_while_waiting:
+        _file(project.root, FINAL).write_text(_group_by_job(), encoding="utf-8")
+        change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+        change.run(_query, example_database.execute, days=DAYS)
+    _take_the_day_from_a_block(project, FIRST, "run_value(today)", imported_in_write=True)
+    project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    with as_of("2026-09-25"):
+        block = importlib.import_module("building_blocks.the_day")
+        assert "2026-09-25" in str(block.DAY)
+
+
+@pytest.mark.parametrize("alter_works", [False, True])
+def test_a_run_leaves_no_stand_in_for_the_notebooks_next_import(
+        project: Project, alter_works: bool) -> None:
+    _take_the_day_from_a_block(project, FIRST, "run_value(today)")
+
+    def execute(hive: str) -> None:
+        if not alter_works:
+            raise RuntimeError("The warehouse refused the ALTER.")
+
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    if alter_works:
+        change.run(_any_day_has_rows, execute, days=DAYS)
+    else:
+        with pytest.raises(RuntimeError, match="warehouse refused"):
+            change.run(_any_day_has_rows, execute, days=DAYS)
+    with as_of("2026-09-25"):
+        block = importlib.import_module("building_blocks.the_day")
+        assert "2026-09-25" in str(block.DAY)
+
+
+RUN_COLUMNS = '''"""The columns of each run."""
+from sqlglot_composer import Column
+from tables.mart.checked_runs import checked_runs
+
+
+def run_columns() -> list[Column]:
+    return [checked_runs.run_id, checked_runs.job_id]
+'''
+
+
+def test_a_building_block_edited_while_the_change_waits_is_read_as_it_is_now(
+        project: Project) -> None:
+    block = project.root / "building_blocks/run_columns.py"
+    block.write_text(RUN_COLUMNS, encoding="utf-8")
+    text = ALL_RUNS.replace("SELECT(checked_runs.run_id, checked_runs.job_id)",
+                            "SELECT(*run_columns())")
+    _file(project.root, FINAL).write_text(
+        text.replace("from sqlglot_composer.saved_tables",
+                     "from building_blocks.run_columns import run_columns\n"
+                     "from sqlglot_composer.saved_tables"), encoding="utf-8")
+    project.table(FINAL)  # as a notebook that has used the table holds it
+    sent: list[str] = []
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_query, sent.append, days=DAYS)
+    assert not sent
+
+    # The SELECT is in the block, so the user adds the column there.
+    block.write_text(RUN_COLUMNS.replace("checked_runs.job_id]",
+                                         "checked_runs.job_id, checked_runs.status]"),
+                     encoding="utf-8")
+    project.write_decision(FINAL, "ADD_STATUS", True)
+    resumed = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    resumed.run(_query, sent.append, days=DAYS)
+    assert _altered(sent) == CHAIN and "checked_runs.status" in _writes(sent)[-1]
+    assert project.check().ok
+    block_now = importlib.import_module("building_blocks.run_columns")
+    assert len(block_now.run_columns()) == 3
 
 
 # A column taken out of an ORC table
