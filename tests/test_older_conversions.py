@@ -104,8 +104,8 @@ def project(upgraded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         yield root
 
 
-def _write_the_frozen_project(root: Path) -> None:
-    for relative, text in FILES.items():
+def _write_the_frozen_project(root: Path, files: dict[str, str] = FILES) -> None:
+    for relative, text in files.items():
         path = root / relative
         # A batch 8.10 has compared is in finished/, its script where it was.
         if relative.startswith(f"{CONVERT}/swapped/"):
@@ -636,8 +636,12 @@ def _rows_line(project: Path, name: str) -> str:
 
 
 def _code_of_the_rows(line: str) -> str:
-    return _code_in(line, "from sqlglot_composer import AS, FROM"
-                    if "original = Table(" in line else "from warehouse import execute")
+    starts = "from warehouse import execute"
+    if "original = Table(" in line:
+        starts = "from sqlglot_composer import FROM"
+    if "project.new_scheduled_run(" in line:
+        starts = "project.new_scheduled_run("
+    return _code_in(line, starts)
 
 
 # own_rows reads a table of its own script that is made again beside it: its line comes first.
@@ -655,12 +659,14 @@ def test_what_the_line_says_to_run_puts_the_saved_rows_right(
                          for original in both.originals()}
     line = _lines(project)[_file_of(table)]
     assert "The rows already saved stay as they are until they are written again" in line
+    # The file made again may give the table other columns, so only then is it said what to run.
+    assert "that call prints what to run for them" in line
+    assert "from warehouse import execute" not in line
     printed = _run_the_call(line, _query_of(name))
-    assert _rows_line(project, table) in printed
-    # Both lines give the same lines to run.
-    assert _code_of_the_rows(line) == _code_of_the_rows(_rows_line(project, table))
+    rows_line = _rows_line(project, table)
+    assert rows_line in printed
     both.tables = {dev: Project(project).table(dev) for dev in both.tables}
-    _run_in_the_workbench(project, _code_of_the_rows(line), both.ours, monkeypatch)
+    _run_in_the_workbench(project, _code_of_the_rows(rows_line), both.ours, monkeypatch)
     if name == "emptied_after":  # Its original is empty between runs, so the next run fills it.
         assert both.ours.tables[table].rows == []
         both.tables[table].write(both.ours.execute)
@@ -750,9 +756,12 @@ def test_a_history_with_no_original_is_named_until_it_is_emptied_and_written(
             "a write() alone doesn't end it") in line
     both.tables[table].write(both.ours.execute)
     assert _rows_line(project, table) == line
-    *emptying, scheduled = _code_of_the_rows(line).splitlines()
-    assert scheduled.startswith("project.new_scheduled_run(")
-    _run_in_the_workbench(project, "\n".join(emptying), both.ours, monkeypatch)
+    # What may be refused stands first, before any row is taken out.
+    code = _code_of_the_rows(line)
+    assert code.startswith(f'project.new_scheduled_run("{name}_team_x")\n')
+    _run_in_the_workbench(project, code, both.ours, monkeypatch)
+    run = project / f"scheduled_runs/{name}_team_x/{name}_team_x.ipynb"
+    assert run.is_file()
     assert _rows_line(project, table) == line  # Empty, with no day written yet.
     both.tables[table].write(both.ours.execute)
     assert _rows_line(project, table) == ""

@@ -259,7 +259,9 @@ def _tables_made(project: Path) -> list[str]:
 class BothRuns:
     """The script and its Conversion, over tables that start with the same rows."""
 
-    def __init__(self, project: Path, case: Case) -> None:
+    def __init__(self, project: Path, case: Case, *, other_columns: bool = False) -> None:
+        """With `other_columns`, the converted tables may have other columns than the script's,
+        as an older convert gave them: each starts with no rows."""
         self.project = project
         self.case = case
         self.day = ""
@@ -281,6 +283,8 @@ class BothRuns:
             with contextlib.redirect_stdout(io.StringIO()):
                 self._create(dev)
             made = self.ours.tables[dev]
+            if other_columns:
+                continue
             assert list(made.columns) == list(held.columns), (
                 f"{dev} has the columns {list(made.columns)}, not {list(held.columns)}")
             assert list(made.partitions) == list(held.partitions), (

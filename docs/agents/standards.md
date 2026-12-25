@@ -67,6 +67,7 @@ Hive's types, and every place that does the job calls it:
 | The type Hive 3 gives a SUM, a MAX or another function that adds rows up | `hive_types.aggregate_type` |
 | Whether Hive orders a type's values: every type but an array, a map and a struct | `hive_types.is_ordered` |
 | Each text in +, -, *, / or % written as the number Hive 3 reads it as, or NULL | `writing.replace_text_in_arithmetic` |
+| Hive read by sqlglot with no warning of a statement it keeps as a Command | `writing.without_sqlglots_warning` |
 | SHOW PARTITIONS of a table, a name that is one of Hive's own words quoted | `describe.show_partitions` |
 | A refusal, with its four parts | `refusals.refuse` |
 

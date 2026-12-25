@@ -146,9 +146,22 @@ ARITHMETIC = {
     "a sum of a double precision": (lambda: sum_of(orders.size), "double"),
     "an average of an integer": (lambda: average_of(orders.packs), "double"),
     "a largest value of an integer": (lambda: max_of(orders.packs), "int"),
-    # What fills the NULLs of a calculation whose type nothing tells doesn't tell it: a sum of
-    # a decimal, filled with 0, is no int.
-    "an untold sum filled with 0": (lambda: fill_null(sum_of(orders.price), 0), None),
+    # GenericUDAFSum: ten more whole digits. GenericUDAFAverage: four more fraction digits.
+    "a sum of a decimal": (lambda: sum_of(orders.price), "decimal(20,2)"),
+    "a sum of a decimal past 38 digits": (lambda: sum_of(orders.big), "decimal(38,10)"),
+    "an average of a decimal": (lambda: average_of(orders.price), "decimal(14,6)"),
+    "an average of a decimal past 38 digits": (
+        lambda: average_of(orders.big), "decimal(38,10)"),
+    "a sum of a decimal filled with 0": (
+        lambda: fill_null(sum_of(orders.price), 0), "decimal(20,2)"),
+    # What fills the NULLs of a calculation whose type nothing tells doesn't tell it: a
+    # rounded decimal, filled with 0, is no int.
+    "a rounded decimal filled with 0": (
+        lambda: fill_null(hive_function("round", orders.price, 1), 0), None),
+    "text read from JSON filled with 0": (
+        lambda: fill_null(hive_function("get_json_object", orders.code, "$.a"), 0), None),
+    "a sum of a rounded decimal filled with 0": (
+        lambda: sum_of(fill_null(hive_function("round", orders.price, 1), 0)), None),
     "an untold division filled with 0": (
         lambda: fill_null(orders.price / orders.rate, 0), None),
     "an int filled with an untold division": (
@@ -168,14 +181,17 @@ def test_a_conversion_writes_hives_types_of_sums_and_products_and_asks_for_the_r
         project: Path) -> None:
     onboarding.convert(
         "totals", "SELECT order_id, price * rate AS amount, price + rate AS both_, "
-        "d1 - d2 AS gap, COALESCE(SUM(price), 0) AS paid FROM ops.orders "
+        "d1 - d2 AS gap, COALESCE(SUM(price), 0) AS paid, AVG(price) AS usual, "
+        "COALESCE(ROUND(SUM(price), 1), 0) AS rounded FROM ops.orders "
         "GROUP BY order_id, price * rate, price + rate, d1 - d2", query=StandIn(orders))
 
     code = (project / "tables/mart_dev/totals.py").read_text(encoding="utf-8")
     assert '"amount": "decimal(21,4)"' in code
     assert '"both_": "decimal(11,2)"' in code
+    assert '"paid": "decimal(20,2)"' in code
+    assert '"usual": "decimal(14,6)"' in code
     asked = re.findall(r"^COLUMN_\d+_TYPE = None  # Decision: .*$", code, re.MULTILINE)
-    assert [re.search(r'"(\w+)"', line).group(1) for line in asked] == ["gap", "paid"]
+    assert [re.search(r'"(\w+)"', line).group(1) for line in asked] == ["gap", "rounded"]
 
 
 STACKED = {

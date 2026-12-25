@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -31,6 +32,9 @@ from ..running import to_hive
 from .adding import source_from_warehouse, source_text
 from .carried import (
     Carried, FileBefore, LogicToday, carry_over, file_before, lines_of, logic_today,
+)
+from .older_rows import (
+    FromBefore, columns_given_by, line_of_other_columns, lines_of_rows_from_before,
 )
 from .files import (
     WrittenFiles, archive_replaced, files_answered_overwrite, files_to_write, project_file,
@@ -370,7 +374,7 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
     choices = files_to_write(root, paths, overwrite, call)
     lines = [f"Kept {path}." for path in paths if path not in choices]
     left_out: list[str] = []
-    rows_from_before: dict[str, str] = {}
+    had, named = {}, {}  # the columns of each file replaced, and those with rows to mend
     if choices:
         opened = project.Project(root)
         action, _, _ = call.partition("(")
@@ -378,7 +382,7 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
             imported = [table_path(name) for name in [*sources, *names.values()]]
             saved_tables.forget_written_modules(root / path for path in imported)
             before = _files_before(opened, names, choices)
-            rows_from_before = _notes_of_rows_from_before(root, list(before))
+            had, named = _columns_before(opened, before), _rows_from_before(root, list(before))
             lines += archive_replaced(files, [
                 *files_answered_overwrite(choices),
                 *_files_out_of_date(root, list(names.values()), choices)])
@@ -406,13 +410,13 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
                     continue
                 earlier[table.name] = table.converted
                 opt_outs[table_path(table.name)] = table.opt_outs
-            files.log_lines += [(name, note) for name, note in rows_from_before.items()
-                                if name not in left_out]
+            files.log_lines += _notes_of_rows_from_before(opened, named, left_out)
             lines += [*_line_of_opt_outs(opt_outs), *record_lineage(files, call)]
     written_tables = [name for name in names.values() if name not in left_out]
     lines += _conversion_decisions(root, written_tables)
-    lines += _lines_of_rows_from_before(
-        root, [name for name in written_tables if name in rows_from_before])
+    lines += _lines_of_rows_from_before(root, [each for each in written_tables
+                                               if each in named])
+    lines += _lines_of_other_columns(root, ordered, names, had, [*named, *left_out])
     print("\n".join(lines))
 
 
@@ -436,27 +440,69 @@ def _files_before(opened: project.Project, names: dict[str, str], choices: dict[
         return {name: file_before(opened, name) for name in replaced}
 
 
-def _notes_of_rows_from_before(root: Path, replaced: list[str]) -> dict[str, str]:
-    """What the log is to hold of each table about to be made again that an older Toolbox's
-    convert got wrong, by its name."""
+def _columns_before(opened: project.Project, replaced: Iterable[str]) -> dict[str, Description]:
+    """The columns each file about to be replaced gives its table, but for one that no longer
+    imports."""
+    found = {}
+    with project.files_read_afresh(opened.root):
+        for name in replaced:
+            with contextlib.suppress(Exception):
+                found[name] = columns_given_by(opened.table(name))
+    return found
+
+
+def _rows_from_before(root: Path, replaced: list[str]) -> dict[str, FromBefore]:
+    """Each table about to be made again that an older Toolbox's convert got wrong, and each
+    prod copy of one, by its name."""
     # older_conversions.py reads a script as this file does.
-    from .older_conversions import has_older_batches, notes_of_rows_from_before
+    from .older_conversions import has_older_batches, rows_from_before
 
     if not replaced or not has_older_batches(root):
         return {}
     with project.files_read_afresh(root):
-        return notes_of_rows_from_before(root, table_files(root).tables, replaced)
+        return rows_from_before(root, table_files(root).tables, replaced)
+
+
+def _notes_of_rows_from_before(opened: project.Project, named: dict[str, FromBefore],
+                               left_out: list[str]) -> list[tuple[str, str]]:
+    """What the log is to hold of each of those tables made again, by its name."""
+    notes = []
+    for name, before in named.items():
+        made = before.dev or name  # A prod copy gets its dev table's new file.
+        if made not in left_out:
+            notes.append((name, before.note(opened.table(made))))
+    return notes
 
 
 def _lines_of_rows_from_before(root: Path, names: list[str]) -> list[str]:
     """What to run for the rows those tables saved before."""
-    from .older_rows import lines_of_rows_from_before
-
     if not names:
         return []
     with project.files_read_afresh(root):
         opened = project.Project(root)
         return lines_of_rows_from_before(root, [opened.table(name) for name in names])
+
+
+def _lines_of_other_columns(root: Path, ordered: list[BatchStatement], names: dict[str, str],
+                            had: dict[str, Description], passed_over: list[str]) -> list[str]:
+    """What to run for each table made again, but for those `passed_over`, whose file before
+    gave it other columns, `had`: the table in the warehouse still has those, if it was
+    created."""
+    queries = {each.table for each in ordered if each.kind == converting.QUERY}
+    originals = {name: "" if original in queries else original
+                 for original, name in names.items()}
+    lines = []
+    with project.files_read_afresh(root):
+        opened = project.Project(root)
+        for name, columns in had.items():
+            if name in passed_over:
+                continue
+            to_run = line_of_other_columns(opened.table(name), columns, originals[name])
+            if to_run:
+                lines.append(f"{name}: the file before gave it other columns, and create() "
+                             "leaves a table that is there as it is. If you had created "
+                             f"{name}, then: {to_run}")
+    return lines
 
 
 def _source_files_to_add(root: Path, sources: list[str], names: dict[str, str]) -> list[str]:
@@ -1004,17 +1050,16 @@ class _ConversionTable:
         if not all(columns.values()):
             self.guessed_types.add(self.original)
 
-    def first_columns(self, first: BatchStatement,
+    def first_columns(self, pieces: list[BatchStatement],
                       types: dict[str, dict[str, str]],
                       query: Callable[[str], pd.DataFrame] | None
                       ) -> tuple[dict[str, str], list[str]]:
         """The columns the script gives, before there is a Statement to tell their types. A
         query that reads its own table needs them now, so DESCRIBE tells what the script
         doesn't."""
-        reads_own = any(converting.reads_itself(each, self.database)
-                        for each in self.events.pieces_of(self.original))
-        return conversion_columns(self.original, self.ordered, first, None,
-                                  query if reads_own else None, types)
+        reads_own = any(converting.reads_itself(each, self.database) for each in pieces)
+        return conversion_columns(self.original, self.ordered, converting.read_as_one(pieces),
+                                  None, query if reads_own else None, types)
 
     def write_query(self, opened: project.Project,
                     pieces: list[BatchStatement], types: dict[str, dict[str, str]],
@@ -1033,7 +1078,7 @@ class _ConversionTable:
         converting.write_stars_by_place(pieces, known_target, types)
         hive = self.events.write_of_pieces(self.original, self.names)
         self.unset_variables = self.events.unset_variables(self.original, hive)
-        columns, partitions = self.first_columns(first, types, query)
+        columns, partitions = self.first_columns(pieces, types, query)
         known = {name: list(fields) for name, fields in types.items()}
         known[self.name] = list(columns)
         target = self.columns_filled(first, columns, partitions)
@@ -1154,8 +1199,12 @@ class _ConversionTable:
                         return saved_tables.exported_hive(table)
                     preview = table._logic.preview()
                     to_hive(preview)
+                    pieces = self.events.pieces_of(self.original)
+                    # A CREATE ... AS alone gives its table's types, not the INSERTs after it.
+                    stacked_on = len(pieces) > 1 and pieces[0].kind == converting.CREATE_AS
                     columns, partitions = conversion_columns(
-                        self.original, self.ordered, first, preview, query, types)
+                        self.original, self.ordered, converting.read_as_one(pieces),
+                        None if stacked_on else preview, query, types)
                     columns = self.columns_in_order(columns, partitions)
                     self.note_guessed_types(columns)
                     keys = proposed_keys_of_write(

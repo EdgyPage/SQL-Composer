@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import toolbox_module
 
 import example_database
 from sqlglot_composer import (
@@ -221,3 +222,203 @@ def test_a_change_no_admin_function_does_gets_a_note_naming_none(text: str) -> N
                                   "SELECT 'DROP TABLE x'", "MSCK REPAIR TABLE mart.d"])
 def test_other_text_gets_no_note(text: str) -> None:
     no_note(text)
+
+
+# --- The tables its text names (Toolbox 9 build, ticket 77) -----------------------------------
+# A Scheduled run's order, the Lineage pages and the Admin log go by them.
+
+
+def named(text: str) -> list[tuple[str, str]]:
+    """Each table a text names, and whether it reads or writes it, in the text's order."""
+    return toolbox_module("unchecked").tables_read_and_written(text)
+
+
+@pytest.mark.parametrize("text, tables", [
+    ("SELECT a.x FROM ops.a a, mart_dev.b b WHERE a.x = b.x",
+     [("ops.a", "reads"), ("mart_dev.b", "reads")]),
+    ("SELECT a.x FROM (ops.a a JOIN mart_dev.b b ON a.x = b.x)",
+     [("ops.a", "reads"), ("mart_dev.b", "reads")]),
+    ("SELECT * FROM (SELECT * FROM ops.a, ops.b) t, ops.c",
+     [("ops.a", "reads"), ("ops.b", "reads"), ("ops.c", "reads")]),
+    ("SELECT x FROM ops.a UNION ALL SELECT x FROM ops.b, OPS.C",
+     [("ops.a", "reads"), ("ops.b", "reads"), ("ops.c", "reads")]),
+    ("WITH t AS (SELECT * FROM ops.a, ops.b), u AS (SELECT * FROM t) "
+     "INSERT OVERWRITE TABLE mart.c SELECT * FROM ops.d, u, t",
+     [("ops.a", "reads"), ("ops.b", "reads"), ("mart.c", "writes"), ("ops.d", "reads")]),
+    ("INSERT INTO mart.c PARTITION (dt = '2026-09-24') SELECT * FROM mart.c, `ops`.`a` a",
+     [("mart.c", "writes"), ("mart.c", "reads"), ("ops.a", "reads")]),
+    ("CREATE TABLE IF NOT EXISTS mart.c STORED AS ORC AS SELECT * FROM ops.a, ops.b",
+     [("mart.c", "writes"), ("ops.a", "reads"), ("ops.b", "reads")]),
+    ("SELECT x FROM ops.a, ops.b; SELECT y FROM ops.c, ops.d;",
+     [("ops.a", "reads"), ("ops.b", "reads"), ("ops.c", "reads"), ("ops.d", "reads")]),
+], ids=["a comma", "a join in brackets", "a comma in a sub-query", "a comma in a UNION",
+        "a comma in a WITH", "a comma in an INSERT", "a comma in a CREATE", "two statements"])
+def test_every_table_a_from_lists_is_read(text: str, tables: list[tuple[str, str]]) -> None:
+    assert named(text) == tables
+
+
+@pytest.mark.parametrize("text", [
+    "SELECT EXTRACT(YEAR FROM dt) FROM ops.job_runs",
+    "SELECT TRIM(BOTH ' ' FROM status) FROM ops.job_runs",
+    "SELECT run_id FROM ops.job_runs WHERE status IS NOT DISTINCT FROM shown",
+    "SELECT -- taken from the old job\n job_id, EXTRACT(YEAR FROM dt) FROM ops.job_runs",
+    "WITH runs AS (SELECT * FROM ops.job_runs) SELECT * FROM runs r, runs s",
+], ids=["extract", "trim", "is not distinct from", "a comment", "a WITH's name"])
+def test_what_isnt_a_table_after_from_is_left_out(text: str) -> None:
+    assert named(text) == [("ops.job_runs", "reads")]
+
+
+@pytest.mark.parametrize("text, tables", [
+    ("MERGE INTO mart.c c USING ops.a a ON c.x = a.x WHEN MATCHED THEN UPDATE SET y = a.y "
+     "WHEN NOT MATCHED THEN INSERT VALUES (a.x, a.y)",
+     [("mart.c", "writes"), ("ops.a", "reads")]),
+    ("CREATE OR REPLACE VIEW mart.v AS SELECT * FROM ops.a",
+     [("mart.v", "writes"), ("ops.a", "reads")]),
+    ("CREATE TEMPORARY TABLE today_runs AS SELECT * FROM ops.a",
+     [("today_runs", "writes"), ("ops.a", "reads")]),
+    ("WITH c AS (SELECT * FROM ops.a) INSERT OVERWRITE TABLE c SELECT * FROM c",
+     [("ops.a", "reads"), ("c", "writes")]),
+    ("INSERT OVERWRITE DIRECTORY '/data/out' SELECT * FROM ops.a",
+     [("ops.a", "reads")]),
+], ids=["merge", "a view", "a temporary table", "a table named as its WITH", "a folder"])
+def test_what_a_query_writes_is_the_table_it_fills(text: str, tables: list[tuple[str, str]]
+                                                   ) -> None:
+    assert named(text) == tables
+
+
+TWO_INSERTS = "INSERT OVERWRITE TABLE mart.b SELECT a.x INSERT INTO TABLE mart.c SELECT a.y"
+
+
+def test_each_insert_after_one_from_writes_its_table() -> None:
+    assert named(f"FROM ops.a a {TWO_INSERTS}") == [
+        ("ops.a", "reads"), ("mart.b", "writes"), ("mart.c", "writes")]
+
+
+@pytest.mark.skipif(toolbox_module("writing").tables_in_query(f"FROM a {TWO_INSERTS}") is None,
+                    reason="sqlglot 30.19.0 can't read one FROM with several INSERTs")
+def test_every_table_one_from_lists_for_several_inserts_is_read() -> None:
+    assert named(f"WITH t AS (SELECT * FROM ops.a) FROM t a, ops.d d {TWO_INSERTS}") == [
+        ("ops.a", "reads"), ("ops.d", "reads"), ("mart.b", "writes"), ("mart.c", "writes")]
+
+
+@pytest.mark.parametrize("text, tables", [
+    ("ALTER TABLE mart.c DROP PARTITION (dt = '2026-09-24')", [("mart.c", "writes")]),
+    ("DROP TABLE IF EXISTS mart.c", [("mart.c", "writes")]),
+    ("CREATE TABLE mart.c LIKE ops.a", [("mart.c", "writes")]),
+    ("CREATE EXTERNAL TABLE mart.c (x int) LOCATION '/data/c'", [("mart.c", "writes")]),
+    ("DESCRIBE FORMATTED ops.a", []),
+    ("MSCK REPAIR TABLE mart.c", [("mart.c", "writes")]),
+    ("EXPLAIN SELECT x FROM ops.a", [("ops.a", "reads")]),
+    ("SET hive.exec.parallel=true", []),
+    ('INSERT OVERWRITE TABLE mart.c SELECT * FROM ops.a WHERE dt = <PARM="DAY"/>',
+     [("mart.c", "writes"), ("ops.a", "reads")]),
+    ("SELECT " + "(" * 3000 + "x" + ")" * 3000 + " FROM ops.a", [("ops.a", "reads")]),
+], ids=["alter", "drop", "create like", "create", "describe", "msck", "explain", "set",
+        "a script tag", "nested too deep to read"])
+def test_any_other_text_is_read_by_its_words_and_prints_nothing(
+        text: str, tables: list[tuple[str, str]], caplog: pytest.LogCaptureFixture) -> None:
+    assert named(text) == tables
+    assert caplog.records == []  # sqlglot's warning of a statement it keeps as a Command
+
+
+@pytest.mark.parametrize("text, tables", [
+    ("SELECT * FROM ${db}.jobs, ops.a, ${hivevar:runs} r", [("ops.a", "reads")]),
+    ("INSERT OVERWRITE TABLE ${hivevar:db}.c SELECT * FROM ops.a", [("ops.a", "reads")]),
+    ("SELECT * FROM mart.runs_${env}, ops.a", [("mart.runs_", "reads"), ("ops.a", "reads")]),
+    ("INSERT OVERWRITE TABLE mart.runs_${env} SELECT 1", [("mart.runs_", "writes")]),
+    ("SELECT * FROM mart.runs_${env} r, ops_${env}.a a, ${env}_ops.b, ops.c",
+     [("mart.runs_", "reads"), ("ops_", "reads"), ("ops.c", "reads")]),
+    ("SELECT * FROM mart.${runs}, ops.a", [("mart.", "reads"), ("ops.a", "reads")]),
+    ("INSERT OVERWRITE TABLE mart.${runs} SELECT 1", [("mart.", "writes")]),
+], ids=["it starts one read", "it starts one written", "it ends one read",
+        "it ends one written", "part of each", "after the dot, read",
+        "after the dot, written"])
+def test_a_name_holding_a_hive_variable_is_known_by_what_comes_before_it(
+        text: str, tables: list[tuple[str, str]]) -> None:
+    """The one that writes it and the one that reads it get the same name, so a run still sends
+    the write first."""
+    assert named(text) == tables
+
+
+# Each is given before the write of mart_dev.b that it reads.
+@pytest.mark.parametrize("reader", [
+    "INSERT OVERWRITE TABLE mart_dev.c SELECT a.x FROM ops.a a, mart_dev.b b WHERE a.x = b.x",
+    "INSERT OVERWRITE TABLE mart_dev.c SELECT a.x FROM ops.a a JOIN mart_dev.b b ON a.x = b.x",
+    "MERGE INTO mart_dev.c c USING mart_dev.b b ON c.x = b.x WHEN MATCHED THEN DELETE",
+], ids=["a comma", "a join", "a merge"])
+@pytest.mark.parametrize("writer", [
+    "INSERT OVERWRITE TABLE mart_dev.b SELECT x FROM ops.d",
+    "MERGE INTO mart_dev.b b USING ops.d d ON b.x = d.x WHEN MATCHED THEN DELETE",
+    "CREATE OR REPLACE VIEW mart_dev.b AS SELECT x FROM ops.d",
+], ids=["an insert", "a merge", "a view"])
+def test_a_write_comes_before_the_statement_that_reads_it(reader: str, writer: str) -> None:
+    given = [(no_note(reader), "reader"), (no_note(writer), "writer")]
+    ordered = toolbox_module("graph").in_order(given)
+    assert [name for _, name in ordered] == ["writer", "reader"]
+
+
+INSERT_AND_READ = ("INSERT OVERWRITE TABLE mart.b SELECT a.x FROM ops.a a, mart.b b "
+                   "WHERE a.x = b.x")
+MERGE_AND_READ = ("MERGE INTO mart.b t USING (SELECT a.x FROM ops.a a JOIN mart.b b "
+                  "ON a.x = b.x) s ON t.x = s.x WHEN MATCHED THEN DELETE")
+
+
+@pytest.mark.parametrize("second", [
+    "INSERT INTO TABLE mart.b SELECT x FROM ops.d", INSERT_AND_READ, MERGE_AND_READ,
+], ids=["then an insert", "then an insert that reads it", "then a merge that reads it"])
+@pytest.mark.parametrize("first", [INSERT_AND_READ, MERGE_AND_READ],
+                         ids=["an insert that reads it", "a merge that reads it"])
+def test_two_writes_of_one_table_are_sent_in_the_order_given(first: str, second: str) -> None:
+    """Whether or not they read that table too: the second may add rows the first would write
+    over. A read after a comma, and a MERGE's write, are told only by sqlglot."""
+    given = [(no_note(first), "first"), (no_note(second), "second")]
+    ordered = toolbox_module("graph").in_order(given)
+    assert [name for _, name in ordered] == ["first", "second"]
+
+
+@pytest.mark.parametrize("last", [["DROP TABLE IF EXISTS mart.staging"],
+                                  ["TRUNCATE TABLE mart.staging"],
+                                  ["TRUNCATE TABLE mart.staging", "DROP TABLE mart.staging"]],
+                         ids=["dropped", "emptied", "emptied, then dropped"])
+@pytest.mark.parametrize("reads", ["ops.a a, mart.staging s WHERE a.x = s.x",
+                                   "ops.a a JOIN mart.staging s ON a.x = s.x"],
+                         ids=["a comma", "a join"])
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+def test_a_staging_table_is_dropped_or_emptied_after_what_reads_it(reads: str,
+                                                                   last: list[str]) -> None:
+    """A run that clears its staging table last keeps that order: cleared first, the staging
+    table would have no rows to read."""
+    texts = ["DROP TABLE IF EXISTS mart.staging",
+             "CREATE TABLE mart.staging AS SELECT x FROM ops.d",
+             f"INSERT OVERWRITE TABLE mart.c SELECT s.x FROM {reads}", *last]
+    ordered = toolbox_module("graph").in_order([(unchecked_hive(text), text) for text in texts])
+    assert [text for _, text in ordered] == texts
+
+
+@pytest.mark.parametrize("clear", ["DROP TABLE mart.staging", "TRUNCATE TABLE mart.staging"],
+                         ids=["dropped", "emptied"])
+@pytest.mark.parametrize("comma_or_join", [",", "JOIN"], ids=["a comma", "a join"])
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+def test_a_staging_table_filled_twice_is_read_after_each_fill(comma_or_join: str, clear: str
+                                                              ) -> None:
+    texts = ["INSERT INTO TABLE mart.staging SELECT x FROM ops.d",
+             f"INSERT OVERWRITE TABLE mart.c SELECT s.x FROM ops.a a {comma_or_join} "
+             "mart.staging s",
+             clear,
+             "INSERT INTO TABLE mart.staging SELECT x FROM ops.e",
+             f"INSERT OVERWRITE TABLE mart.f SELECT s.x FROM ops.a a {comma_or_join} "
+             "mart.staging s",
+             clear]
+    given = [(unchecked_hive(text), str(place)) for place, text in enumerate(texts)]
+    ordered = toolbox_module("graph").in_order(given)
+    assert [place for _, place in ordered] == ["0", "1", "2", "3", "4", "5"]
+
+
+@pytest.mark.filterwarnings("ignore::sqlglot_composer.unchecked.UncheckedNote")
+def test_a_table_dropped_and_made_again_is_read_once_it_is_made() -> None:
+    texts = {"save": "INSERT OVERWRITE TABLE mart.c SELECT x FROM mart.staging",
+             "clear": "DROP TABLE IF EXISTS mart.staging",
+             "stage": "CREATE TABLE mart.staging AS SELECT x FROM ops.d"}
+    given = [(unchecked_hive(text), name) for name, text in texts.items()]
+    ordered = toolbox_module("graph").in_order(given)
+    assert [name for _, name in ordered] == ["clear", "stage", "save"]
