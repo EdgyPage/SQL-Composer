@@ -141,6 +141,8 @@ def _run_the_steps(root: Path, call: str, start_from: str, versions: list[str],
         if check is not None:
             step.broken_before = {name for name, given in check.before.items()
                                   if given.stopped is not None}
+            step.never_worked = {name for name, given in check.before.items()
+                                 if upgrade_proof.was_broken(given.stopped)}
         upgrades.STEPS[version](step)
         if version == "9.0" and check is not None:
             lines += _check_the_tables(step, check)
@@ -221,8 +223,9 @@ def older_conversion_lines(root: Path, tables: list[Table],
     their scripts, or that can't be checked against them, until you settle each, and how many
     they are. Given `query`, it asks for what no script says, the order of a table's columns.
     Only a Project this Upgrade carried to 9 holds what they were converted from, or a log
-    that says one was made again."""
-    if (not any((root / "admin" / "removed").glob("*-upgrade_9.0"))
+    that says one was made again. In any other, `query` still says whether each converted
+    table has its file's columns."""
+    if (query is None and not any((root / "admin" / "removed").glob("*-upgrade_9.0"))
             and not any(ROWS_FROM_BEFORE in row["what"] for row in logged_rows(root))):
         return [], 0
     # onboarding/ imports the Project, which imports this file.
@@ -259,6 +262,8 @@ def _check_the_tables(step: upgrades.Upgrade, check: _TableCheck) -> list[str]:
     changes: list[upgrade_proof.Change] = []
     same = 0
     for name, before in check.before.items():
+        if name in step.left:
+            continue  # nothing that works needs it, and its box says so
         after = upgrade_proof.given_after(step.root, name, check.day, before)
         if after.stopped is not None or before.stopped is not None:
             line = _line_of_a_stop(step, name, before.stopped, after.stopped)

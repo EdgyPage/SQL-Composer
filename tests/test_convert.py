@@ -206,6 +206,24 @@ def test_a_missing_source_needs_query_and_leaves_the_project_unchanged(project: 
     assert tree_but_the_log(project) == before
 
 
+@pytest.mark.parametrize("name", ["ops.2024_runs", "raw.global"])
+def test_a_source_python_cannot_import_is_refused_with_a_view_to_make(
+        project: Path, name: str) -> None:
+    # The table is someone else's, so its own name can't be changed.
+    before = tree_but_the_log(project)
+    source = StandIn(Table(name, columns={"job_id": "bigint", "minutes": "int"}))
+    database, table = name.split(".")
+    script = f"SELECT r.job_id FROM {database}.`{table}` r WHERE r.minutes > 30;"
+
+    with pytest.raises(ValueError, match=name) as refused:
+        onboarding.convert("slow", script, query=source)
+
+    said = " ".join(str(refused.value).split())
+    assert " view" in said
+    assert "Start each part with a letter" not in said
+    assert tree_but_the_log(project) == before
+
+
 def test_a_rename_refusal_names_the_script_table_without_a_batch(project: Path) -> None:
     with pytest.raises(ValueError) as stopped:
         onboarding.convert("slow", HIVE, rename={"reports.unknown": "my_jobs"})
@@ -1165,3 +1183,21 @@ def test_a_file_with_a_byte_order_mark_converts_through_files(
 
     slow = Project(project).table("mart_dev.slow")
     assert compare_hive(slow.logic.preview(), HIVE).ok
+
+
+def test_check_names_a_converted_table_whose_columns_in_the_warehouse_are_others(
+        project: Path, warehouse: StandIn) -> None:
+    # A write goes in by place, so another order puts each value in the wrong column.
+    onboarding.convert("slow", HIVE, query=warehouse)
+    opened = Project(project)
+    as_the_file = {"job_id": "bigint", "minutes": "int"}
+
+    def says_other_columns(held: dict[str, str]) -> bool:
+        query = StandIn(Table("ops.job_events", columns=as_the_file),
+                        Table("mart_dev.slow", columns=held))
+        said = [line for line in str(opened.check(query)).splitlines()
+                if line.startswith("tables/mart_dev/slow.py")]
+        return any("columns are in the order minutes and job_id" in line for line in said)
+
+    assert says_other_columns({"minutes": "int", "job_id": "bigint"})
+    assert not says_other_columns(as_the_file)

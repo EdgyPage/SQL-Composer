@@ -48,7 +48,9 @@ from .sql_builder.core.shared import (counted, escaped_literal, in_words, python
 from .core.tables import Table, Verdict, check_table_reference
 from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook
-from .project_files import BUILDING_BLOCK, SCHEDULED_RUN, found_or_refused, working_folder
+from .project_files import (
+    BUILDING_BLOCK, SCHEDULED_RUN, found_or_refused, python_text, working_folder,
+)
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
     logged_sends, project_on_either_layout,
@@ -67,7 +69,7 @@ from .project_shared import (
     NOT_RECORDED, ProjectReport, is_a_table_name, one_line_message, project_action_call,
     run_for_each_name, table_name_from_file, this_toolbox_version,
 )
-from .table_files import write_reference_sheet
+from .table_files import function_called, values_named, write_reference_sheet
 from .upgrade_driver import (
     older_conversion_lines, other_version_line, put_back_unfinished_upgrade, upgrade_in,
 )
@@ -229,7 +231,7 @@ class Project:
     def tables(self) -> list[Table]:
         """Every table in the Project: the one each `tables/<db>/<table>.py` holds, by its
         Database's folder and then its name. Other files beside them, such as a `.hql`, are
-        not tables."""
+        not tables, and neither is a copy of a table's file under another name."""
         return [self.table(name) for name in table_names_in(self)]
 
     def table(self, name: str) -> Table:
@@ -247,12 +249,20 @@ class Project:
             sys.path.insert(0, str(self.root))
         database, table = split_table_name(name)
         module = importlib.import_module(f"tables.{database}.{table}")
+        relative = table_file_path(name)
+        other_table = ("" if hasattr(module, table)
+                       else _other_table_in(self.root / relative))
+        if other_table:
+            refuse(what=f"{relative} holds {other_table}, and no table {name}.",
+                   why="Each table is the file in its Database's folder, named for it.",
+                   fix=f"To have {other_table}, write its own name. {_WHAT_TO_DO_WITH_A_COPY}",
+                   error=ValueError)
         return getattr(module, table)
 
     def _name_with_a_file(self, name: str) -> str:
         """The table's name as its file spells it, whatever its capitals; refused, naming the
         file looked for, when there is none."""
-        for known in table_names_in(self):
+        for known in map(table_name_from_file, self._files_in_tables()):
             if in_small_letters(known) == in_small_letters(name):
                 return known
         relative = table_file_path(name)
@@ -545,10 +555,11 @@ class Project:
           what goes wrong and the call that makes it again, and each it couldn't check. Once
           made again, its line gives the code that writes its rows again, and stays until
           admin/log.csv holds a write of it: for a History table, the copy of its original that
-          the line prints, or, with no original, the emptying it prints, then a write. A file
+          the line prints, or, with no original, the emptying it prints, then a write. Where
+          the columns changed too, the log must hold the table's drop first. A file
           that says RIGHT_AS_IT_IS = True has none.
-          Those whose script doesn't say the order of their columns are one line, and your
-          `query` settles them;
+          Those whose script doesn't say the order or the types of their columns are one line,
+          and your `query` settles them;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
         - a blank such as <LOCATION> left in a table's settings, or one such as
@@ -557,6 +568,7 @@ class Project:
         - a `.hql` older than its table's `.py` that isn't the table's Hive now;
         - a prod copy edited by hand since `promote()` wrote it;
         - a pasted Toolbox folder that differs from its download;
+        - a file that is a copy of another table's under a new name, which is no table;
         - each table file that doesn't import, or whose `write()` stops with an error before
           it gives its Hive, with the error;
         - tables that read each other in a loop, so none can be written first. A table that
@@ -575,9 +587,11 @@ class Project:
         file, with what to do. One you haven't created yet is no problem. A file that doesn't
         import is one of the lines, and the other tables are still checked.
 
-        For each converted table whose script doesn't say the order of its columns, it sends
-        DESCRIBE of the original, once, keeps the answer in `admin/removed/`, and checks that
-        table too.
+        For each converted table whose script doesn't say the order or the types of its
+        columns, it sends DESCRIBE of the original, once, keeps the answer in
+        `admin/removed/`, and checks that table too. It sends DESCRIBE of each converted table
+        as well, and says where the warehouse has other columns than its file, or the same in
+        another order: a write puts each value in a column by its place.
 
         For a new source column, the suggested change is optional. To carry it to
         Saved tables, leave the local file alone and use the two cells this prints. The Project
@@ -617,7 +631,7 @@ class Project:
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE) + converted_lines
                  + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
                  + saved_tables.edited_prod_copy_lines(self.root)
-                 + import_lines + unbuilt_and_loop_lines
+                 + self._copied_file_lines() + import_lines + unbuilt_and_loop_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
@@ -642,7 +656,7 @@ class Project:
         lines = []
         for block in dict.fromkeys(blocks):
             relative = block.relative_to(self.root).as_posix()
-            text = block.read_text(encoding="utf-8")
+            text = python_text(block)
             lines += [_blank_line(relative, number, blank)
                       for number, blank in _blanks_in_code(text, template_blanks)]
         return lines
@@ -754,11 +768,27 @@ class Project:
             verdict.lines += column_changes.source_suggestions(self.root, table, answers[0])
         return verdict
 
-    def _table_files(self) -> list[Path]:
-        """Each table's file, `tables/<db>/<table>.py`, by its Database's folder and then its
-        name. A file of yours in a Table folder from before 9 is no table."""
+    def _files_in_tables(self) -> list[Path]:
+        """Each file where a table's belongs, `tables/<db>/<table>.py`, by its Database's folder
+        and then its name. A file of yours in a Table folder from before 9 is none."""
         return [path for path in sorted((self.root / TABLES).glob("*/*.py"))
                 if path.name != "__init__.py" and not _is_left_in_a_table_folder(path)]
+
+    def _table_files(self) -> list[Path]:
+        """Each table's file, but for a copy of another table's, which is no table of its
+        own."""
+        return [path for path in self._files_in_tables() if not _other_table_in(path)]
+
+    def _copied_file_lines(self) -> list[str]:
+        """A line for each file named as a table's that holds another table."""
+        lines = []
+        for path in self._files_in_tables():
+            other_table = _other_table_in(path)
+            if other_table:
+                lines.append(f"{path.relative_to(self.root).as_posix()} holds {other_table}, "
+                             f"not {table_name_from_file(path)}, so the Project makes no table "
+                             f"of it. {_WHAT_TO_DO_WITH_A_COPY}")
+        return lines
 
     def write_decision(self, table: str, name: str, value: object) -> None:
         """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
@@ -1007,6 +1037,29 @@ def _is_left_in_a_table_folder(path: Path) -> bool:
         return False
     text = path.read_text(encoding="utf-8", errors="replace")
     return f"{path.parent.name}.{path.stem}" not in text
+
+
+# What to do with a copy of a table's file under another name.
+_WHAT_TO_DO_WITH_A_COPY = (
+    "If you don't need the file, move it out of tables/. To make it a table of its own, rename "
+    "the table in it, its variable and the name in SavedTable(...) or Table(...), as the file "
+    "is named.")
+
+
+def _other_table_in(path: Path) -> str:
+    """The table a file holds in place of the one it is named for, as a copy of another
+    table's file does; "" where it holds its own, or none whose name is written out."""
+    own = table_name_from_file(path)
+    text = python_text(path)
+    if re.search(rf"(?<![\w.]){re.escape(own)}(?!\w)", text, re.IGNORECASE):
+        return ""
+    tree = _parsed_or_none(text)
+    for _, value in [] if tree is None else values_named(tree):
+        if isinstance(value, ast.Call) and function_called(value) in ("Table", "SavedTable"):
+            for argument in value.args[:1]:
+                if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+                    return argument.value
+    return ""
 
 
 def table_file_path(name: str) -> str:

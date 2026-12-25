@@ -121,6 +121,12 @@ def _upgrade(root: Path) -> str:
         return repr(Project(root).upgrade())
 
 
+def _overwrite(file: str) -> dict[str, str]:
+    """The answers for a table an older convert made, its script carried beside it by the
+    Upgrade (toolbox-9-build ticket 86)."""
+    return {file: "overwrite", file.replace(".py", ".original.hql"): "overwrite"}
+
+
 def _file_of(name: str) -> str:
     return f"tables/{name.replace('.', '/')}.py"
 
@@ -797,7 +803,7 @@ def test_a_table_that_was_right_has_no_line_of_its_rows(project: Path) -> None:
     with contextlib.redirect_stdout(io.StringIO()):
         onboarding.convert(
             "right_day", file=str(script), query=_query_of("right_day").query,
-            overwrite={_file_of(_dev("right_day")): "overwrite"})
+            overwrite=_overwrite(_file_of(_dev("right_day"))))
     assert _file_of(_dev("right_day")) not in _lines(project)
 
 
@@ -882,7 +888,7 @@ def test_right_as_it_is_holds_for_a_file_that_writes_the_same(project: Path) -> 
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             onboarding.convert(table, file=str(script), query=_query_of(table).query,
-                               overwrite={_file_of(_dev(table)): "overwrite"})
+                               overwrite=_overwrite(_file_of(_dev(table))))
         assert (SETTLED in path.read_text(encoding="utf-8")) == is_carried
         which = "carried over from the file before" if is_carried else "not carried over"
         assert SETTLED in _said_of(printed.getvalue(), which)

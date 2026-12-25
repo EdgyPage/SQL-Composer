@@ -1408,6 +1408,16 @@ def test_to_9_keeps_a_whole_reference_import_distinct_from_a_parameter(
         assert source is jobs and value == "today"
 
 
+def _import_in_a_table(copy: Path, name: str) -> None:
+    """Have a table need building_blocks/reads_jobs.py: a block that nothing needs is left with
+    a box (toolbox-9-build ticket 86)."""
+    notebook = copy / "tables/mart__team_day/mart__team_day.ipynb"
+    texts = [text for _, text in notebooks.read_cells(notebook)]
+    [number] = [number for number, text in enumerate(texts, 1) if text.startswith("# logic")]
+    notebooks.write_cell_text(notebook, number, texts[number - 1]
+                              + f"\nfrom building_blocks.reads_jobs import {name}\n")
+
+
 def test_to_9_refuses_an_ambiguous_database_name_before_rewriting_a_local_name(
         starter_at_8_13: Path) -> None:
     copy = starter_at_8_13
@@ -1415,6 +1425,7 @@ def test_to_9_refuses_an_ambiguous_database_name_before_rewriting_a_local_name(
     block.write_text("from references import ops\n\njobs = ops.jobs\n\n"
                      "def helper(ops: object) -> object:\n    return ops.jobs\n",
                      encoding="utf-8")
+    _import_in_a_table(copy, "helper")
     before = tree_state(copy)
     with pytest.raises(ValueError, match="ops names both"):
         _run_to_9(copy)
@@ -1451,6 +1462,7 @@ def test_to_9_refuses_a_database_read_without_a_table_name_before_writing(
     block.write_text(f"{statement}\n\n"
                      "def get_table() -> object:\n"
                      f"    return getattr({database}, 'jobs')\n", encoding="utf-8")
+    _import_in_a_table(copy, "get_table")
     before = tree_state(copy)
     with pytest.raises(ValueError) as stopped:
         _run_to_9(copy)
@@ -1916,30 +1928,32 @@ def test_to_9_keeps_multiline_hive_and_its_failed_call_in_one_log_entry(
     assert datetime.datetime.fromisoformat(entry["when"]) == NOW
 
 
-@pytest.mark.parametrize(("name", "bad_entry", "reason"), [
-    ("sent.csv", "2026-09-25 08:00:00,write,mart.team_day\n", "is incomplete"),
-    ("sent.csv", "no time,write,mart.team_day,first.py\n", "local day and time"),
-    ("admin_log.md", "\n## 2026-09-25 08:00:00, Project action\n\n- Call: `project.start()`\n",
-     "a Script line followed by a Result line"),
-    ("log.csv", "when,kind,table,what\n2026-09-25T08:00:00,action,ops.jobs\n", "is incomplete"),
-    ("log.csv", "my,own,unrelated,columns\n", "when, kind, table and what in that order"),
-    ("admin_log.md", "\n````sql\nSELECT 1\n",
-     "log needs ```` on a line of its own after the Hive"),
+@pytest.mark.parametrize(("name", "bad_entry"), [
+    ("sent.csv", "2026-09-25 08:00:00,write,mart.team_day\n"),
+    ("sent.csv", "no time,write,mart.team_day,first.py\n"),
+    ("admin_log.md", "\n## 2026-09-25 08:00:00, Project action\n\n- Call: `project.start()`\n"),
+    ("log.csv", "when,kind,table,what\n2026-09-25T08:00:00,action,ops.jobs\n"),
+    ("log.csv", "my,own,unrelated,columns\n"),
+    ("admin_log.md", "\n````sql\nSELECT 1\n"),
 ], ids=["missing-script", "bad-time", "incomplete-call", "missing-what", "wrong-header",
         "unclosed-code-block"])
-def test_to_9_refuses_a_damaged_log_before_changing_the_project(
-        starter_at_8_13: Path, name: str, bad_entry: str, reason: str) -> None:
+def test_to_9_goes_on_past_a_damaged_log_keeping_it_with_a_box(
+        starter_at_8_13: Path, name: str, bad_entry: str) -> None:
+    # No table and no Scheduled run needs a log of 8.x (toolbox-9-build ticket 86).
     copy = starter_at_8_13
+    with (copy / "admin/sent.csv").open("a", encoding="utf-8") as log:
+        log.write("2026-09-24 08:00:00,write,mart.team_day,first.py\n")
     with (copy / "admin" / name).open("a", encoding="utf-8") as log:
         log.write(bad_entry)
-    before = tree_state(copy)
+    damaged = (copy / "admin" / name).read_bytes()
     limit = csv.field_size_limit()
-    with pytest.raises(ValueError, match=re.escape(name)) as refused:
-        _run_to_9(copy)
-    assert reason in str(refused.value)
-    assert "unrelated file, move it to an unused path" in str(refused.value)
-    assert "compare it with a backup" in str(refused.value)
-    assert tree_state(copy) == before
+
+    step = _run_to_9(copy)
+
+    assert (step.archive / "admin" / name).read_bytes() == damaged
+    assert any(f"admin/{name}" in box for box in step.boxes)
+    assert "write: first.py" in [row["what"] for row in _log_of_9(copy)
+                                 if row["when"] == "2026-09-24 08:00:00"]
     assert csv.field_size_limit() == limit
 
 
@@ -2277,7 +2291,9 @@ def test_upgrade_to_9_records_one_action_and_one_lineage_change_without_running_
     assert not (copy / "warehouse_called").exists()
     rows = _log_of_9(copy)
     assert len([r for r in rows if r["kind"] == "sent"]) == len(sends)
-    calls = [r for r in rows if r["kind"] == "action"]
+    # What the Upgrade says of a prod copy is a line of its own (ticket 86).
+    calls = [r for r in rows if r["kind"] == "action"
+             and not r["what"].startswith("promote: project.upgrade() carried ")]
     assert list(calls[0].values()) == prior
     assert len(calls) == actions + 2
     assert "upgrade" in calls[-1]["what"].lower()
@@ -2416,7 +2432,7 @@ def test_to_9_leaves_an_indirect_load_as_it_is(intermediate_at_8_13: Path, code:
     step = _run_to_9(intermediate_at_8_13)
 
     assert helper.read_text(encoding="utf-8") == code
-    assert step.boxes == []
+    assert not [box for box in step.boxes if "work.py" in box]
 
 
 @pytest.mark.parametrize(("place", "code"), [
@@ -2591,6 +2607,10 @@ def test_upgrade_to_9_leaves_jupyters_copies_alone_and_marks_none(
     logs = {name: [row["what"] for row in _log_of_9(root)] for name, root in upgraded.items()}
     assert logs["with_copies"] == logs["without"]
     yours, copies = _your_files_and_jupyters_copies(upgraded["with_copies"])
+    # Those of an old Table folder with nothing else left in it go with its notebook
+    # (toolbox-9-build ticket 86).
+    copies = {re.sub(r"^admin/removed/[^/]*-upgrade_9\.0/", "", path): digest
+              for path, digest in copies.items()}
     expected, _ = _your_files_and_jupyters_copies(upgraded["without"])
     # The log's last row holds the second each Upgrade ran in.
     del yours["admin/log.csv"], expected["admin/log.csv"]

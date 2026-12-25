@@ -16,6 +16,7 @@ import itertools
 import os
 import shutil
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -27,6 +28,7 @@ import sqlglot_composer
 from sqlglot_composer import project, to_hive, upgrade_driver
 
 notebooks = toolbox_module("notebooks")
+upgrade_admin = toolbox_module("upgrade_admin")
 upgrades = toolbox_module("upgrades")
 PROJECT_MODULES = upgrading.PROJECT_MODULES
 MARK = "# UPGRADE 9.0: "
@@ -265,6 +267,26 @@ def test_putting_back_a_killed_upgrade_keeps_the_later_lines_of_an_8_x_log(
 # --- An installed package named tables --------------------------------------------------------
 
 
+def test_putting_back_a_killed_upgrade_is_quick_beside_a_year_of_sends(tmp_path: Path) -> None:
+    # 10,000 sends took 15 s and 20,000 took a minute, with nothing printed meanwhile.
+    start = datetime.datetime(2025, 12, 1)
+    times = [start + datetime.timedelta(minutes=45 * number) for number in range(10_000)]
+    sends = [(f"{when}", "write", f"mart.table_{number % 55}", "daily.ipynb")
+             for number, when in enumerate(times)]
+    (tmp_path / "admin").mkdir()
+    (tmp_path / "admin/sent.csv").write_text("time,kind,tables,script\n" + "".join(
+        f"{','.join(send)}\n" for send in sends), encoding="utf-8")
+    copied = [f"{when},sent,{table},write: {script}" for when, _, table, script in sends]
+    later = "2026-12-24 06:00:00,sent,mart.job_day,INSERT OVERWRITE TABLE mart.job_day"
+    log = "\n".join(["when,kind,table,what", *copied, later, ""]).encode("utf-8")
+
+    began = time.perf_counter()
+    kept = upgrade_admin.log_with_sends_since(tmp_path, None, log)
+
+    assert time.perf_counter() - began < 5
+    assert kept.decode("utf-8").splitlines() == ["when,kind,table,what", later]
+
+
 @pytest.fixture
 def installed_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An installed package imported as `tables`, as PyTables is, last on Python's path."""
@@ -465,12 +487,15 @@ def test_a_mark_goes_above_the_whole_statement(
 
 def test_a_mark_on_overwrite_true_goes_above_the_whole_statement(
         starter: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    code = 'report = \\\n    convert("daily", overwrite=True)'
+    # 9's own mark, as 8.13's gave an answer 9 refuses (ticket 86).
+    code = 'report = \\\n    project.convert("daily", overwrite=True)'
     script = starter / "convert_daily.py"
-    script.write_text(code + "\n", encoding="utf-8")
+    top = "from sqlglot_composer import project"
+    script.write_text(f"{top}\n{code}\n", encoding="utf-8")
     upgrading._upgrade_with_9(starter, monkeypatch)
-    mark, *kept = script.read_text(encoding="utf-8").splitlines()
-    assert mark.startswith("# UPGRADE 8.13: ")
+    first, mark, *kept = script.read_text(encoding="utf-8").splitlines()
+    assert first == top
+    assert mark.startswith(MARK)
     assert kept == code.splitlines()
 
 
@@ -525,7 +550,8 @@ def test_your_file_in_an_old_table_folder_is_no_table_and_is_in_the_checklist(
     (starter / notes).write_text("LATEST = 'checked in May'\n", encoding="utf-8")
     upgrading._upgrade_with_9(starter, monkeypatch)
     assert names_of_tables_that_open(starter) == STARTER_TABLES
-    assert notes.as_posix() in checklist_of_9(starter)
+    boxes = [line for line in checklist_of_9(starter).splitlines() if line.startswith("- [ ] ")]
+    assert any(notes.as_posix() in box for box in boxes)
     assert "mart__daily_job_runs.notes" not in checklist_of_9(starter)
     with project_on_the_path(starter, PROJECT_MODULES):
         assert "notes.py doesn't import" not in repr(project.Project(starter).check())

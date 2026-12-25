@@ -11,9 +11,13 @@ import pandas as pd
 from .. import project, saved_tables
 from ..core import describe
 from ..core.refusals import need_warehouse_call, refuse
-from ..sql_builder.core.shared import counted, escaped_literal, python_literal, split_table_name
+from ..sql_builder.core.shared import (
+    counted, escaped_literal, in_words, python_literal, split_table_name,
+)
+from ..core.tables import TABLE_NAME
 from ..decision_types import location_under
 from ..project_databases import database_name, file_format_of, location_root
+from ..project_files import is_importable, view_to_make
 from .files import (
     archive_replaced, files_answered_overwrite, files_to_write, project_file, project_folder,
     put_back_written_files, record_lineage, table_path, write_file,
@@ -26,7 +30,8 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
 
     For a source you read from the warehouse, pass your query function itself. It takes
     Hive text and returns a pandas DataFrame. For example, add_table("ops.job_events", query)
-    uses DESCRIBE to write the columns and types to tables/ops/job_events.py. A Partition
+    uses DESCRIBE to write the columns and types to tables/ops/job_events.py. If Python can't
+    import the table by its name, such as raw.global, add a view of it instead. A Partition
     is a slice of rows, such as one day's events. For a partitioned table, add_table prints
     how many Partitions the warehouse lists with SHOW PARTITIONS. It also prints which column
     looks like the Key by its name, or that none does.
@@ -46,6 +51,8 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
         arguments += ", query"
     call = f"add_table({arguments})"
     root = project_folder(call)
+    if query is not None:
+        check_sources_import([name], "add the view in the table's place")
     relative = table_path(name)
     choices = files_to_write(root, [relative], overwrite, call)
     path = root / relative
@@ -75,6 +82,22 @@ def add_table(name: str, query: Callable[[str], pd.DataFrame] | None = None, *,
         decisions = project.open_decision_lines(path, relative)
         lineage = record_lineage(files, f"{relative} add_table()")
     print("\n".join([*written, *lines, *decisions, *lineage]))
+
+
+def check_sources_import(names: list[str], next_step: str) -> None:
+    """Refuse a source Python can't import by its name, naming each. Someone else's table keeps
+    its name, so the way is a view of it with another; `next_step` says what to do with it."""
+    refused = [name for name in names if isinstance(name, str) and TABLE_NAME.fullmatch(name)
+               and not is_importable(name)]
+    if not refused:
+        return
+    views = [view_to_make(name)[1] for name in refused]
+    refuse(what=f"Python can't import a table named {in_words(refused, 'or')}.",
+           why="Each source has a file in tables/, imported by the table's own name, and a "
+           "name in Python can't start with a digit or be one of its own words, such as "
+           "global.",
+           fix="Make a view of it with another name, in a Database you can write to, and "
+           f"{next_step}:\n    " + "\n    ".join(views), error=ValueError)
 
 
 def _saved_table_text(root: Path, name: str) -> str:

@@ -21,7 +21,9 @@ call, your tables' logic unchanged.
 - If you skipped versions, copy in the newest and upgrade once: `project.upgrade()` runs each
   version's step in turn.
 - If a scheduler runs your Scheduled runs, upgrade as any other: an Upgrade never moves, renames
-  or deletes a file under `scheduled_runs/`, and each runs as it is.
+  or deletes a file under `scheduled_runs/`, and each runs as it is. If a scheduler runs a
+  table's `.hql` by its path, change the path there after step 4: 9 keeps each beside its
+  table's file, and one box of the checklist lists every old path with its new one.
 - If you have no Project yet, do [Start a Project](#start_a_project) instead.
 
 ## Steps
@@ -83,6 +85,11 @@ line differs, it stops, names the table and shows the line, so no table starts t
 rows without a word. If it couldn't compare one, as when its write asks the warehouse for a day,
 it says which: read that table's Hive once.
 
+It stops only for a file that a table or a Scheduled run needs and that it can't carry, such as
+one that reads raw.global, a table whose name Python can't import. It names every such file at
+once, each with what to do. Any other file it can't read, such as an old copy or a Template
+nobody filled in, stops nothing: the file is left as it was and gets a box in the checklist.
+
 If a step fails, it puts the Project's files back as they were, and says why. If the kernel dies
 partway, run it again: it puts them back, then upgrades.
 
@@ -95,7 +102,8 @@ such as admin/upgrade_8.12.md, then admin/upgrade_9.0.md. **Done for you** lists
 wrote, moved or archived. **For you to do** has a box for each change only you can make, at a
 line marked `# UPGRADE <version>:`. Make the change, delete the mark, and tick the box.
 `project.check()` names each mark left. A line of a Scheduled run gets a box and no mark, as the
-Upgrade changes only imports in those files.
+Upgrade changes only imports in those files. So does a file nothing uses: its box says why it
+was left, and where it is. Delete the file if you don't need it, or do what the box says.
 
 A box can also name a table you converted with an older Toolbox. Some scripts came out wrong:
 the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade
@@ -156,8 +164,8 @@ notebooks to fill in for each job:
   too, it has one line more, which imports yours again below the star. A new run imports each
   table from its file instead. [Schedule a run](#schedule_a_run) shows how to add the loop to a
   run made before 8.13.
-- Commit admin/log.csv and admin/project_version.txt with the rest. Each run adds a line to the
-  log for each Statement it sends. Without the log it still sends, and warns once.
+- Each run adds a line to admin/log.csv for each Statement it sends. Without the log it still
+  sends, and warns once.
 
 Done when you have found one of your own tables' files. Then step 7.
 
@@ -177,7 +185,43 @@ Lineage state: no change since the last recording.
 >>> Path("tables/mart_dev/team_days.hql").read_text(encoding="utf-8") == text
 True
 
-Done when nothing below that comment changed. Then check it worked, below.
+Done when nothing below that comment changed. Then step 8.
+
+### 8. Commit it
+
+Goal: the upgraded Project in Git, whole, so that a colleague, or the computer your scheduler
+runs on, gets all of it.
+
+- Commit every file the Upgrade wrote, moved or took out, in `tables/`, `building_blocks/`,
+  `scheduled_runs/`, `sqlglot_composer/` and `admin/`. That includes admin/log.csv,
+  admin/project_version.txt and `admin/removed/`, which `project.check()` reads to name each
+  table an older convert got wrong.
+- If Git on Windows says `Filename too long`, run `git config core.longpaths true` in the
+  Project's folder, then add the files again: the paths in admin/removed/ are longer than the
+  old ones.
+
+Done when `git status` lists nothing. Then check it worked, below. If something you need
+doesn't work in 9, go back, as the next part says.
+
+### To go back, only if you need to
+
+Goal: the Project as it was, on the Toolbox it had. Copy anything you wrote since the Upgrade to
+another folder first: going back takes it out.
+
+Put your files back in the one way that fits what you did in step 1 and since:
+
+- If you committed the Project in step 1 and nothing since, run `git restore .` in its folder.
+  That alone leaves 9's new files, which stop 8.x and your next Upgrade. Run `git clean -nd` to
+  list them, read the list, then run `git clean -fd` to delete them.
+- If you committed the Project in step 1, and the Upgrade too, run `git revert` with the
+  Upgrade's commit.
+- If you copied the folder in step 1, put the copy in the Project's place.
+
+Then, whichever you did, delete the `sqlglot_composer` folder, copy in the older download's,
+whole, and restart the kernel of each open notebook.
+
+Done when sqlglot_composer/version.txt and admin/project_version.txt hold the same older
+version.
 
 ## Check it worked
 

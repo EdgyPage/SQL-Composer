@@ -16,12 +16,17 @@ from __future__ import annotations
 import contextlib
 import csv
 import datetime
+import io
+import keyword
+import os
 import shutil
+import tokenize
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from .core.refusals import refuse
+from .sql_builder.core.shared import split_table_name
 
 # A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
 # file's name holds it, such as 20261022-093000.
@@ -108,16 +113,64 @@ def files_under(folder: Path, pattern: str = "*") -> list[Path]:
                   and COPY_FOLDERS.isdisjoint(path.relative_to(folder).parts))
 
 
+def _is_other_code(folder: Path) -> bool:
+    """Whether a folder holds code that isn't the Project's own: a hidden one, a Python
+    environment, the libraries installed in one, or a Toolbox, whatever the folder's name."""
+    if folder.name.startswith(".") or folder.name in ("site-packages", *COPY_FOLDERS):
+        return True
+    version = folder / "version.txt"
+    return (folder / "pyvenv.cfg").is_file() or (
+        version.is_file() and version.read_bytes().startswith(b"sqlglot Composer "))
+
+
+def code_files(root: Path) -> list[Path]:
+    """Each .py file and notebook of the Project's own, sorted: _is_other_code's folders are
+    never opened, as an environment kept in the Project can hold thousands of files."""
+    found = []
+    for place, folders, files in os.walk(root):
+        folders[:] = [name for name in folders if not _is_other_code(Path(place, name))]
+        found += [Path(place, name) for name in files if name.endswith((".py", ".ipynb"))]
+    return sorted(found)
+
+
 # How each file a Saved table can have beside the others ends, in tables/<db>/ (Toolbox 9):
 # its Python file, the Hive and Hivevars export() writes, the original convert read, and
 # compare's report. remove() moves them all, and convert those a new conversion replaces.
 TABLE_FILE_ENDS = (".py", ".hql", ".hivevars", ".original.hql", ".compare.md")
 
 
+# The first line of an .original.hql whose names have no Database: which one they are in. The
+# Database travels with the original, even when the user keeps the old Python file.
+ORIGINAL_DATABASE = "-- sqlglot_composer original database = "
+
+
 def table_stem(name: str) -> str:
     """A table's name as its files and folders are named, mart__daily_runs for
     mart.daily_runs."""
     return name.replace(".", "__", 1)
+
+
+def table_name_of_stem(stem: str) -> str:
+    """The table a file's or a folder's name says it holds: mart.daily_runs for
+    mart__daily_runs."""
+    return stem.replace("__", ".", 1)
+
+
+def is_importable(name: str) -> bool:
+    """Whether Python can import a table by its name: not raw.global, whose table is one of
+    Python's own words, nor ops.2024_runs, which starts with a digit."""
+    return all(part.isidentifier() and not keyword.iskeyword(part)
+               and not (part.startswith("__") and part.endswith("__"))
+               for part in split_table_name(name))
+
+
+def view_to_make(name: str) -> tuple[str, str]:
+    """For someone else's table whose name Python can't import: a view's name in its place,
+    raw.t_global for raw.global, and the Hive that makes the view."""
+    database, table = split_table_name(name)
+    holds_the_view = database if is_importable(f"{database}.t_{table}") else "<database>"
+    view = f"{holds_the_view}.t_{table}"
+    return view, f"CREATE VIEW {view} AS SELECT * FROM `{database}`.`{table}`;"
 
 
 def table_notebook(stem: str) -> str:
@@ -145,9 +198,10 @@ def table_references(root: Path) -> list[Path]:
 
 
 @contextlib.contextmanager
-def open_csv_log(path: Path) -> Iterator[TextIO]:
-    """Read a CSV log whose Hive can exceed the CSV reader's limit for one field."""
-    with path.open(encoding="utf-8-sig", newline="") as log:
+def open_csv_log(path: Path, errors: str = "strict") -> Iterator[TextIO]:
+    """Read a CSV log whose Hive can exceed the CSV reader's limit for one field. `errors` is
+    what to do with a byte that isn't UTF-8, as open() takes it."""
+    with path.open(encoding="utf-8-sig", errors=errors, newline="") as log:
         previous = csv.field_size_limit(LONGEST_FIELD)
         try:
             yield log
@@ -162,13 +216,15 @@ class Registry:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        with open(root / REGISTRY, encoding="utf-8", newline="") as registry:
-            self.rows = list(csv.DictReader(registry))
+        with open_csv_log(root / REGISTRY, errors="replace") as registry:
+            # A line Git left around a conflict has no such columns.
+            self.rows = [row for row in csv.DictReader(registry)
+                         if row.get("kind") and row.get("table")]
 
     def in_force(self, kind: FileKind) -> list[str]:
         """The names it lists for `kind`, not marked removed, oldest first."""
         return [row["table"] for row in self.rows
-                if row["kind"] == kind.kind and not row["removed_at"]]
+                if row["kind"] == kind.kind and not row.get("removed_at")]
 
     def listed(self, kind: FileKind, name: str) -> bool:
         """Whether it lists `kind` for `name`, not marked removed."""
@@ -240,6 +296,31 @@ def put_back_if_refused(root: Path, parts: tuple[str, ...] = PROJECT_PARTS) -> I
     except BaseException:
         before.put_back()
         raise
+
+
+class PythonFile(NamedTuple):
+    """A .py file's text, its lines ended as the file ends them, and its encoding."""
+
+    text: str
+    encoding: str
+
+
+def read_python(path: Path) -> PythonFile | None:
+    """A .py file as Python reads it, in the encoding its first lines name, or UTF-8; None
+    for one Python can't read, such as one saved in another encoding that it doesn't name."""
+    data = path.read_bytes()
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+        return PythonFile(data.decode(encoding), encoding)
+    except (SyntaxError, UnicodeDecodeError):
+        return None
+
+
+def python_text(path: Path) -> str:
+    """A .py file's text, its lines ended \\n, or nothing where it isn't there or Python can't
+    read it."""
+    file = read_python(path) if path.is_file() else None
+    return "" if file is None else file.text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def file_text(path: Path) -> str:

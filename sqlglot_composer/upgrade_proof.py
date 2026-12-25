@@ -241,16 +241,38 @@ def _toolbox_of_8(root: Path) -> Iterator[None]:
 def given_before(root: Path, day: datetime.date) -> dict[str, TableGiven]:
     """What each table of the 8.x Project at `root` gives, by its name, on one day, its Table
     reference and its logic cell each run on its own, as 8.x's project.load ran them; and what
-    each Building block gives, by its path."""
+    each Building block, and each file of yours in references/, gives, by its path. A Table
+    notebook whose Table reference 9 can't carry is there by its path, with only what stopped
+    it, if anything did: to_9 says what becomes of it."""
     given = {}
-    for stem, name in upgrade_tables.reference_names(root).items():
+    references = upgrade_tables.read_references(root)
+    for stem, name in references.names.items():
         with as_a_new_process(root), _toolbox_of_8(root), _held_still(day):
             given[name] = _given_in_8(root, stem, name)
-    for path in project_files.files_under(root / project_files.BUILDING_BLOCK.folder, "*.py"):
+    for stem in references.not_carried:
+        notebook = project_files.table_notebook(stem)
+        if (root / notebook).is_file():
+            with as_a_new_process(root), _toolbox_of_8(root), _held_still(day):
+                stopped = _what_stops_loading(root, project_files.table_name_of_stem(stem))
+            given[notebook] = TableGiven({}, {}, set(), stopped)
+    blocks = [path for path in project_files.table_references(root)
+              if path.stem not in references.names | references.not_carried]
+    blocks += project_files.files_under(root / project_files.BUILDING_BLOCK.folder, "*.py")
+    for path in blocks:
         block = path.relative_to(root).as_posix()
         with as_a_new_process(root), _toolbox_of_8(root), _held_still(day):
             given[block] = _given_by_block(root, block)
     return given
+
+
+def _what_stops_loading(root: Path, name: str) -> BaseException | None:
+    """What stops 8.x's project.load from reading a table's logic, such as a logic cell nobody
+    filled in; None where it reads it."""
+    try:
+        table_logic.load(name, root)
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - it may be the user's own
+        return error
+    return None
 
 
 def _given_by_block(root: Path, block: str) -> TableGiven:
@@ -289,7 +311,7 @@ def _given_in_8(root: Path, stem: str, name: str) -> TableGiven:
         table_logic.run_logic(root, f"import {module}", "upgrade")
         reference = dict(vars(sys.modules[module]))
         if notebook.is_file():
-            source = upgrade_tables.notebook_logic(notebook, root)
+            source = _logic_or_nothing(notebook, root)
             logic = table_logic.run_logic(root, source, f"{project_files.LOGIC_OF}{name}")
     # Whatever stops the table's files, it stopped them before this Upgrade.
     except (Exception, SystemExit) as error:  # noqa: BLE001
@@ -300,6 +322,17 @@ def _given_in_8(root: Path, stem: str, name: str) -> TableGiven:
     reads = upgrade_tables.names_read(source, name) - {"TAGS"} if source else set()
     values.update({each: value_text(logic[each]) for each in reads if each in logic})
     return TableGiven(_hive_given(logic), values, reads)
+
+
+def _logic_or_nothing(notebook: Path, root: Path) -> str:
+    """A Table notebook's logic, or nothing for one 8.x couldn't run either: only its Table
+    reference is carried then, so only that is compared."""
+    try:
+        return upgrade_tables.notebook_logic(notebook, root)
+    except upgrade_tables.CannotCarry as stop:
+        if stop.was_broken:
+            return ""
+        raise
 
 
 def given_after(root: Path, name: str, day: datetime.date, before: TableGiven) -> TableGiven:
@@ -441,16 +474,24 @@ def what_changed(name: str, before: TableGiven, after: TableGiven) -> list[Chang
 
 def is_the_upgrades(old: BaseException | None, new: object) -> bool:
     """Whether what stops the new file, `new`, is the Upgrade's doing, given what stopped the
-    old one: nothing did, or a name 9 took out of the Toolbox, or only the closed warehouse,
-    which isn't what stops the new one."""
+    old one, None for nothing: the old one worked in 8.x."""
     if not isinstance(new, BaseException) or uses_the_warehouse(new):
         return False
+    return not was_broken(old)
+
+
+def was_broken(old: BaseException | None) -> bool:
+    """Whether what stopped a table's old files, or a Building block's, stopped them in 8.x too:
+    not a name 9 took out of the Toolbox, nor the closed warehouse, nor what the Upgrade alone
+    can't read."""
     if old is None or uses_the_warehouse(old):
-        return True
+        return False
+    if isinstance(old, upgrade_tables.CannotCarry):
+        return old.was_broken
     module = getattr(old, "obj", None)
     missing = old.name if isinstance(old, ImportError) else getattr(module, "__name__", "")
     is_the_toolboxs = isinstance(old, ImportError) or isinstance(module, ModuleType)
-    return is_the_toolboxs and str(missing).split(".")[0] == __package__
+    return not (is_the_toolboxs and str(missing).split(".")[0] == __package__)
 
 
 def _lines_apart(old: str, new: str) -> tuple[str, str]:

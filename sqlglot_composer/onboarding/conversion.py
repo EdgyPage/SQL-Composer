@@ -25,11 +25,11 @@ from ..sql_builder.core.shared import (
 from ..core.tables import FILE_FORMATS, PURGE, table_node
 from ..sql_builder.core.writing import hive_text
 from ..project import NO_SUCH_TABLE, in_small_letters
-from ..project_files import TABLE_FILE_ENDS
+from ..project_files import ORIGINAL_DATABASE, TABLE_FILE_ENDS
 from ..lineage.project_lineage import table_files
 from ..project_shared import one_line_message
 from ..running import to_hive
-from .adding import source_from_warehouse, source_text
+from .adding import check_sources_import, source_from_warehouse, source_text
 from .carried import (
     Carried, FileBefore, LogicToday, carry_over, file_before, lines_of, logic_today,
 )
@@ -506,7 +506,10 @@ def _lines_of_other_columns(root: Path, ordered: list[BatchStatement], names: di
 
 
 def _source_files_to_add(root: Path, sources: list[str], names: dict[str, str]) -> list[str]:
-    """Each source's file the Project hasn't yet. Refused where a new table has its name."""
+    """Each source's file the Project hasn't yet. Refused where a new table has its name, or
+    Python can't import it by its own."""
+    check_sources_import(sources, "convert a copy of your script that reads the view in its "
+                         "place")
     paths = []
     for source in sources:
         relative = table_path(source)
@@ -711,8 +714,7 @@ def _pivot_filter_lines(pieces: list[BatchStatement], table: str) -> str:
 _WHAT_HAPPENED = "What happened:"
 _HIVE_REFUSES = "Hive 3 refuses as an unsafe compare"
 
-# The Database travels with the original, even when the user keeps the old Python file.
-ORIGINAL_DATABASE = "-- sqlglot_composer original database = "
+# A Database's name in the line above an original.
 DATABASE_WORD = re.compile("[A-Za-z0-9_]+")
 
 

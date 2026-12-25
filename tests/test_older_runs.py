@@ -797,7 +797,6 @@ LEFT_ALONE = {
     "a line starting with %": 'print("writing %s"\n      % "daily")',
     "one line": "import sys; from sqlglot_composer import project, run_execute",
     "another language": "%%bash\necho done",
-    "a table since removed": 'project.load("mart.gone").write()',
     "a name in the way": "def go(project):\n    return project.load",
 }
 
@@ -825,6 +824,17 @@ def test_a_cell_python_cant_read_stays_and_gets_a_box(old: Path, cell: str, said
     assert (old / "scheduled_runs/odd/odd.ipynb").read_bytes() == before
     assert any(box.startswith("scheduled_runs/odd/odd.ipynb, cell 2, line 1: ") and said in box
                for box in boxes)
+
+
+def test_a_run_that_loads_a_table_since_removed_stays_and_gets_a_box(old: Path) -> None:
+    # The line stopped the run in 8.x too, so the Upgrade goes on (toolbox-9-build ticket 86).
+    before = _add_run(old, "odd", SETUP, 'project.load("mart.gone").write()').read_bytes()
+
+    [box] = _boxes_of_runs(_upgrade(old))
+
+    assert (old / "scheduled_runs/odd/odd.ipynb").read_bytes() == before
+    assert box.startswith("scheduled_runs/odd/odd.ipynb, cell 2, line 1: the Project has no "
+                          "table mart.gone")
 
 
 def test_a_file_that_isnt_text_gets_a_box(old: Path) -> None:

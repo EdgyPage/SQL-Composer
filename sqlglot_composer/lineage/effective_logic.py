@@ -28,8 +28,8 @@ from ..core.clauses import Statement
 from .graph import (ConditionLogic, build_graph, deciding_boxes, tables_read, tables_written)
 from ..notebooks import LOGIC, first_line, read_cells
 from ..project_files import SCHEDULED_RUN as RUN_FOLDER
-from ..project_files import (TABLE_FOLDER, Registry, table_notebook, table_references,
-                             table_stem)
+from ..project_files import (TABLE_FOLDER, Registry, python_text, table_notebook,
+                             table_references, table_stem)
 from . import project_lineage
 from ..python_steps import PythonStep, step_columns_read, step_place
 from ..core.run_values import stand_ins
@@ -555,8 +555,7 @@ def _blocks_of_a_file(root: Path, file: Path) -> tuple[str, ...]:
     blocks: list[str] = []
     to_read = [file]
     while to_read:
-        # utf-8-sig, as Python itself reads past a byte order mark at a file's start.
-        imported = project.modules_imported(to_read.pop().read_text(encoding="utf-8-sig"))
+        imported = project.modules_imported(python_text(to_read.pop()))
         for block in _blocks_among(root, imported):
             if block not in blocks:
                 blocks.append(block)

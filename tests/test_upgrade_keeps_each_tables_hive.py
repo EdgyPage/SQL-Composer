@@ -447,6 +447,9 @@ def test_a_function_defined_above_the_star_import_is_refused_by_name(
                "def days_between(first, last):\n    return [first]\n\n\n"
                "from sqlglot_composer import *\n\n\ndef recent(column):\n"
                '    return is_in(column, days_between("2026-09-22", "2026-09-24"))\n')
+    # A table needs the block: one that nothing needs is left with a box (ticket 86).
+    change_cell(small, JOB_DAY, FIRST_DAY,
+                FIRST_DAY + "from building_blocks.recent import recent\n")
     said = refused(small, monkeypatch)
     assert "building_blocks/recent.py" in said
     assert "days_between" in said

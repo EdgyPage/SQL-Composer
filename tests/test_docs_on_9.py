@@ -229,3 +229,26 @@ def test_the_upgrade_docs_say_where_8_x_s_files_went(doc: str) -> None:
     for name in ("8.10", "tables/", "admin/removed/", "admin/workbench.ipynb",
                  "admin/onboarding.ipynb"):
         assert name in text, f"{doc} doesn't name {name}"
+
+
+def test_the_upgrade_how_to_has_a_step_to_go_back() -> None:
+    # git restore alone leaves 9's files in the Project, which stop 8.10 and the next Upgrade.
+    text = how_to_page.docstring_of(UPGRADE_HOW_TO)
+    found = re.search(r"^### [^\n]*\bgo back\b[^\n]*\n(.*?)(?=^##)", text,
+                      flags=re.DOTALL | re.MULTILINE | re.IGNORECASE)
+    assert found, "how-to 28 has no step to go back"
+    for name in ("git restore", "git clean", "`sqlglot_composer`"):
+        assert name in found.group(1), f"the step to go back doesn't name {name}"
+
+
+def test_the_upgrade_how_to_says_what_to_commit() -> None:
+    # project.check() reads admin/removed/ to name each table an older convert got wrong.
+    told = re.split(r"\n\n|\n- ", how_to_page.docstring_of(UPGRADE_HOW_TO))
+    told = [text for text in told if re.search(r"\bcommit\b", text, flags=re.IGNORECASE)]
+    assert any("admin/removed/" in text and "tables/" in text for text in told)
+
+
+def test_the_upgrade_how_to_says_a_scheduler_needs_a_hql_files_new_path() -> None:
+    paragraphs = how_to_page.docstring_of(UPGRADE_HOW_TO).split("\n\n")
+    told = [" ".join(text.split()) for text in paragraphs]
+    assert any("scheduler" in text and "`.hql`" in text for text in told)
