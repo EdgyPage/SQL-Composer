@@ -1,0 +1,17 @@
+{
+ "id": "B3",
+ "split": "dev",
+ "title": "someone else's query, changed",
+ "sql_builder": "alone",
+ "phases": [
+  {
+   "role": "colleague",
+   "job": "Priya, who is away, sent you a query, from_your_team/store_report.sql, with the two tables it reads beside it, as CSV files. It counts the orders paid from 1 September 2026 on. Change it to count those from 1 August 2026 on, and add a column, sales_per_person: a store's sales divided by its people. Everything else it gives stays as it is. Do it with SQL Builder, and save the SQL as store_report."
+  }
+ ],
+ "given": {
+  "from_your_team/shop.orders.csv": "shop.orders.csv",
+  "from_your_team/shop.staff.csv": "shop.staff.csv",
+  "from_your_team/store_report.sql": "store_report.sql"
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "id": "B4",
+ "split": "dev",
+ "title": "the SQL of a PivotTable",
+ "sql_builder": "alone",
+ "phases": [
+  {
+   "role": "colleague",
+   "job": "Your workbook, from_your_team/run_minutes.xlsx, has a PivotTable on its sheet Pivot, which you make again by hand each week. The data team can do it for you if you give them its SQL. Get it with SQL Builder, and save it as run_minutes."
+  }
+ ],
+ "given": {
+  "from_your_team/run_minutes.xlsx": "run_minutes.xlsx"
+ }
+}

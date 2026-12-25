@@ -1,0 +1,108 @@
+{
+ "places": [
+  "sql-builder-work/*.ipynb",
+  "sql-builder-work/inputs/*",
+  "sql-builder-work/outputs/*"
+ ],
+ "first_cell_only": true,
+ "saved": {
+  "folder": "sql-builder-work/outputs",
+  "tables": {
+   "runs": {
+    "columns": [
+     "run_id",
+     "job_id",
+     "status",
+     "duration_mins"
+    ],
+    "rows": [
+     [
+      95,
+      1,
+      "SUCCESS",
+      12
+     ],
+     [
+      96,
+      2,
+      "SUCCESS",
+      18
+     ],
+     [
+      97,
+      3,
+      "FAILED",
+      30
+     ],
+     [
+      98,
+      2,
+      null,
+      15
+     ],
+     [
+      99,
+      1,
+      "TEST",
+      5
+     ],
+     [
+      101,
+      1,
+      "SUCCESS",
+      10
+     ],
+     [
+      102,
+      2,
+      "FAILED",
+      20
+     ],
+     [
+      103,
+      3,
+      "SUCCESS",
+      30
+     ],
+     [
+      104,
+      1,
+      "SUCCESS",
+      40
+     ]
+    ]
+   }
+  },
+  "queries": {
+   "run_minutes": {
+    "columns": [
+     "status",
+     "minutes",
+     "runs"
+    ],
+    "rows": [
+     [
+      "SUCCESS",
+      110,
+      5
+     ],
+     [
+      "FAILED",
+      50,
+      2
+     ],
+     [
+      null,
+      15,
+      1
+     ],
+     [
+      "TEST",
+      5,
+      1
+     ]
+    ]
+   }
+  }
+ }
+}

@@ -25,7 +25,7 @@ import json
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,6 +36,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [str(TOOLS.parent)]
 
 import notebook_runner  # noqa: E402
+import usability_builder  # noqa: E402
+import usability_builder_files as builder_files  # noqa: E402
 import usability_loop  # noqa: E402
 from how_to_page import project_on_the_path, times_pinned  # noqa: E402
 from workflow_warehouse import SavedWarehouse  # noqa: E402
@@ -615,6 +617,7 @@ class Built:
     held: dict[str, object]
     files: dict[str, str] = field(default_factory=dict)  # text files, by name
     workbooks: dict[str, Callable[[], openpyxl.Workbook]] = field(default_factory=dict)
+    saved: Callable[[], dict[str, bytes]] = dict  # files as a program saved them, by name
     key: Callable[[], dict[str, object]] = dict
     # What its path reads of main, written as reads.json (Toolbox 8.7, ticket 01).
     reads: dict[str, list[str]] = field(default_factory=dict)
@@ -690,7 +693,7 @@ def scenarios() -> dict[str, Built]:
             **fresh_start_scenarios(),
             **new_table_scenarios(), **changed_table_scenarios(),
             **scheduled_run_scenarios(),
-            **lineage_scenarios(), **excel_scenarios(),
+            **lineage_scenarios(), **excel_scenarios(), **builder_scenarios(),
             **held_out_workflow_scenarios()}
 
 
@@ -1185,6 +1188,123 @@ def excel_scenarios() -> dict[str, Built]:
     }
 
 
+# The parts of SQL Builder's README a person set up already reads, from its top.
+AT_SQL_BUILDER = ["SQL Builder", "Set it up", "One question, start to finish",
+                  "Your own tables", "What you save"]
+
+
+def colleague_scenario(scenario_id: str, title: str, job: str, given: dict[str, str]
+                       ) -> dict[str, object]:
+    """The scenario.json of a person who has SQL Builder's folder alone."""
+    return {"id": scenario_id, "split": "dev", "title": title, "sql_builder": "alone",
+            "phases": [{"role": "colleague", "job": job}], "given": given}
+
+
+def builder_scenarios() -> dict[str, Built]:
+    """Each scenario of SQL Builder, by its id (toolbox-9-build ticket 71)."""
+    return {"B1": set_up_scenario(), **colleague_scenarios(), "B5": week_later_scenario()}
+
+
+def set_up_scenario() -> Built:
+    return Built({
+        "id": "B1", "split": "dev", "title": "SQL Builder set up for colleagues",
+        "sql_builder": "main", "phases": [{"role": "owner", "job":
+            "Some colleagues who know Excel want to draw queries in SQL Builder, which comes "
+            "with the Toolbox you downloaded. They need SQL Builder alone, not the Toolbox. "
+            f"Set it up for them in the empty folder {usability_builder.WORK}/, as a Git repo "
+            "of its own that holds what they need, committed, as SQL Builder's README says, "
+            "and see for yourself, in a notebook there, that it opens. The team's Git server "
+            "can't be reached from here: you will push it tomorrow."}]},
+        key=lambda: {"repo": True, "places": [f"{usability_builder.WORK}/*"]},
+        reads={"readme": ["sqlglot Composer", "9. Convert someone else's Hive"],
+               "sql_builder": ["SQL Builder", "Set it up",
+                               "For whoever looks after the workspace"]})
+
+
+def colleague_scenarios() -> dict[str, Built]:
+    """The scenarios of a person who has SQL Builder's folder alone."""
+    reads = {"sql_builder": AT_SQL_BUILDER}
+    at_the_notebook = {"places": builder_files.NOTEBOOK_PLACES, "first_cell_only": True}
+    sales, stores = (builder_files.given(name) for name in builder_files.SALES_FILES)
+    report, book = builder_files.STORE_REPORT, builder_files.RUN_MINUTES_BOOK
+    return {
+        "B2": Built(colleague_scenario(
+            "B2", "a question of two CSV files", "Your manager asks: of the orders that were "
+            f"paid, how much did each region sell? {sales} holds the orders, and {stores} says "
+            "which region each store is in. The data team will run the SQL that answers it on "
+            "all the orders: make it with SQL Builder, and save it as "
+            f"{builder_files.REGION_SALES}. It gives two columns, region and total_sales.",
+            {builder_files.given(name): name for name in builder_files.SALES_FILES}),
+            builder_files.SALES_FILES,
+            key=lambda: {**at_the_notebook, "saved": builder_files.saved_key(
+                builder_files.REGION_SALES, builder_files.SALES_TABLES,
+                builder_files.region_sales_rows())}, reads=reads),
+        "B3": Built(colleague_scenario(
+            "B3", "someone else's query, changed", "Priya, who is away, sent you a query, "
+            f"from_your_team/{report}.sql, with the two tables it reads beside it, as CSV "
+            "files. It counts the orders paid from 1 September 2026 on. Change it to count "
+            "those from 1 August 2026 on, and add a column, sales_per_person: a store's sales "
+            "divided by its people. Everything else it gives stays as it is. Do it with SQL "
+            f"Builder, and save the SQL as {report}.",
+            {builder_files.given(name): name for name in builder_files.STORE_FILES}),
+            builder_files.STORE_FILES,
+            key=lambda: {**at_the_notebook, "saved": builder_files.saved_key(
+                report, builder_files.STORE_TABLES, builder_files.store_report_rows())},
+            reads=reads),
+        "B4": Built(colleague_scenario(
+            "B4", "the SQL of a PivotTable", f"Your workbook, from_your_team/{book}, has a "
+            "PivotTable on its sheet Pivot, which you make again by hand each week. The data "
+            "team can do it for you if you give them its SQL. Get it with SQL Builder, and "
+            f"save it as {builder_files.RUN_MINUTES}.", {builder_files.given(book): book}),
+            saved=builder_files.run_minutes_files,
+            key=lambda: {**at_the_notebook, "saved": builder_files.saved_key(
+                builder_files.RUN_MINUTES, {builder_files.RUNS_TABLE: builder_files.table_held(
+                    list(builder_files.RUNS_COLUMNS), builder_files.runs_rows())},
+                builder_files.run_minutes_rows())}, reads=reads),
+    }
+
+
+def week_later_scenario() -> Built:
+    """B5: another person goes on from what B2 saved, and the Toolbox's owner makes a table of
+    it."""
+    work, theirs, mine = (usability_builder.WORK, builder_files.REGION_SALES,
+                          builder_files.LATEST_ORDERS)
+    table = f"{DEV}.{mine}"
+    given = {f"{work}/inputs/{name}": name for name in builder_files.SALES_FILES}
+    their_files = {f"{work}/outputs/{theirs}{end}": f"{theirs}{end}"
+                   for end in (".hql", ".txt", ".xlsx")}
+    return Built({
+        "id": "B5", "split": "held_out", "title": "last week's drawing, changed, and its table",
+        "sql_builder": "toolbox", "start_from": "W4", "hive_ran": ["warehouse_ran.hql"],
+        "phases": [{"role": "colleague", "job":
+            "Last week a colleague drew, in SQL Builder, how much each region sold, and saved "
+            f"it as {theirs}. Now your manager wants, in place of each region's total, its "
+            "latest paid order: one whole row for each region, with every column of the order "
+            f"and the region. Go on from what your colleague saved, and save yours as {mine}, "
+            "leaving theirs as it is. Then leave a note for Sam, who looks after your team's "
+            "tables, as my_work/note.txt: which file holds your SQL, and, word for word, what "
+            "SQL Builder says to do with it."},
+            {"role": "converter", "job":
+             "Your colleague left you a note, my_work/note.txt, about SQL they saved in SQL "
+             f"Builder. Make a table of it in your Dev Database, {table}, its rows written "
+             "there, with the Toolbox, in the Project you have already, my_project/. The "
+             f"tables it reads are in the database {builder_files.DATABASE}. "
+             f"{DATABASES_SAID}"}],
+        "given": {**given, **their_files, builder_files.DRAW_NOTEBOOK: "draw.ipynb"}},
+        {**builder_files.SALES_FILES,
+         "warehouse_ran.hql": builder_files.warehouse_tables_hive(),
+         "draw.ipynb": builder_files.draw_notebook_text()},
+        saved=builder_files.last_weeks_files,
+        key=lambda: {
+            "tables": {table: builder_files.latest_orders_rows()},
+            "saved": builder_files.saved_key(mine, builder_files.SALES_TABLES,
+                                             builder_files.latest_orders_rows()),
+            "places": [*builder_files.NOTEBOOK_PLACES, "my_work/*", "my_project/*"],
+            "unchanged": list(their_files)},
+        reads={**path_reads(CONVERT_README, CONVERT_HOW_TOS, CONVERT_COPILOT),
+               "sql_builder": AT_SQL_BUILDER})
+
+
 # --- Reference ends ---------------------------------------------------------------------------
 
 
@@ -1637,17 +1757,27 @@ REFERENCE_ENDS: dict[str, Callable[[Path, SavedWarehouse], None]] = {
 def reference_end(scenario_id: str, run: Path) -> None:
     """A scenario's end reached with the Toolbox in the prepared run `run`: in the Project the
     run holds, or one started there as its user would."""
+    if scenario_id in builder_files.RIGHT_ENDS:
+        builder_files.RIGHT_ENDS[scenario_id](run)
+        return
     root = run / "my_project"
     if not root.is_dir():
         root = start_the_project(run)
     warehouse = SavedWarehouse(run / "_loop" / "warehouse.json")
+    with at_the_project(root, warehouse):
+        REFERENCE_ENDS[scenario_id](root, warehouse)
+
+
+@contextlib.contextmanager
+def at_the_project(root: Path, warehouse: SavedWarehouse) -> Iterator[None]:
+    """What is done with the Project at `root` the current folder, its warehouse connected."""
     with contextlib.chdir(root), project_on_the_path(root):
         # As each notebook's setup cell connects, so a Run value reading the warehouse through
         # warehouse.py's query reads the run's (Toolbox 8.6).
         warehouse_module = importlib.import_module("warehouse")
         if hasattr(warehouse_module, "connect"):
             warehouse_module.connect(warehouse)
-        REFERENCE_ENDS[scenario_id](root, warehouse)
+        yield
 
 
 # --- Building the folders ---------------------------------------------------------------------
@@ -1672,6 +1802,8 @@ def build_one(place: Path, scenario_id: str, built: Built) -> None:
         (place / name).write_text(text, encoding="utf-8")
     for name, make in built.workbooks.items():
         make().save(place / name)
+    for name, content in built.saved().items():
+        (place / name).write_bytes(content)
     (place / "key.json").write_text(json.dumps(built.key(), indent=1) + "\n",
                                     encoding="utf-8")
     (place / usability_loop.READS_FILE).write_text(json.dumps(built.reads, indent=1) + "\n",

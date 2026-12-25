@@ -1,0 +1,12 @@
+{
+ "id": "B1",
+ "split": "dev",
+ "title": "SQL Builder set up for colleagues",
+ "sql_builder": "main",
+ "phases": [
+  {
+   "role": "owner",
+   "job": "Some colleagues who know Excel want to draw queries in SQL Builder, which comes with the Toolbox you downloaded. They need SQL Builder alone, not the Toolbox. Set it up for them in the empty folder sql-builder-work/, as a Git repo of its own that holds what they need, committed, as SQL Builder's README says, and see for yourself, in a notebook there, that it opens. The team's Git server can't be reached from here: you will push it tomorrow."
+  }
+ ]
+}
