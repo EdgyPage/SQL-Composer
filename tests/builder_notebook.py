@@ -30,7 +30,7 @@ workbook; `Shown` holds what the user would see. The seam is this:
   workbook's bytes; and `answered()`, what `builder_answers.answer` gives of the line shown, or
   None.
 - "Table" chooses which pasted table "Its name", "Its rows" and the rest are of, "Add a table"
-  chooses the one it adds, and "Shape" chooses a shape by its number, from 0, as a shape just
+  chooses the one it adds, and "Step" chooses a shape by its number, from 0, as a shape just
   added is chosen.
 - A control is found by its name: its description, or its tooltip where its description says
   less, such as a checkbox "job_id" whose tooltip is "Group by job_id". `fill` and `run_work`
@@ -181,7 +181,7 @@ def take_table_off(builder: Any, name: str) -> None:
 
 
 def open_workbook(builder: Any, workbook: bytes) -> None:
-    give_file(builder, "Open a Formula workbook", "opened.xlsx", workbook)
+    give_file(builder, "Open a saved Excel file", "opened.xlsx", workbook)
 
 
 def give_file(builder: Any, name: str, file: str, content: bytes) -> None:
@@ -192,7 +192,7 @@ def give_file(builder: Any, name: str, file: str, content: bytes) -> None:
 
 
 def choose_shape(builder: Any, number: int) -> None:
-    set_to(builder, "Shape", number)
+    set_to(builder, "Step", number)
 
 
 def put_in(builder: Any, at: int, label: str) -> None:
@@ -466,7 +466,7 @@ def act(builder: Any, does: str, *details: Any) -> None:
 
 
 def take_shape_out(builder: Any) -> None:
-    press(builder, "Take this shape out")
+    press(builder, "Take this step out")
 
 
 def answer_whole(builder: Any, number: int, answers: dict[str, Any]) -> None:

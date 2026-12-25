@@ -111,7 +111,7 @@ PART_TEXTS: dict[str, PartText] = {
          "`table.write(execute)`."),
     ),
     "builder": PartText(
-        "Draws a table's logic in a notebook cell, as shapes joined by lines. You see the rows "
+        "Draws a table's logic in a notebook cell, as steps joined by arrows. You see the rows "
         "and the SQL after each step. It never reads your warehouse.",
         ("SQLBuilder()",),
         ("A few rows of each table you read: CSV files in `inputs/`, or pasted.",
@@ -120,8 +120,8 @@ PART_TEXTS: dict[str, PartText] = {
          "The drawing as a Formula workbook, which SQL Builder opens again."),
         ("Run the call in a cell of its own, and tick each table's CSV file, such as "
          "`inputs/ops.job_runs.csv`, or paste its rows.",
-         "Add a shape for each step: filter, join, group and total, a new column.",
-         "Choose a shape to see the rows as they stand there.",
+         "Add a step for each thing to do: filter, join, group and total, a new column.",
+         "Choose a step to see the rows as they stand there.",
          "Press **Save all**, then give the `.hql` file to `onboarding.convert`."),
     ),
     "convert": PartText(

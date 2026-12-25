@@ -73,8 +73,8 @@ def read_version_file(here: str, product: str, importing: str) -> VersionFile:
     if not os.path.isfile(path):
         _stop(
             what=f"{VERSION_FILE} is missing from the {on_disk} folder.",
-            why="It says which Toolbox version the folder is and lists its files, and the "
-            "folder can't check itself without it.",
+            why=f"It says which version of {product} the folder is and lists its files, and "
+            "the folder can't check itself without it.",
             fix=f"Delete the {on_disk} folder, then copy the whole folder in again from the "
             "download.",
             folder=importing,
@@ -87,8 +87,8 @@ def read_version_file(here: str, product: str, importing: str) -> VersionFile:
         _stop(
             what=f"{on_disk}/{VERSION_FILE} doesn't start with \"{product}\" and a version "
             "number, as the download's does.",
-            why="The folder can't tell which Toolbox version it is, so it can't check its "
-            "files.",
+            why=f"The folder can't tell which version of {product} it is, so it can't check "
+            "its files.",
             fix=f"Delete the {on_disk} folder, then copy the whole folder in again from the "
             "download.",
             folder=importing,
@@ -179,7 +179,7 @@ def _stop_for_extra_files(extra: list[str], on_disk: str, product: str, number: 
     _stop(
         what=f"{', '.join(extra)} {singular_or_plural(len(extra), 'is', 'are')} in the "
         f"{on_disk} folder, but not part of {product} {number}.",
-        why="A file left over from an earlier Toolbox version can still be imported, "
+        why=f"A file left over from an earlier version of {product} can still be imported, "
         "and would quietly run old code. A script of your own inside the folder would "
         "be deleted with it at the next update.",
         fix=f"Move any of your own scripts out first: they sit beside the {on_disk} "
@@ -211,7 +211,7 @@ def _stop_for_subfolders_without_init(folders: list[str], on_disk: str, product:
         what=f"{', '.join(f'{folder}/' for folder in folders)} in the {on_disk} folder "
         f"{singular_or_plural(len(folders), 'has', 'have')} no __init__.py.",
         why=f"Every subfolder of {product} {number} holds an __init__.py, which lets Python "
-        "import the files in it as part of the Toolbox.",
+        f"import the files in it as part of {product}.",
         fix=f"Delete the {on_disk} folder, then copy the whole folder in again from "
         f"the {number} download.",
         folder=importing,
@@ -230,7 +230,7 @@ def _warn_of_changed_files(changed: list[str], on_disk: str, product: str, numbe
             f"the {product} {number} "
             f"download holds, which {VERSION_FILE} lists.",
             why="A file edited by hand, or pasted from another download, may not work with "
-            "the rest of the folder, so a Statement could fail or come out wrong. It only "
+            "the rest of the folder, so the SQL could fail or come out wrong. It only "
             "warns, since a change you made on purpose may be one you need.",
             fix=f"Delete the {on_disk} folder and copy the whole folder in again from the "
             f"{number} download. If you changed a file on purpose, keep that change in a "

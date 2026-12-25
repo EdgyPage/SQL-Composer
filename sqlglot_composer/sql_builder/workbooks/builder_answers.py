@@ -31,7 +31,7 @@ from dataclasses import asdict, dataclass, field, replace
 import sqlglot
 from sqlglot import exp
 
-from ..core.shared import in_words, singular_or_plural
+from ..core.shared import in_words
 from ..core.trees import simple_name
 from ..core.writing import sql_text, typed_hive
 from .check import column_types, hive_value, NotRun, query_of, run_over_the_workbook
@@ -128,6 +128,14 @@ RESULT_NAME = re.compile(r'(#"(?:[^"]|"")*"|[\w.]+)\s*;?\s*$')
 STORED_FORMULA = re.compile(
     r'"(?:[^"]|"")*"|(?:_xlfn\.|_xlws\.)+(?=\w+\()'
     r"|(\w*)\[\[#This Row\],\[([^\]]+)\]\]|(\w+)\[@", re.IGNORECASE)
+# The conversion's reason for a function of Excel's it hasn't got, such as ROUNDX.
+UNKNOWN_FUNCTION = re.compile(r"(\S+) is a formula the Toolbox doesn't convert")
+# What the conversion's reasons say, and what SQL Builder says in its place, in this order.
+SAID_BY_SQL_BUILDER = (
+    ("a Hive table", "a table"), ("no Hive", "no SQL"), ("Hive", "the SQL"),
+    ("the Toolbox doesn't convert", "SQL Builder can't use"),
+    ("the Toolbox converts", "SQL Builder can use"), ("the Toolbox", "SQL Builder"),
+    (": a Decision of its table", ": the SQL has it"), (", a Decision of its table", ""))
 # What Excel calls each Total Row's SUBTOTAL, by its number.
 TOTAL_ROW_FUNCTIONS = {"101": "average", "102": "countNums", "103": "count", "104": "max",
                        "105": "min", "107": "stdDev", "109": "sum", "110": "var"}
@@ -250,7 +258,8 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
     """What SQL Builder shows of one table: its `columns`, a [name, Hive type] each; its `rows`;
     `unknown`, why some values are ?, and `unknown_columns`, the columns they are in;
     `refused`; its `hive_text`; `queries`, the name of each query of its WITH; `to_put_right`,
-    each name the Hive still needs before it can run; and `copy` and `limited`, that Hive ready
+    each name the Hive still needs before it can run; `without_database`, each table it names
+    alone, as no database was given; and `copy` and `limited`, that Hive ready
     to run, the second with a LIMIT, with a comment line on top for each of those and each
     refusal. A table with no Hive has its refusals alone."""
     read = _pieces_read(final, book)
@@ -259,10 +268,11 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
     if final not in hive.finals:
         return {"columns": [], "rows": [], "unknown": "", "unknown_columns": [],
                 "refused": refused, "hive_text": "", "queries": [], "to_put_right": [],
-                "copy": "", "limited": ""}
+                "without_database": [], "copy": "", "limited": ""}
     tree = hive.finals[final].copy()
     worked_out = _worked_out(tree, book)
-    to_put_right = names.write_into(tree) + _columns_to_fill_in(tree)
+    refused_names, without_database = names.write_into(tree)
+    to_put_right = refused_names + _columns_to_fill_in(tree)
     comments = [f"-- {line}" for line in [*to_put_right, *refused]]
     text = sql_text(tree, pretty=True)
     limited = text
@@ -272,6 +282,7 @@ def _result(final: str, hive: WorkbookHive, book: Workbook, names: _Names
             "unknown": worked_out.why_unknown, "unknown_columns": worked_out.unknown,
             "refused": refused, "hive_text": text,
             "queries": [cte.alias for cte in tree.ctes], "to_put_right": to_put_right,
+            "without_database": without_database,
             "copy": "\n".join([*comments, text]),
             "limited": "\n".join([*comments, limited])}
 
@@ -281,7 +292,7 @@ def _said_of(final: str, hive: WorkbookHive, book: Workbook) -> list[str]:
     of a workbook no shape drew."""
     read = _pieces_read(final, book)
     return list(dict.fromkeys(
-        f"{note.where}: {_reason_with_sql_for_hive(' '.join(note.text.split()))}"
+        f"{note.where}: {_reason_as_sql_builder_says_it(' '.join(note.text.split()))}"
         for note in hive.notes if note.kind in (REFUSED, MARK) and _place_of(note) in read))
 
 
@@ -294,15 +305,15 @@ def _why_sql_alone(final: str, book: Workbook) -> str:
         fields = [pivot.fields[name] for name in [*pivot.rows, *pivot.columns]
                   if name in pivot.fields]
         if any(each.calculated_items for each in fields):
-            return "it has a calculated item, and no shape works an item out from others"
+            return "it has a calculated item, and no step works an item out from others"
         if any(each.grouping is not None and each.grouping.by in ("Number", "Items")
                for each in fields):
-            return "it groups values into bins, and no shape does"
+            return "it groups values into bins, and no step does"
         if any(each.kind == VALUE_FILTER for each in pivot.filters):
             return ("it keeps the items whose totals pass a filter, as a Top 10 does, and no "
-                    "shape does")
+                    "step does")
         if any(value.shown_as in FROM_BASE_ITEM for value in pivot.values):
-            return "it compares each value with a base item's, and no shape does"
+            return "it compares each value with a base item's, and no step does"
     return ""
 
 
@@ -333,31 +344,36 @@ def _place_of(note: Note) -> str:
 def _refusal_text(note: Note, book: Workbook) -> str:
     """A refusal in plain words, on one line: what isn't converted, why, and what to change. A
     column no table has is said to be that, with the nearest name, as it is most often a slip
-    of the keyboard; and a column typed with no brackets is shown with them."""
+    of the keyboard; and of a column typed with no brackets, how to write it is enough."""
     table, _, column = note.where.rstrip("]").partition("[")
-    why = _reason_with_sql_for_hive(" ".join((note.why or note.text).split()))
+    why = " ".join((note.why or note.text).split())
     if not column:
-        return (f"The Toolbox can't convert {table}: {why}. Change the shape that writes it, "
-                "or take it out.")
-    hint = ""
+        return (f"SQL Builder can't use {table}: {_reason_as_sql_builder_says_it(why)}. Change "
+                "the step that writes it, or take it out.")
     if note.slip is not None and note.slip.table:
         read = note.slip
         headers = [each.header for each in tables_of(book)[read.table.lower()].columns
                    if (read.table.lower(), each.header) != (table.lower(), column)]
         return (f"There is no column {read.column} in {read.table}, so {column} is NULL. "
-                f"{_nearest_text(read.column, headers)} Choose its shape to change the "
+                f"{_nearest_text(read.column, headers)} Choose its step to change the "
                 "formula.")
     if note.slip is not None:
-        hint = f"Write a column of the same row in brackets, as [@{note.slip.column}]. "
-    return (f"{hint}The Toolbox can't convert the formula of {column}, so {column} is NULL: "
-            f"{why}. Choose its shape to change the formula, and to see the functions it may "
-            "use.")
+        return (f"Write a column of the same row in brackets, as [@{note.slip.column}], in the "
+                f"formula of {column}.")
+    refused = f"SQL Builder can't use the formula of {column}, so {column} is NULL: "
+    reason = _reason_as_sql_builder_says_it(why)
+    unknown = UNKNOWN_FUNCTION.fullmatch(why)
+    if unknown is not None:
+        refused, reason = f"SQL Builder can't use {unknown[1]}, so {column} is NULL", ""
+    return (f"{refused}{reason}. Choose its step to change the formula, and to see the "
+            "functions it may use.")
 
 
-def _reason_with_sql_for_hive(why: str) -> str:
-    """A refusal's reason as SQL Builder says it: the SQL, where the conversion says Hive."""
-    for hive, sql in (("a Hive table", "a table"), ("no Hive", "no SQL"), ("Hive", "the SQL")):
-        why = why.replace(hive, sql)
+def _reason_as_sql_builder_says_it(why: str) -> str:
+    """A refusal's reason as SQL Builder says it: the SQL, where the conversion says Hive, and
+    SQL Builder, where it says the Toolbox, which the person may not have."""
+    for conversions, own in SAID_BY_SQL_BUILDER:
+        why = why.replace(conversions, own)
     return why
 
 
@@ -385,8 +401,9 @@ def _columns_to_fill_in(tree: exp.Query) -> list[str]:
 @dataclass
 class _Names:
     """What you typed for the tables: `database`, where each one is unless its own is given,
-    "" where that isn't a name Hive reads; and `tables`, each pasted table's own {"database",
-    "table"}. A name Hive doesn't read is never written into the Hive, nor said back."""
+    "" where none was given or it isn't a name Hive reads; and `tables`, each pasted table's
+    own {"database", "table"}. A name Hive doesn't read is never written into the Hive, nor
+    said back."""
 
     database: str
     tables: dict[str, dict[str, str]]
@@ -399,14 +416,16 @@ class _Names:
             self.database = ""
         self.tables = {name.lower(): given for name, given in self.tables.items()}
 
-    def write_into(self, tree: exp.Query) -> list[str]:
+    def write_into(self, tree: exp.Query) -> tuple[list[str], list[str]]:
         """Write each source's database and name into the Hive, and give back a line for each
-        thing still to be typed."""
+        name typed that Hive can't read, and the name of each table written alone, as no
+        database was given for it."""
         without_database: list[str] = []
         refused: list[str] = []
-        for source in tree.find_all(exp.Table):
-            if not source.db:
-                continue  # a step, read by its CTE's name
+        tables = list(tree.find_all(exp.Table))
+        steps_read = [table for table in tables if not table.db]  # each by its CTE's name
+        sources = [table for table in tables if table.db]
+        for source in sources:
             pasted = source.name
             given = self.tables.get(pasted.lower(), {})
             database = given.get("database", "").strip()
@@ -417,6 +436,8 @@ class _Names:
                 source.set("db", exp.Identifier(this=database, quoted=False))
             elif not self.database:
                 without_database.append(pasted)
+                if not self.is_refused:
+                    source.set("db", None)
             table = given.get("table", "").strip()
             if table and not simple_name(table):
                 refused.append(f"another table name for {pasted}")
@@ -424,7 +445,13 @@ class _Names:
                 source.set("this", exp.Identifier(this=to_fill_in, quoted=False))
             elif table:
                 source.set("this", exp.Identifier(this=table, quoted=False))
-        return self._lines(list(dict.fromkeys(without_database)), list(dict.fromkeys(refused)))
+        without_database = list(dict.fromkeys(without_database))
+        lines = self._lines(without_database, list(dict.fromkeys(refused)))
+        if self.is_refused:
+            return lines, []
+        alone = [source.name for source in sources if not source.db]
+        rename_steps_named_as(alone, tree, steps_read)
+        return lines, list(dict.fromkeys(alone))
 
     def _lines(self, without_database: list[str], refused: list[str]) -> list[str]:
         lines = []
@@ -433,14 +460,32 @@ class _Names:
         if without_database and self.is_refused:
             lines.append(f"Before you use the SQL, type another database for "
                          f"{in_words(without_database)}: {rule}.")
-        elif without_database:
-            are = singular_or_plural(len(without_database), "is", "are")
-            lines.append("Before you use the SQL, type the database "
-                         f"{in_words(without_database)} {are} in, at "
-                         "\"The database they are in\", under Tables.")
         if refused:
             lines.append(f"Before you use the SQL, type {in_words(refused)}: {rule}.")
         return lines
+
+
+def rename_steps_named_as(tables: list[str], tree: exp.Query, steps_read: list[exp.Table]
+                           ) -> None:
+    """Number each CTE that has the name of a table written with no database: Hive would read
+    the CTE for the table. What reads the CTE keeps calling it by the name it had."""
+    taken = {name.lower() for name in tables}
+    names = taken | {cte.alias.lower() for cte in tree.ctes}
+    for cte in tree.ctes:
+        name = cte.alias
+        if name.lower() not in taken:
+            continue
+        number = 2
+        while f"{name}_{number}".lower() in names:
+            number += 1
+        renamed = f"{name}_{number}"
+        names.add(renamed.lower())
+        cte.args["alias"].set("this", exp.to_identifier(renamed))
+        for read in steps_read:
+            if read.name.lower() == name.lower():
+                called = read.alias or read.name
+                read.set("this", exp.to_identifier(renamed))
+                read.set("alias", exp.TableAlias(this=exp.to_identifier(called)))
 
 
 # --- The rows a table's Hive gives, on the pasted rows ---------------------------------------
@@ -825,7 +870,7 @@ FORMULAS_READ = ("Put formula columns on a query's result, or on a Table that on
                  "starts from: any other query that reads the Table would have them too.")
 READS_NO_TABLE = ("Each query must start from an Excel Table of the workbook, or from another "
                   "query.")
-CONVERT_IT = "convert the original workbook with the Toolbox"
+OPEN_IT_AT_READ_SQL = "open it at Read SQL, which shows the SQL of each of its results"
 
 
 def _is_blank_setting(table: Table) -> bool:
@@ -838,11 +883,11 @@ def _is_blank_setting(table: Table) -> bool:
 def _check_it_holds_only_what_can_be_drawn(book: Workbook) -> None:
     if book.pivot_tables or any(query.loads not in ("", query.name) for query in book.queries):
         raise _CantDraw("SQL Builder reads Power Query steps on a sheet. For PivotTables or "
-                        f"built-in connections, {CONVERT_IT}.")
+                        f"built-in connections, {OPEN_IT_AT_READ_SQL}.")
     for name in book.defined_names:
         if not name.startswith("_xlnm."):
             raise _CantDraw(f"SQL Builder can't draw the Excel name {name}. To keep it, "
-                            f"{CONVERT_IT}.")
+                            f"{OPEN_IT_AT_READ_SQL}.")
     for sheet in book.sheets:
         for place, value in sheet.cells.items():
             if is_formula(value):
@@ -1028,7 +1073,7 @@ def _queries_drawn(book: Workbook, tables: dict[str, Table]) -> dict[str, _Query
             steps[-1].loads_no_table = True
         if any(shape.typed_over for shape in formulas):
             raise _CantDraw(f"The rows of {name} can change when its query changes. To keep "
-                            f"values typed over formulas, {CONVERT_IT}.")
+                            f"values typed over formulas, {OPEN_IT_AT_READ_SQL}.")
         if source not in tables and source not in queries:
             raise _CantDraw(READS_NO_TABLE)
         queries[name] = _QueryDrawn(name, source, is_straight, steps, formulas,
@@ -1233,7 +1278,7 @@ def _undrawn(query: Query, step: str) -> str:
     """Why a query can't be drawn, naming the step that stops it, if it is one step."""
     at = f" at its step {step}" if step else ""
     return (f"SQL Builder can't draw the Power Query {query.name}{at}. Use steps it draws, or "
-            f"{CONVERT_IT}.")
+            f"{OPEN_IT_AT_READ_SQL}.")
 
 
 def _table_read(part: MPart) -> str | None:

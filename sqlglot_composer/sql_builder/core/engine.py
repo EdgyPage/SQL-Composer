@@ -66,8 +66,8 @@ def check_installed(product: str) -> None:
     if sqlglot is None:
         _stop_import(
             what=f"{product} needs sqlglot, and this Python can't import it.",
-            why=f"{product} writes every Statement as Hive through sqlglot, and reads "
-            "the Hive back to check it, so it can't build anything without it.",
+            why=f"{product} writes all its Hive through sqlglot, and reads the Hive back "
+            "to check it, so it can't build anything without it.",
             fix=_install_tested(product),
         )
     found = getattr(sqlglot, "__version__", "unknown")
@@ -78,7 +78,7 @@ def check_installed(product: str) -> None:
             f"{_dotted(_BELOW)}, and this Python has sqlglot {found}.",
             why=f"{product} works only with that range of sqlglot, and is tested on "
             f"{_dotted(_PIN)}. Another sqlglot can write Hive differently, so a "
-            "Statement could come out wrong without anything saying so.",
+            "query could come out wrong without anything saying so.",
             fix=_install_tested(product),
         )
     problems = _sqlglot_behaviour()
@@ -87,7 +87,7 @@ def check_installed(product: str) -> None:
             what=f"sqlglot {found} is in the supported range, but behaves differently: "
             + "; ".join(problems) + ". Nothing has been built or sent.",
             why=f"{product} relies on this behaviour to write Hive safely, so a "
-            "Statement could come out wrong.",
+            "query could come out wrong.",
             fix=f"Install again the sqlglot version that {product} is tested on, from "
             "a notebook cell with %pip install --force-reinstall "
             f'"sqlglot=={_dotted(_PIN)}", then restart the kernel. '

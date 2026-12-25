@@ -56,6 +56,9 @@ standard format ... I don't want to develop yet another parsing capability."
 ## Consequences
 
 - The Formula workbook is what opens again as the same drawing, its sample rows with it.
+- Saving needs no database: with none given the SQL names its tables alone, which
+  `convert(..., database="ops")` reads. A formula or a step that gives no Hive does stop it, as the
+  file would hold a NULL no one drew; the workbook is saved all the same.
 - A `.hql` holds one table. A workbook opened that makes several is saved as a workbook alone.
 - Saving again never changes a table converted before: `convert` keeps its own copy of the Hive,
   and converting again asks before it replaces anything. Nothing watches the file.

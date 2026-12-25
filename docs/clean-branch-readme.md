@@ -822,10 +822,10 @@ Database the workbook's rows came from. To draw the logic
 instead, use **SQL Builder**: run `SQLBuilder()` in a notebook cell, and give a few rows
 of each table: put CSV files in the folder `inputs/` beside the notebook, each named as its table,
 such as `ops.job_runs.csv`, and tick them, or paste the rows. **Upload a CSV** puts a file there for
-you, and makes the folder if there is none. Add a shape for each step, then press
+you, and makes the folder if there is none. Add a step for each thing to do, such as a filter or a join, then press
 **Save all**. It writes to the folder `outputs/`: the SQL as a `.hql` file, the same as text, and the
 drawing as an Excel file. To make a table of it in your Project, give `onboarding.convert` the `.hql`
-file, with `file="outputs/job_teams.hql"`. SQL Builder never reads your warehouse. To change a query you have already, paste it at
+file, with `file="outputs/job_teams.hql"`, and with `database="ops"` if you gave SQL Builder none. SQL Builder never reads your warehouse. To change a query you have already, paste it at
 **Read SQL**, or open its `.hql` file or a Formula workbook there, and press **Draw this SQL**: it is
 shown as steps, in as many lines as it takes, checked against your SQL, and **Put it in my drawing** makes it yours to change. To give someone SQL Builder without the rest of the
 Toolbox, copy the folder `sqlglot_composer/sql_builder/` into a repo of its own, as its `README.md` says. For the latest run of each job, add **Keep the first rows
@@ -1040,8 +1040,8 @@ work the table out:
    Steps sheet says how to lay it out, say what the table should hold, and ask Copilot to fill
    it in. No Copilot file is needed for this: the numbered ones turn a finished workbook into
    Hive. Done when you have saved the workbook in your Project's `admin/` folder; then step 2.
-2. **Check it by eye.** Action: run `SQLBuilder()` in a notebook cell, and press **Open a Formula
-   workbook**. It draws each step as a shape: choose one at **Shape** to see its rows, and fix it
+2. **Check it by eye.** Action: run `SQLBuilder()` in a notebook cell, and press **Open a saved
+   Excel file**. It draws the workbook's steps: choose one at **Step** to see its rows, and fix it
    there. If you changed anything, type a name of its own at **The table you save is called** and
    press **Save as Excel**: step 3 converts the file it names, in `outputs/`. Done when each step does
    what you meant; then step 3.

@@ -31,9 +31,10 @@ _PRODUCT = "SQL Builder"
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # Inside the Toolbox, its own __init__.py, running now, holds a _PRODUCT, and checks every file
 # of its folder, these among them. Anywhere else this folder stands alone, and checks itself.
-_ALONE = not hasattr(sys.modules.get(__name__.rpartition(".")[0]), "_PRODUCT")
+# controls.py asks it too, as what it says of a file saved then names nothing outside.
+IS_ALONE = not hasattr(sys.modules.get(__name__.rpartition(".")[0]), "_PRODUCT")
 # The folder to copy in again when something is missing, which an import stop is headed by.
-_COPIED_WHOLE = os.path.basename(_HERE) if _ALONE else __name__.split(".")[0]
+_COPIED_WHOLE = os.path.basename(_HERE) if IS_ALONE else __name__.split(".")[0]
 
 
 def _four_part_message(what: str, why: str, fix: str, opt_out: str | None) -> str:
@@ -61,15 +62,15 @@ def _stop(what: str, why: str, fix: str, folder: str) -> NoReturn:
 
 if not os.path.isfile(os.path.join(_HERE, "checks.py")):
     _stop(
-        what=f"{'' if _ALONE else 'sql_builder/'}checks.py is missing from the {_COPIED_WHOLE} "
-        "folder.",
+        what=f"{'' if IS_ALONE else 'sql_builder/'}checks.py is missing from the "
+        f"{_COPIED_WHOLE} folder.",
         why="The folder checks itself when it is imported, and can't without that file.",
         fix=f"Delete the {_COPIED_WHOLE} folder, then copy the whole folder in again from the "
         "download.",
         folder=_COPIED_WHOLE,
     )
 
-if _ALONE:
+if IS_ALONE:
     from . import checks
 
     checks.check_python(_PRODUCT, _COPIED_WHOLE)

@@ -18,7 +18,7 @@ def test_a_python_without_sqlglot_stops_the_import(monkeypatch: pytest.MonkeyPat
         sqlglot_composer.engine.check_installed(PRODUCT)
     assert f"ImportError: {error.value}" == import_stop(
         what="sqlglot Composer needs sqlglot, and this Python can't import it.",
-        why="sqlglot Composer writes every Statement as Hive through sqlglot, and reads the "
+        why="sqlglot Composer writes all its Hive through sqlglot, and reads the "
         "Hive back to check it, so it can't build anything without it.",
         fix="Install the sqlglot sqlglot Composer is tested on from a notebook cell with %pip "
         'install "sqlglot==30.23.0", then restart the kernel. '
@@ -37,7 +37,7 @@ def test_a_sqlglot_outside_the_range_stops_the_import(monkeypatch: pytest.Monkey
         what="sqlglot Composer needs sqlglot 30.19.0 or newer, below 31.0.0, and this Python "
         f"has sqlglot {version}.",
         why="sqlglot Composer works only with that range of sqlglot, and is tested on 30.23.0. "
-        "Another sqlglot can write Hive differently, so a Statement could come out wrong "
+        "Another sqlglot can write Hive differently, so a query could come out wrong "
         "without anything saying so.",
         fix="Install the sqlglot sqlglot Composer is tested on from a notebook cell with %pip "
         'install "sqlglot==30.23.0", then restart the kernel. '
@@ -59,7 +59,7 @@ def test_a_sqlglot_that_behaves_differently_stops_the_import(
     assert f"ImportError: {error.value}" == import_stop(
         what=f"sqlglot {sqlglot.__version__} is in the supported range, but behaves "
         "differently: Hive string escaping has changed. Nothing has been built or sent.",
-        why="sqlglot Composer relies on this behaviour to write Hive safely, so a Statement "
+        why="sqlglot Composer relies on this behaviour to write Hive safely, so a query "
         "could come out wrong.",
         fix="Install again the sqlglot version that sqlglot Composer is tested on, "
         "from a notebook cell with "

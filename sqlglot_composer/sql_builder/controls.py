@@ -24,10 +24,10 @@ except ImportError:  # a user may have none: SQLBuilder says what to ask for
 
 from .core.shared import in_words, singular_or_plural
 from .workbooks import builder_answers, formulas, power_query
-from . import files, steps
+from . import IS_ALONE, files, steps
 from .drawing import CannotDraw, Drawing, new_condition, new_order
 from .hive_panel import ReadPanel
-from .pasted import unused_name
+from .pasted import renames_said, unused_name
 from .picture import (
     NO_TABLE,
     paragraph,
@@ -58,8 +58,8 @@ HELP = (
     "At Tables, give a few rows of each table: tick a CSV file of the folder inputs, beside "
     "this notebook, or paste rows, as CSV or as copied from Excel, the column names on the "
     "first line. job_runs and jobs are samples, which go when you tick your first file.",
-    "At Steps, add a shape for each step, such as a Filter. Each reads the rows of the one "
-    "before it. Choose a shape at Shape to answer its questions, with its rows beside them.",
+    "At Steps, add a step for each thing to do, such as a Filter. Each reads the rows of the "
+    "one before it. Choose one at Step to answer its questions, with its rows beside them.",
     "For the latest run of each job, add “Keep the first rows of each group”: tick job_id, "
     "order by the day, newest first, and keep 1 row. If a job can have two runs on one day, "
     "press “Add a column to order by” and choose run_id, so the same row is kept each time. "
@@ -73,16 +73,20 @@ HELP = (
     "At SQL and rows, read the whole query and its rows: the SQL is Hive's. A line on top of "
     "it that starts with -- says what to put right first. A name after WITH that is none of "
     "your lines', such as result_1 or one of your tables' own names, holds the rows up to one "
-    "of your earlier shapes.",
+    "of your earlier steps.",
     "The rows shown are what the SQL gives on the rows you gave. ? is a value SQL Builder "
     "can't work out, with why below the rows.",
-    "At Read SQL, paste a query, or open a file of SQL or a Formula workbook, to see it as "
+    "At Read SQL, paste a query, or open a file of SQL or an Excel workbook, to see it as "
     "steps. A step called As written holds SQL that no other step says, kept as it was.",
     "At Save, write your work to the folder outputs, beside this notebook. Close the notebook, "
     "and what you haven't saved is gone. Open the Excel file you saved to go on with it.",
 )
 # What each file saved is, by its end.
 SQL_FILE, TEXT_FILE, WORKBOOK_FILE = ".hql", ".txt", ".xlsx"
+# Who takes the SQL's tables for those of which database, once it is saved with none.
+_WHERE_TO_SAY_IT = "onboarding.convert takes it as database=, such as database=\"ops\"."
+if IS_ALONE:
+    _WHERE_TO_SAY_IT = "If you know it, say it when you hand the file on."
 
 
 class SQLBuilder:
@@ -95,8 +99,8 @@ class SQLBuilder:
 
     At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your
     notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps,
-    add a shape for each step, such as a Filter, a Join or a Group and total, and answer its
-    questions: its rows, worked out on the rows you gave, stand beside them. To work out two
+    add a step for each thing to do, such as a Filter, a Join or a Group and total, and answer
+    its questions: its rows, worked out on the rows you gave, stand beside them. To work out two
     results and join them, add a line there: a line starts from a table or another line. At SQL
     and rows is the whole query. The SQL is Hive's. With the database ops, a Group and total of
     the sample job_runs, with job_id alone ticked at Group by, gives:
@@ -108,11 +112,11 @@ class SQLBuilder:
         GROUP BY
           job_id
 
-    At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file,
-    which onboarding.convert makes a table of in a Project, the same as a .txt file, and the
-    drawing as an Excel file, which SQL Builder opens again.
+    At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file, to
+    make a table of, the same as a .txt file, and the drawing as an Excel file, which SQL
+    Builder opens again. Once it is saved, a line says what to do with it.
 
-    At Read SQL, paste a query you have, or open a file of SQL or a Formula workbook, to see it
+    At Read SQL, paste a query you have, or open a file of SQL or an Excel workbook, to see it
     as steps and change it. A step called As written holds SQL that no other step says.
 
     It reads and writes those files alone: it never asks your warehouse for anything.
@@ -229,13 +233,13 @@ class SQLBuilder:
         self._add_buttons = _line([
             self._button(step.label, functools.partial(self._put_in, step.kind))
             for step in steps.STEPS])
-        self._shape = self._choice("Shape", self._choose_shape)
+        self._shape = self._choice("Step", self._choose_shape)
         self._heading = widgets.HTML()
         self._questions = widgets.VBox([])
         self._up = self._button("Move up", functools.partial(self._move, -1))
         self._down = self._button("Move down", functools.partial(self._move, 1))
         self._moves = _line([
-            self._up, self._down, self._button("Take this shape out", self._take_out)])
+            self._up, self._down, self._button("Take this step out", self._take_out)])
         self._after = widgets.HTML()
         # Long questions scroll in their own column, none of them squeezed, so the picture
         # stays in sight.
@@ -259,7 +263,7 @@ class SQLBuilder:
         self._saved_line = self._choice("Save the line", self.drawing.save_line)
         self._final = self._text("The table you save is called", self._name_final)
         self._opener = widgets.FileUpload(
-            accept=WORKBOOK_FILE, description="Open a Formula workbook",
+            accept=WORKBOOK_FILE, description="Open a saved Excel file",
             layout=widgets.Layout(width="auto"))
         self._on_change(self._opener, self._open_workbook)
         saves = {"Save SQL": (SQL_FILE,), "Save as text": (TEXT_FILE,),
@@ -274,7 +278,7 @@ class SQLBuilder:
                 "file, which is plain text, the same SQL as a .txt file, for a computer that "
                 "doesn't open .hql, and the drawing with its rows as an Excel file. Save all "
                 "writes the three.", "muted"), paragraph(
-                "Opening a workbook replaces the tables and shapes here. Undo brings them "
+                "Opening one you saved replaces the tables and steps here. Undo brings them "
                 "back.", "muted"))),
             _line([self._opener])])
 
@@ -366,7 +370,9 @@ class SQLBuilder:
             self._table_shown = renamed
 
     def _change_rows(self, rows: str) -> None:
-        self.drawing.change_rows(self._table_shown, rows)
+        said = self.drawing.change_rows(self._table_shown, rows)
+        if said:
+            self._say_done(said)
 
     def _set_real_name(self, part: str, typed: str) -> None:
         self.drawing.set_real_name(self._table_shown, part, typed.strip())
@@ -463,11 +469,17 @@ class SQLBuilder:
                 if done:
                     self._say_done(done)
             return
-        file, rows = files.sample_file_and_rows(path)
-        self._table_shown = name = self.drawing.load_file(file, rows)
-        if name != file.table:
-            self._say_done(f"Loaded {path.name}. It is called {name} here, as there is another "
-                           f"table {file.table}.")
+        self._table_shown = name = self.drawing.load_file(*files.sample_file_and_rows(path))
+        file = self.drawing.files[name]
+        lines = []
+        if file.is_renamed:
+            lines.append(f"The table of {path.name} is called {name} here, and in the SQL.")
+        elif name != file.table:
+            lines.append(f"Loaded {path.name}. It is called {name} here, as there is another "
+                         f"table {file.table}.")
+        lines += filter(None, [renames_said(file.columns_renamed)])
+        if lines:
+            self._say_done("\n".join(lines))
 
     def _read_folder_again(self) -> None:
         """List the folder's CSVs again, and read those loaded from it again."""
@@ -487,12 +499,15 @@ class SQLBuilder:
                 read[name] = files.sample_file_and_rows(Path(file.path))
             except CannotDraw as why:
                 refused.append(f"{why} The rows of {name} stay as they were.")
+        renamed = [renames_said(file.columns_renamed) for name, (file, _) in read.items()
+                   if file.columns_renamed != self.drawing.files[name].columns_renamed]
         self.drawing.take_new_rows(read)
         if refused:
             self._say_not_done(*refused)
         elif read:
-            self._say_done(f"Read again: {in_words([file.path for file, _ in read.values()])}. "
-                           "Undo brings back the rows as they were.")
+            self._say_done("\n".join([
+                f"Read again: {in_words([file.path for file, _ in read.values()])}. "
+                "Undo brings back the rows as they were.", *renamed]))
 
     def _upload_file(self, chosen: tuple[dict[str, object], ...]) -> None:
         """Put a CSV of the person's computer in the Inputs folder."""
@@ -521,7 +536,7 @@ class SQLBuilder:
                                "here.")
             return
         self._chosen = self._goes_at = None
-        self._say_done(f"Opened {file['name']}. Choose a shape to change it. Saving builds a "
+        self._say_done(f"Opened {file['name']}. Choose a step to change it. Saving builds a "
                        "new workbook from these steps and the Tables they use: it leaves out "
                        f"formatting, notes and unused sheets, so keep the original. {notice}")
 
@@ -540,31 +555,31 @@ class SQLBuilder:
 
     def _say_saved(self, paths: list[Path]) -> None:
         lines = [f"Saved {in_words([path.as_posix() for path in paths])}."]
-        for path in paths:
-            if path.suffix == SQL_FILE:
-                lines.append("To make it a table, give the .hql file to the person with the "
-                             "whole Toolbox. With it beside their Project's notebook, "
-                             "onboarding.ipynb, they run there: "
-                             f'onboarding.convert("{path.stem}", file="{path.name}", '
-                             "query=query). If this is that notebook, leave the file where it "
-                             f'is, and write file="{path.as_posix()}".')
-                if WORKBOOK_FILE not in [each.suffix for each in paths]:
-                    lines.append("To go on with the drawing later, open the .hql file at Read "
-                                 "SQL.")
-            if path.suffix == WORKBOOK_FILE:
-                if self.drawing.lines_left_out():
-                    lines.append("The .xlsx file holds every line.")
-                lines += self._tables_converted()
-                lines.append("Open the .xlsx file here again to go on with the drawing. It "
-                             "doesn't hold your tables' databases: type them again where the "
-                             "SQL says <database>.")
+        ends = [path.suffix for path in paths]
+        if SQL_FILE in ends:
+            lines.append(_hand_over(paths[ends.index(SQL_FILE)]))
+        if (SQL_FILE in ends or TEXT_FILE in ends) and self.drawing.tables_without_database():
+            lines.append(f"{self._named_alone()} {_WHERE_TO_SAY_IT}")
+        if SQL_FILE in ends and WORKBOOK_FILE not in ends:
+            lines.append("To go on with the drawing later, open the .hql file at Read SQL.")
+        if WORKBOOK_FILE in ends:
+            if self.drawing.lines_left_out():
+                lines.append("The .xlsx file holds every line.")
+            lines += self._tables_converted()
+            lines.append("Open the .xlsx file here again to go on with the drawing. It "
+                         "doesn't hold your tables' databases: type any you gave again.")
         self._say_done("\n".join(lines))
+
+    def _named_alone(self) -> str:
+        """That the SQL names some tables with no database."""
+        return (f"The SQL names {in_words(self.drawing.tables_without_database())} with no "
+                "database, as you gave none.")
 
     def _tables_converted(self) -> list[str]:
         """Which tables the whole Toolbox makes of the Excel file, where the line saved isn't
-        the only one: it makes each line no other line reads."""
+        the only one: it makes each line no other line reads. Said inside the Toolbox alone."""
         saved, made = self.drawing.result, self.drawing.tables_in_excel_file()
-        if len(self.drawing.lines) == 1 or made in ([], [saved]):
+        if IS_ALONE or len(self.drawing.lines) == 1 or made in ([], [saved]):
             return []
         lines = [f"With the whole Toolbox, onboarding.convert_workbook makes {in_words(made)} "
                  "from the .xlsx file: a table for each line no other line reads."]
@@ -702,7 +717,7 @@ class SQLBuilder:
         number = self._chosen
         self._moves.layout.display = "none" if number is None else ""
         if number is None:
-            words = ("Press a shape above to add it, or choose one at Shape to see its "
+            words = ("Press a step above to add it, or choose one at Step to see its "
                      "questions.")
             self._heading.value = shown_html(paragraph(words, "muted"))
             self._questions.children, self._after.value = (), ""
@@ -757,6 +772,10 @@ class SQLBuilder:
             shown.append(paragraph(why))
         else:
             shown += [paragraph(line, "problem") for line in drawing.ties()]
+            if drawing.tables_without_database():
+                shown.append(paragraph(
+                    f"{self._named_alone()} If you know it, type it at “The database they are "
+                    "in”, under Tables.", "muted"))
             finals = drawing.finals()
             for name, result in finals.items():
                 if len(finals) > 1:
@@ -1071,6 +1090,18 @@ class _Replacement(NamedTuple):
     def label(self) -> str:
         """What the button that writes over them says."""
         return f"Replace {in_words(self.names)}"
+
+
+def _hand_over(path: Path) -> str:
+    """How the SQL saved at `path` becomes a table. Copied out alone, SQL Builder's folder has
+    no call to name."""
+    said = "To make it a table, give the .hql file to the person with the whole Toolbox."
+    if IS_ALONE:
+        return said
+    return (f"{said} With it beside their Project's notebook, onboarding.ipynb, they run "
+            f'there: onboarding.convert("{path.stem}", file="{path.name}", query=query). If '
+            "this is that notebook, leave the file where it is, and write "
+            f'file="{path.as_posix()}".')
 
 
 # --- What the controls are made of ------------------------------------------------------------

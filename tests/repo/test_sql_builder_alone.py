@@ -28,7 +28,7 @@ import export_clean
 import sqlglot_composer
 import toolbox_registry
 from builder_notebook import run_work
-from sqlglot_composer.sql_builder import checks
+from sqlglot_composer.sql_builder import checks, files
 from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
 from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
 from test_sql_builder import DRAWN
@@ -40,6 +40,15 @@ VERSION = sqlglot_composer.TOOLBOX_VERSION
 WORKBOOK = ROOT / "copilot" / "examples" / "01_formulas.xlsx"
 # A Python that finds neither the Toolbox nor what the folder doesn't ask for.
 UNSEEN = "import sys; sys.modules.update(sqlglot_composer=None, pandas=None, numpy=None)\n"
+
+
+def copy_the_helper(at: Path) -> None:
+    """Put the tests' own helper, which presses the controls, in `at`, reading SQLBuilder from
+    the folder copied there."""
+    helper = Path(builder_notebook.__file__).read_text(encoding="utf-8")
+    helper = helper.replace("sqlglot_composer.sql_builder", "sql_builder").replace(
+        "from sqlglot_composer import SQLBuilder", "from sql_builder import SQLBuilder")
+    (at / "builder_notebook.py").write_text(helper, encoding="utf-8")
 
 
 def copy_alone(at: Path, name: str = "sql_builder") -> Path:
@@ -62,12 +71,8 @@ DRAWING, _ = DRAWN["a table named as SQL Builder names its own"]
 
 
 def test_the_folder_alone_draws_a_query_as_the_toolbox_does(tmp_path: Path) -> None:
-    """The tests' own helper presses the controls there, reading SQLBuilder from the folder."""
     copy_alone(tmp_path)
-    helper = Path(builder_notebook.__file__).read_text(encoding="utf-8")
-    helper = helper.replace("sqlglot_composer.sql_builder", "sql_builder").replace(
-        "from sqlglot_composer import SQLBuilder", "from sql_builder import SQLBuilder")
-    (tmp_path / "builder_notebook.py").write_text(helper, encoding="utf-8")
+    copy_the_helper(tmp_path)
     drawn = printed_alone(tmp_path, (
         "from builder_notebook import Work, run_work\n"
         f"shown = run_work({DRAWING!r})\n"
@@ -217,6 +222,96 @@ def test_no_text_in_the_folder_names_a_call_only_the_toolbox_has() -> None:
     assert naming == []
 
 
+# Each thing a person may do there that has much to say, its words printed after each.
+A_LONG_SESSION = """
+from pathlib import Path
+from builder_notebook import *
+
+builder = new_builder({"runs": "Run ID,mins\\n1,12", "teams": "run_id,team\\n1,data"})
+
+
+def look():
+    print(words_of(builder.whole))
+
+
+look()
+for kind in ("new_column", "join", "filter"):
+    put_in(builder, len(builder.drawing.shapes), LABELS[kind])
+    look()
+for number in (2, 1):
+    choose_shape(builder, number)
+    take_shape_out(builder)
+choose_shape(builder, 0)
+for formula in ("ROUNDX([@mins])", "mins*2", "[@minz]*2", "VLOOKUP([@mins],runs,9,FALSE)",
+                "EOMONTH([@mins],1)", "LET(a,1,a)", "[@mins]*2"):
+    set_to(builder, "Its formula", formula)
+    look()
+    press(builder, "Save all")
+    look()
+for button in ("Save SQL", "Save as text", "Save as Excel"):
+    press(builder, button)
+    look()
+set_to(builder, "The database they are in", "my db")
+press(builder, "Save SQL")
+look()
+set_to(builder, "The database they are in", "")
+press(builder, "Add a line")
+put_in(builder, 0, LABELS["filter"])
+set_to(builder, "Condition 1: value", "1")
+set_to(builder, "The table you save is called", "Keys")
+look()
+set_to(builder, "The table you save is called", "kept")
+for button in ("Save all", "Save as Excel"):
+    press(builder, button)
+    look()
+for book in sorted(Path("books").glob("*.xlsx")):
+    for upload in ("Open a saved Excel file", "Open SQL or a workbook"):
+        give_file(builder, upload, book.name, book.read_bytes())
+        look()
+print(SQLBuilder.__doc__)
+"""
+
+
+def test_alone_only_one_sentence_names_the_toolbox(tmp_path: Path) -> None:
+    """A person there has no Toolbox, no Project and no onboarding to go to."""
+    copy_alone(tmp_path)
+    copy_the_helper(tmp_path)
+    (tmp_path / "books").mkdir()
+    for book in [WORKBOOK, *(ROOT / "tests" / "fixtures" / "workbook_text").glob("*.xlsx")]:
+        shutil.copy(book, tmp_path / "books")
+    said = printed_alone(tmp_path, A_LONG_SESSION.replace(
+        "from builder_notebook import *",
+        "from builder_notebook import *\nfrom sql_builder import SQLBuilder"))
+    assert "SQL Builder can't use ROUNDX" in said and "kept.hql" in said
+    not_there = r"Toolbox|onboarding|\bProject|\bStatement|Decision|\bshapes?\b"
+    named = {line for line in said.split("\n") if re.search(not_there, line)}
+    assert named == {
+        "To make it a table, give the .hql file to the person with the whole Toolbox."}
+
+
+def damaged(folder: Path, how: str) -> None:
+    """Damage a folder out of an export, in one of the ways its check of itself finds."""
+    if how == "no version":
+        (folder / "version.txt").unlink()
+    elif how == "another version file":
+        (folder / "version.txt").write_text("mine\n", encoding="utf-8")
+    elif how == "a file more":
+        (folder / "mine.py").write_text("", encoding="utf-8")
+    elif how == "a file changed":
+        (folder / "steps.py").write_bytes((folder / "steps.py").read_bytes() + b"\n# mine\n")
+    else:
+        (folder / "core" / "__init__.py").unlink()
+
+
+@pytest.mark.parametrize("how", ["no version", "another version file", "a file more",
+                                 "a file changed", "no __init__.py"])
+def test_alone_no_import_stop_or_warning_names_the_toolbox(tmp_path: Path, how: str) -> None:
+    damaged(exported_alone(tmp_path), how)
+    _, said = import_alone(tmp_path)
+    assert "sql_builder" in said and "What happened:" in said
+    assert re.findall(r"the Toolbox|Toolbox version|Statement|Project", said) == []
+
+
 # --- Its own first page, and its check of itself ----------------------------------------------
 
 
@@ -243,27 +338,66 @@ def test_its_requirements_are_what_it_imports_at_the_versions_dev_tests_on() -> 
 def test_its_readme_shows_how_to_set_it_up_and_what_it_cant_do() -> None:
     text = " ".join((FOLDER / "README.md").read_text(encoding="utf-8").split())
     for said in ("from sql_builder import SQLBuilder", "requirements.txt", "`inputs/`",
-                 "`outputs/`", "a login that can only read"):
+                 "`outputs/`", "a login that can only read", "the branch `main`",
+                 f"the first {files.ROWS_READ} of a file",
+                 "the computer the notebook runs on"):
         assert said in text, said
 
 
-def test_the_readmes_three_lines_set_up_a_place_where_it_works(tmp_path: Path) -> None:
-    """Its first and second lines are run as they are, but for the Toolbox's path and git's
-    init; the third installs, which no test may."""
+def test_the_readmes_lines_set_up_a_place_where_it_works(tmp_path: Path) -> None:
+    """What its first lines say is done here, but for git's init. The others commit, push and
+    install, which no test may."""
     text = (FOLDER / "README.md").read_text(encoding="utf-8")
-    [lines] = [block.strip().splitlines() for block in re.findall(r"```bash\n(.*?)```", text,
-                                                                  re.DOTALL)]
-    assert [line.split()[0] for line in lines] == ["git", "cp", "pip"]
-    init, copy, install = (line.split() for line in lines)
-    assert copy[1] == "-r" and copy[2].endswith("sqlglot_composer/sql_builder")
-    place = init[-1]
-    assert copy[3] == f"{place}/" and install == [
-        "pip", "install", "-r", f"{place}/sql_builder/requirements.txt"]
+    blocks = [[line.strip() for line in block.strip().splitlines()]
+              for block in re.findall(r"```(?:bash|text)\n(.*?)```", text, re.DOTALL)]
+    (init, copy, ignore), *_, [install] = blocks
+    place = init.removeprefix("git init ")
+    assert copy == f"cp -r sqlglot_composer/sql_builder {place}/"
+    assert ignore == f"printf 'inputs/\\noutputs/\\n' > {place}/.gitignore"
+    assert blocks[1][0] == f"cd {place}"
+    assert [line.split()[1] for line in blocks[1][1:]] == ["add", "commit", "remote", "push"]
     (tmp_path / place).mkdir()
-    copy_alone(tmp_path / place, Path(copy[2]).name)
-    assert (tmp_path / install[-1]).is_file()
+    copy_alone(tmp_path / place)
+    assert (tmp_path / place / install.split()[-1]).is_file()
     assert printed_alone(tmp_path / place, "from sql_builder import SQLBuilder; print('ok')"
                          ) == "ok"
+
+
+# What the README's one question has a person press and type, and the rows it gives.
+ITS_QUESTION = """
+from builder_notebook import *
+from sql_builder import SQLBuilder
+
+builder = SQLBuilder()
+press(builder, "Filter")
+set_to(builder, "Condition 1: column", "status")
+set_to(builder, "Condition 1: value", "SUCCESS")
+press(builder, "Join")
+set_to(builder, "Join the table", "jobs")
+set_to(builder, "Match 1: column before", "job_id")
+set_to(builder, "Match 1: other table's column", "job_id")
+set_to(builder, "Bring team", True)
+press(builder, "Group and total")
+set_to(builder, "Group by run_id", False)
+set_to(builder, "Group by team", True)
+set_to(builder, "Total 1: name", "minutes")
+set_to(builder, "The table you save is called", "team_minutes")
+press(builder, "Save all")
+assert note_of(builder).startswith("Done. "), note_of(builder)
+[final] = builder.drawing.finals().values()
+print(final["rows"], [name for name, _ in final["columns"]])
+"""
+
+
+def test_the_readmes_one_question_gives_the_rows_it_says(tmp_path: Path) -> None:
+    copy_alone(tmp_path)
+    copy_the_helper(tmp_path)
+    assert printed_alone(tmp_path, ITS_QUESTION) == (
+        "[['data', 12], ['finance', 75]] ['team', 'minutes']")
+    assert {path.name for path in (tmp_path / "outputs").iterdir()} == {
+        "team_minutes.hql", "team_minutes.txt", "team_minutes.xlsx"}
+    text = " ".join((FOLDER / "README.md").read_text(encoding="utf-8").split())
+    assert "say data 12 and finance 75" in text
 
 
 def exported_alone(at: Path) -> Path:

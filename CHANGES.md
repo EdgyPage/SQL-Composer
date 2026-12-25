@@ -130,11 +130,11 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
 - **Decision lines.** What only you can decide waits in the table's file, as
   `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
   that waits, and the file it is in.
-- **SQL in, shapes out.** At **Read SQL**, SQL Builder draws a query you paste, or one in a
-  `.hql` or `.txt` file, as shapes. The drawing stands beside your own, which stays until you press
+- **SQL in, steps out.** At **Read SQL**, SQL Builder draws a query you paste, or one in a
+  `.hql` or `.txt` file, as steps. The drawing stands beside your own, which stays until you press
   **Put it in my drawing**. It needs no rows: the tables and columns the SQL names are enough, and
-  a `SELECT *` asks for the CSV whose header says the rest. What no shape says, such as a LATERAL
-  VIEW or a LAG, is a step called **As written**, which holds that SQL and why. Each drawing is
+  a `SELECT *` asks for the CSV whose header says the rest. What no step says, such as a LATERAL
+  VIEW or a LAG, is one called **As written**, which holds that SQL and why. Each drawing is
   checked first: its SQL must give the rows yours gives, on rows made up to try both, or it says
   it isn't proven. A calculation, such as `mins + cost`, is a New column only over rows you gave:
   a New column takes a blank as 0 or as empty text, and your SQL doesn't, so with no rows it is
@@ -145,40 +145,43 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
   the check and in the rows SQL Builder shows. The Hive written was right.
 - **The SQL of any Formula workbook.** Read SQL opens an `.xlsx` too, and shows the SQL of each
-  result with what the conversion refused or marked. A PivotTable is drawn where the shapes say
+  result with what the conversion refused or marked. A PivotTable is drawn where the steps say
   it; for bins, a Top 10, a calculated item or a base item it shows the SQL alone, and why.
 - **A name that starts with an underscore is in backticks.** Hive refuses `SELECT _c0`, its own name
   for a column with none, and reads `` `_c0` ``. Each Statement, conversion and SQL Builder's SQL now
   writes such a name so. A LATERAL VIEW's alias in backticks, such as `` `order` ``, keeps them, and
   a Python step saves rows to a table or column named as one of Hive's own words.
 - **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
-  and draw the logic as shapes with the notebook's own controls. The rows come from CSV files in
+  and draw the logic as steps with the notebook's own controls. The rows come from CSV files in
   the folder `inputs/` beside your notebook, each named as its table, such as
-  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. The
-  drawing stays on top, over five tabs: Tables, Steps, SQL and rows, Save, and Read SQL. Each
-  shape shows its rows beside its questions, and the SQL up to it:
-  the Toolbox works them out from the rows you gave. Put a shape in between two others,
-  move one up or down, or take one out: the others keep your answers, and one that reads a
-  column no longer there says which shape had it. Undo and Redo go through every change. A
-  **Filter** takes several conditions, all or any of them, with groups inside, such as a and (b
-  or c). A **Group and total** gives any number of totals, for each key or the whole table.
-  A **Join** shows the columns it matches as pairs, in an order you can change.
-  **Add a line** works out a second result: each line of steps has a name, and starts from a table
-  or from another line, and a Join or a Stack takes either, so you can join two totals. In the SQL
-  a line is a query of its name after `WITH`.
-  **Keep the first rows of each group** gives, say, the latest run of each job, and says beside
-  the SQL, and in a comment on top of it, where rows tie. **Compare with its group** adds a
-  running total, a rank, a row number or the group's total to every row. **Save
-  all** writes to the folder `outputs/`: the SQL as a `.hql` file, which
+  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. A
+  name Hive can't take, such as `Sales 2026.csv` or a column `Order ID`, becomes `sales_2026` or
+  `order_id`, and a note says so. The drawing stays on top, over five tabs: Tables, Steps, SQL
+  and rows, Save, and Read SQL. Each step shows its rows beside its questions, and the SQL up to
+  it: the Toolbox works them out from the rows you gave. Put a step in between two others, move
+  one up or down, or take one out: the others keep your answers, and one that reads a column no
+  longer there says which step had it. Undo and Redo go through every change. A **Filter** takes
+  several conditions, all or any of them, with groups inside, such as a and (b or c). A **Group
+  and total** gives any number of totals, for each key or the whole table. A **Join** shows the
+  columns it matches as pairs, in an order you can change. **Add a line** works out a second
+  result: each line of steps has a name, and starts from a table or from another line, and a
+  Join or a Stack takes either, so you can join two totals. In the SQL a line is a query of its
+  name after `WITH`. **Keep the first rows of each group** gives, say, the latest run of each
+  job, and says beside the SQL, and in a comment on top of it, where rows tie. **Compare with
+  its group** adds a running total, a rank, a row number or the group's total to every row.
+  **Save all** writes to the folder `outputs/`: the SQL as a `.hql` file, which
   `onboarding.convert("job_teams", file="outputs/job_teams.hql", query=query)` makes a table of;
-  the same as text; and the drawing as an Excel file, a Formula workbook, which it opens again. It
-  writes over a file only after a second press that names it. It never reads your warehouse, so a
-  person with no connection can use it. To give a person SQL Builder and nothing else, copy its
-  folder alone, `sqlglot_composer/sql_builder/`, into a repo of its own: its `README.md` says how,
-  and there `from sql_builder import SQLBuilder` brings it. It needs the package `ipywidgets`, which nothing else in the Toolbox does:
-  without it, the cell says what to ask your workspace's owner for. If your Project has
-  `admin/builder.html`, the page an earlier 9.0 drew in, or a `.drawing.json` beside a
-  table's file, `project.upgrade()` moves it to `admin/removed/`.
+  the same as text; and the drawing as an Excel file, a Formula workbook, which it opens again.
+  The SQL can be saved with no database: `onboarding.convert` takes it as `database="ops"`. A
+  formula or a step that can't be written as Hive stops the SQL from being saved, by its number
+  and with what to change. It writes over a file only after a second press that names it. It
+  never reads your warehouse, so a person with no connection can use it. To give a person SQL
+  Builder and nothing else, copy its folder alone, `sqlglot_composer/sql_builder/`, into a repo
+  of its own: its `README.md` says how, and there `from sql_builder import SQLBuilder` brings
+  it. It needs the package `ipywidgets`, which nothing else in the Toolbox does: without it, the
+  cell says what to ask your workspace's owner for. If your Project has `admin/builder.html`,
+  the page an earlier 9.0 drew in, or a `.drawing.json` beside a table's file,
+  `project.upgrade()` moves it to `admin/removed/`.
 - **A step or a column named as another query is no longer read as that query.** In a Formula
   workbook, a Power Query with a step, a column or a field named as another query, such as
   `[mins]` beside a query `mins`, was taken to read that query: its Hive had a query it didn't

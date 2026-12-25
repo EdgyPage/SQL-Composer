@@ -459,7 +459,7 @@ def test_the_compare_pairs_an_unnamed_column_with_its_answer(
     # The matching rows can be followed by a separate Key check.
     comparison = sent[0]
     if create:
-        assert "_c1 AS runs" in comparison
+        assert "`_c1` AS runs" in comparison
     text = report(project, name)
     assert "Passed:" in text
     assert "its _c1 is runs" in text and f"{dev}' rows" in text

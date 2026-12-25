@@ -227,11 +227,31 @@ def test_a_column_named_as_its_table_keeps_its_name() -> None:
         "SELECT\n  runs,\n  mins\nFROM raw.job_runs\nWHERE\n  mins > 10")
 
 
-def test_a_missing_database_is_said_on_top_of_the_copy() -> None:
-    result = answer(drawn(LONG), database="")["finals"]["result"]
-    for text in (result["copy"], result["limited"]):
-        first = text.splitlines()[0]
-        assert first.startswith("--") and "database" in first and "runs" in first
+def test_with_no_database_each_table_is_named_alone_and_listed() -> None:
+    result = answer(drawn(LONG, WITH_TEAM), database="")["finals"]["result"]
+    with_one = answer(drawn(LONG, WITH_TEAM))["finals"]["result"]
+    assert result["copy"] == with_one["copy"].replace("ops.", "")
+    assert result["without_database"] == ["runs", "teams"] and result["to_put_right"] == []
+    assert with_one["without_database"] == []
+
+
+def test_a_table_given_its_own_database_keeps_it_while_the_others_have_none() -> None:
+    result = answer(drawn(LONG, WITH_TEAM), database="",
+                    names={"teams": {"database": "raw"}})["finals"]["result"]
+    assert "FROM runs AS " in result["copy"] and "JOIN raw.teams AS " in result["copy"]
+    assert result["without_database"] == ["runs"]
+
+
+def test_a_step_named_as_a_table_with_no_database_is_numbered() -> None:
+    """Hive would read `FROM runs`, in the CTE runs, as the CTE itself."""
+    more = ("new_column", {"name": "more", "formula": "[@mins]+1"})
+    workbook = drawn(more, LONG)
+    [cte, *_] = answer(workbook)["finals"]["result"]["queries"]
+    given = answer(workbook, database="", names={"runs": {"table": cte}})
+    result = given["finals"]["result"]
+    assert result["queries"][0] == f"{cte}_2"
+    assert f"WITH {cte}_2 AS (" in result["copy"] and f"FROM {cte}\n" in result["copy"]
+    assert f"FROM {cte}_2 AS " in result["copy"]
 
 
 @pytest.mark.parametrize("typed", [

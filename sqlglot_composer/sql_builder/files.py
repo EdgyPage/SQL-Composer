@@ -2,9 +2,9 @@
 person's sample rows come from, in the Inputs folder, `inputs/` beside the notebook, or in
 another; and what it saves, in the Outputs folder, `outputs/`.
 
-A CSV is named as its table: `ops.job_runs.csv` is ops.job_runs, and `job_runs.csv` leaves its
-database to be asked for. A file that can't be read, or written, is refused with why, in words
-and never as Python's error.
+A CSV is named as its table: `ops.job_runs.csv` is ops.job_runs, and `job_runs.csv` says no
+database. Any other name gives a plain one, as `Sales 2026.csv` gives sales_2026. A file that
+can't be read, or written, is refused with why, in words and never as Python's error.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import TextIO
 from .core.shared import in_words, singular_or_plural
 from .core.trees import simple_name
 from .drawing import CannotDraw, SampleFile
-from .pasted import separator_of
+from .pasted import plain_name_for, separator_of, with_plain_header
 
 INPUTS = Path("inputs")
 OUTPUTS = Path("outputs")
@@ -51,15 +51,17 @@ def csv_files(folder: Path) -> list[Path]:
 
 
 def table_named_by(file: str) -> tuple[str, str]:
-    """The database and the table a CSV's name gives, the database "" where it gives none;
-    refused where Hive takes no such name."""
-    parts = file[:-len(CSV_END)].split(".")
-    if len(parts) > 2 or not all(simple_name(part) for part in parts):
-        raise CannotDraw(f"Could not load {file}, as no table can have that name. Rename the "
-                         "file as its table is, such as ops.job_runs.csv or job_runs.csv: each "
-                         "name of letters, digits and _, not starting with a digit, and not a "
-                         "word of SQL's own, such as select.")
-    return ("", parts[0]) if len(parts) == 1 else (parts[0], parts[1])
+    """The database and the table a CSV's name gives, the database "" where it gives none. A
+    table's name SQL can't take as it is gives a plain one: orders_1 for orders (1).csv. What
+    stands before a dot is a database only where a name of a table's follows it."""
+    database, dot, table = file[:-len(CSV_END)].partition(".")
+    if not (dot and simple_name(database) and table and not table[0].isdigit()
+            and "." not in table):
+        database, table = "", file[:-len(CSV_END)]
+    if simple_name(table):
+        return database, table
+    plain = plain_name_for(table)
+    return database, plain if simple_name(plain) else f"table_{plain or 1}"
 
 
 def sample_file_and_rows(path: Path) -> tuple[SampleFile, str]:
@@ -86,7 +88,9 @@ def sample_file_and_rows(path: Path) -> tuple[SampleFile, str]:
                           "delimited)")
     if not text.strip():
         raise _not_loaded(path, "it is empty. Its first line must hold its column names")
-    return SampleFile(path.as_posix(), database, table, is_cut), text
+    text, renamed = with_plain_header(text, [])
+    is_renamed = table not in path.name[:-len(CSV_END)].split(".")
+    return SampleFile(path.as_posix(), database, table, is_cut, is_renamed, renamed), text
 
 
 def _not_loaded(path: Path, why: str) -> CannotDraw:
@@ -127,7 +131,6 @@ def path_for_upload(name: str) -> Path:
     if not file.lower().endswith(CSV_END):
         raise CannotDraw(f"{file} isn't a CSV file. In Excel, save it as CSV UTF-8 (Comma "
                          "delimited), then upload that.")
-    table_named_by(file)
     return INPUTS / file
 
 
@@ -154,8 +157,9 @@ def write_files(files: dict[Path, bytes]) -> None:
 
 
 def _reason(error: OSError) -> str:
-    """Why this computer refused a file, in words."""
+    """Why the computer the notebook runs on refused a file, in words."""
     if isinstance(error, PermissionError):
-        return ("this computer doesn't allow it. The file may be open in another program, such "
-                "as Excel, or the folder may not be yours to use")
-    return f"this computer says: {error.strerror or 'it could not be done'}"
+        return ("the computer this notebook runs on doesn't allow it. The file may be open in "
+                "another program, such as Excel, or the folder may not be yours to use")
+    said = error.strerror or "it could not be done"
+    return f"the computer this notebook runs on says: {said}"

@@ -25,6 +25,10 @@ those files from there. Copied alone into another repo as `sql_builder/`,
   holds the Toolbox's version under SQL Builder's name. On its own it checks itself as the Toolbox
   does, by the same `checks.py`; inside the Toolbox, the Toolbox checks it.
 
+- **On its own it names nothing it hasn't got.** `IS_ALONE`, in its `__init__.py`, says which it is.
+  There one sentence points outside: give the `.hql` file to the person with the whole Toolbox. In
+  the Toolbox the same place gives the `onboarding.convert` call.
+
 ## What stays out
 
 - **The Guards, the Load limits and `refuse`** stay in `sqlglot_composer/core/refusals.py`. SQL

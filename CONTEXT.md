@@ -144,27 +144,28 @@ _Avoid_: setup, import, ingestion, Workflow notebook
 **SQL Builder**:
 The controls a person draws one query with in a notebook, over sample rows from files or pasted,
 and saves as Hive that `convert` takes: `SQLBuilder()`. It reads nothing from a warehouse. It
-shows the rows and the SQL after each shape, worked out by a Conversion's own code. It saves a
+shows the rows and the SQL after each step, worked out by a Conversion's own code. It saves a
 Formula workbook too, and opens one, such as one Copilot drafted, to change. It reads SQL
-someone wrote back into shapes, and checks them by it. Its folder, `sqlglot_composer/sql_builder/`,
+someone wrote back into steps, and checks them by it. Its folder, `sqlglot_composer/sql_builder/`,
 also works copied out alone, for a person who shouldn't have the whole Toolbox.
 _Avoid_: the builder page, designer, query editor, canvas, diagram tool
 
 **Line**:
-One run of shapes in SQL Builder, with a name: it starts from a table or from another line, and a
+One run of steps in SQL Builder, with a name: it starts from a table or from another line, and a
 Join or a Stack in it takes either. A drawing holds one or more, and saves one of them, the last
 unless another is chosen. A line is a CTE of its name in the Hive, and a query of its name in the
 Formula workbook.
 _Avoid_: branch, track, chain, sub-drawing
 
 **As written**:
-A shape of a drawing that holds a piece of someone's SQL no other shape says, kept as they wrote
+A step of a drawing that holds a piece of someone's SQL no other step says, kept as they wrote
 it, with why. SQL Builder draws one when it reads SQL; no button adds one.
 _Avoid_: custom step, raw SQL, escape hatch, Unchecked statement (a Statement of the user's own)
 
 **Inputs folder**:
 The folder `inputs/` beside the notebook SQL Builder runs in, which holds a CSV of sample rows for
-each table, named as the table is: `ops.job_runs.csv` is ops.job_runs.
+each table, named as the table is: `ops.job_runs.csv` is ops.job_runs. A name Hive can't take gives a
+plain one: `Sales 2026.csv` is sales_2026.
 _Avoid_: data folder, samples folder, uploads
 
 **Outputs folder**:

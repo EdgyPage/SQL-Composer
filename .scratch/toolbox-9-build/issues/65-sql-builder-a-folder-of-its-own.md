@@ -53,6 +53,12 @@ The nested one, by the coordinator, as there is then one copy of each file, and 
   - Left for the user: `CLAUDE.md` names `sqlglot_composer/core/engine.py`, which is now `sqlglot_composer/sql_builder/core/engine.py`, so `test_every_path_a_standing_doc_names_exists[CLAUDE.md]` fails until that line is changed.
   - Not run here: the suite at sqlglot 30.34.0, the code review, the beginner reader of the folder's README.
 
+- **Merged into toolbox-9 with 59, 69 and 70, 2026-12-24.** The `hive_*.py` files stand in the folder and pasted SQL of two CTEs is drawn there alone. Then the README and the screen, read cold, were put right:
+  - A file's name or a header SQL can't take loads by a plain one, and a note says which became which. The SQL is saved with no database given, its tables named alone, a CTE of the same name numbered.
+  - A formula or a step the conversion refuses stops the SQL from being saved, named by its step. A person reads "step", never "shape".
+  - Alone, one sentence names the Toolbox. The import check's messages, and sqlglot's, now say "version of sqlglot Composer" or "of SQL Builder", and "a query", so they fit both.
+  - Outside Files: `CHANGES.md`, `docs/main/`, `example_projects/`, `tools/workflows_page.py` and how-to 33, for the same words.
+
 ## Answer
 
 `sqlglot_composer/sql_builder/` holds everything SQL Builder needs, and the Toolbox imports those files from there, so there is one copy of each. Copied out alone, it draws a query and converts a workbook in a Python that can't see the

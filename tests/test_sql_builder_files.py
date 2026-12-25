@@ -178,7 +178,7 @@ def test_a_file_a_shape_uses_stays_ticked_and_says_why(folder: Path) -> None:
     builder = builder_with(folder, TWO_TABLES)
     add_shapes(builder, JOIN)
     set_to(builder, "ops.jobs.csv", False)
-    assert_refused(builder, "jobs", "Shape 1")
+    assert_refused(builder, "jobs", "Step 1")
     assert files_listed(builder)["ops.jobs.csv"]
     assert "jobs" in builder.drawing.sources
 
@@ -311,15 +311,80 @@ def test_a_file_gone_since_it_was_listed_is_said(folder: Path) -> None:
     assert "Errno" not in note_of(builder)
 
 
-@pytest.mark.parametrize("name", [
-    "ops.job-runs.csv", "my db.jobs.csv", "a.b.c.csv", "ops.select.csv"])
-def test_a_name_hive_cannot_take_is_said_with_what_to_rename(folder: Path, name: str) -> None:
-    put_files(folder, {name: RUNS})
+@pytest.mark.parametrize(("name", "table"), [
+    ("Sales 2026.csv", "sales_2026"), ("orders (1).csv", "orders_1"),
+    ("ops.job-runs.csv", "ops.job_runs"), ("ops.Order Lines.csv", "ops.order_lines"),
+    ("my db.jobs.csv", "my_db_jobs"), ("a.b.c.csv", "a_b_c"), ("runs.2026.csv", "runs_2026"),
+    ("2026 sales.csv", "table_2026_sales"), ("ops.select.csv", "ops.table_select"),
+    ("%.csv", "table_1"), ("Köln.csv", "koln")])
+def test_a_file_whose_name_sql_cannot_take_loads_by_a_plain_one(
+        folder: Path, name: str, table: str) -> None:
+    builder = builder_with(folder, {name: RUNS})
+    called = table.rpartition(".")[2]
+    assert list(builder.drawing.sources) == [called] and files_listed(builder) == {name: True}
+    assert note_of(builder).startswith("Done. ")
+    assert name in note_of(builder) and f" {called} " in note_of(builder)
+    add_shapes(builder, FILTER)
+    assert f"FROM {table}\n" in sql_of(builder)
+
+
+@pytest.mark.parametrize("name", ["Job_Runs.csv", "ops.JOB_RUNS.csv", "ops._runs.csv"])
+def test_a_name_sql_takes_stays_whatever_its_case(folder: Path, name: str) -> None:
+    builder = builder_with(folder, {name: RUNS})
+    assert list(builder.drawing.sources) == [name.removesuffix(".csv").rpartition(".")[2]]
+    assert note_of(builder) == ""
+
+
+@pytest.mark.parametrize("names", [
+    ("orders (1).csv", "orders-1.csv"), ("orders_1.csv", "orders (1).csv"),
+    ("orders (1).csv", "orders_1.csv")])
+def test_files_that_would_be_one_table_are_numbered(
+        folder: Path, names: tuple[str, str]) -> None:
+    builder = builder_with(folder, dict.fromkeys(names, JOBS))
+    assert list(builder.drawing.sources) == ["orders_1", "orders_1_2"]
+    assert names[1] in note_of(builder) and "orders_1_2" in note_of(builder)
+    set_to(builder, "Start from", "orders_1_2")
+    add_shapes(builder, ("filter", keeping("all", with_value("team", "=", "data"))[1]))
+    assert "FROM orders_1_2\n" in sql_of(builder)
+    press(builder, "Read the folder again")
+    assert "FROM orders_1_2\n" in sql_of(builder)
+    assert not says(builder, *names, "Untick")
+
+
+def test_columns_sql_cannot_take_get_plain_names_and_a_note_says_which(folder: Path) -> None:
+    header = 'Order ID,order-id,order_id_2,"Total, net",Status,%'
+    builder = builder_with(folder, {"orders.csv": f"{header}\n1,2,3,4,5,6\n"})
+    assert builder.drawing.table("orders").rows == [
+        {"order_id": 1, "order_id_3": 2, "order_id_2": 3, "total_net": 4, "Status": 5,
+         "column_6": 6}]
+    said = note_of(builder)
+    for was, name in (("Order ID", "order_id"), ("order-id", "order_id_3"),
+                      ("Total, net", "total_net"), ("%", "column_6")):
+        assert f"{was} is called {name}" in said
+    assert "Status is" not in said
+    assert not says(builder, "still needs")
+
+
+def test_pasted_rows_get_plain_column_names_too(folder: Path) -> None:
+    builder = new_builder({"job_runs": RUNS})
+    set_to(builder, "Its rows", "Order ID\tTotal\n1\t2\n")
+    assert builder.drawing.table("job_runs").rows == [{"order_id": 1, "Total": 2}]
+    assert "Order ID is called order_id" in note_of(builder)
+    assert control(builder, "Its rows").value == "order_id\tTotal\n1\t2\n"
+
+
+def test_a_file_read_again_with_a_new_header_says_what_it_is_called(folder: Path) -> None:
+    builder = builder_with(folder, {"ops.jobs.csv": JOBS})
+    put_files(folder, {"ops.jobs.csv": JOBS.replace("team", "Team Name")})
+    press(builder, "Read the folder again")
+    assert builder.drawing.table("jobs").columns == ["job_id", "job_name", "team_name"]
+    assert "Team Name is called team_name" in note_of(builder)
+
+
+def test_an_uploaded_file_keeps_its_name_whatever_it_is(folder: Path) -> None:
     builder = SQLBuilder()
-    set_to(builder, name, True)
-    assert_refused(builder, name, "rename")
-    assert not files_listed(builder)[name]
-    assert list(builder.drawing.sources) == list(SAMPLES)
+    give_file(builder, UPLOAD, "orders (1).csv", JOBS.encode("utf-8"))
+    assert everything_in(folder) == {"inputs/orders (1).csv"}
 
 
 def test_a_second_file_for_one_table_is_refused_naming_both(folder: Path) -> None:
@@ -529,13 +594,50 @@ def test_an_unfinished_drawing_saves_nothing(folder: Path, button: str) -> None:
     assert everything_in(folder) == set() and not (folder / "outputs").exists()
 
 
-def test_sql_with_no_database_is_not_saved_and_asks_for_it(folder: Path) -> None:
-    """convert reads no `<database>`, so such a file would be of no use to it."""
+@pytest.mark.parametrize("button", ["Save SQL", "Save as text", "Save all"])
+def test_sql_with_no_database_is_saved_and_one_line_says_so(folder: Path, button: str) -> None:
     builder = ready_to_save()
     set_to(builder, "The database they are in", "")
+    press(builder, button)
+    [saved] = {path.read_text("utf-8") for path in (folder / "outputs").iterdir()
+               if path.suffix != ".xlsx"}
+    assert "FROM job_runs\n" in saved and "database" not in saved
+    [line] = [line for line in note_of(builder).split("\n") if "no database" in line]
+    assert "job_runs" in line and "database=" in line
+
+
+def test_a_database_sql_cannot_take_stops_the_save(folder: Path) -> None:
+    builder = ready_to_save()
+    set_to(builder, "The database they are in", "my db")
     press(builder, "Save SQL")
-    assert_refused(builder, "database", "job_runs")
+    assert_refused(builder, "another database for job_runs")
     assert everything_in(folder) == set()
+
+
+@pytest.mark.parametrize("button", ["Save SQL", "Save as text", "Save all"])
+def test_a_formula_that_is_refused_stops_the_save_and_names_its_step(
+        folder: Path, button: str) -> None:
+    builder = ready_to_save()
+    add_shapes(builder, ("new_column", {"name": "x", "formula": "ROUNDX([@duration_mins])"}),
+               ("filter", keeping("all", with_value("job_id", "=", "10"))[1]))
+    press(builder, button)
+    assert_refused(builder, "Step 2, New column: SQL Builder can't use ROUNDX",
+                   "change the formula", "Save as Excel")
+    assert note_of(builder).count("ROUNDX") == 1
+    assert everything_in(folder) == set()
+    press(builder, "Save as Excel")
+    assert everything_in(folder) == {"outputs/good_runs.xlsx"}
+
+
+def test_a_refused_formula_of_another_line_is_named_with_its_line(folder: Path) -> None:
+    builder = ready_to_save()
+    add_shapes(builder, ("new_column", {"name": "x", "formula": "ROUNDX([@duration_mins])"}))
+    press(builder, "Add a line")
+    set_to(builder, "Start from", "good_runs")
+    add_shapes(builder, FILTER)
+    press(builder, "Save SQL")
+    assert_refused(builder, "Step 2, New column, of the line good_runs: ", "ROUNDX")
+    assert note_of(builder).count("ROUNDX") == 1
 
 
 @pytest.mark.parametrize("button", [*SAVED_ENDS, "Save all"])
@@ -573,6 +675,38 @@ def test_two_csvs_drawn_and_saved_become_a_table_that_holds_that_select(
     assert "FROM ops.job_runs AS " in select and "LEFT JOIN ops.jobs AS " in select
     hql = (project / "tables/mart_dev/good_runs.hql").read_text("utf-8")
     assert f"INSERT OVERWRITE TABLE mart_dev.good_runs\n{select};" in hql
+
+
+@pytest.mark.parametrize("step", ["", "a line named as the table was"])
+def test_sql_saved_with_no_database_converts_by_convert_s_own(project: Path, step: str) -> None:
+    """The database= the note names is what convert takes for each table named alone."""
+    builder = builder_with(Path.cwd(), {"job_runs.csv": RUNS, "jobs.csv": JOBS})
+    if step:
+        # Several queries, one of them named as the source it reads.
+        add_shapes(builder, ("new_column", {"name": "x", "formula": "[@duration_mins]*2"}))
+    add_shapes(builder, FILTER, JOIN)
+    set_to(builder, "The table you save is called", "good_runs")
+    press(builder, "Save SQL")
+    saved = Path("outputs/good_runs.hql").read_text("utf-8")
+    assert "ops" not in saved and "job_runs" in saved
+    onboarding.convert("good_runs", file="outputs/good_runs.hql", database="ops",
+                       query=example_database().query)
+    hql = (project / "tables/mart_dev/good_runs.hql").read_text("utf-8")
+    assert "FROM ops.job_runs" in hql and "LEFT JOIN ops.jobs AS " in hql
+
+
+def test_sql_saved_with_no_database_opens_again_as_the_same_drawing(folder: Path) -> None:
+    builder = builder_with(folder, {"job_runs.csv": RUNS, "jobs.csv": JOBS})
+    add_shapes(builder, ("new_column", {"name": "x", "formula": "[@duration_mins]*2"}),
+               FILTER, JOIN)
+    press(builder, "Save SQL")
+    saved = (folder / "outputs/result.hql").read_text("utf-8")
+    again = SQLBuilder()
+    for name in ("job_runs.csv", "jobs.csv"):
+        set_to(again, name, True)
+    give_file(again, "Open SQL or a workbook", "result.hql", saved.encode("utf-8"))
+    press(again, "Put it in my drawing")
+    assert sql_of(again) == sql_of(builder)
 
 
 def test_two_lines_joined_become_a_table_too(project: Path) -> None:

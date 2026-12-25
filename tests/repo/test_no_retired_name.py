@@ -39,6 +39,8 @@ RETIRED = [
 RETIRED_FROM_SQL_BUILDER = (
     "SQLBuilder(query", "Run the Hive", "Read this table", "Table to read", "Save as a table",
     "Save the Formula workbook", "from rows you paste", "a few rows you paste",
+    # What it called a step, and the button that opens a drawing, until its folder's README.
+    "Open a Formula workbook", "at **Shape**", "Add a shape for", "add a shape for",
 )
 
 

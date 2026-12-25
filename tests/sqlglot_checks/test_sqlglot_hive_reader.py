@@ -327,8 +327,8 @@ def test_a_part_no_shape_says_is_kept_as_written_with_why(sql: str, kept: str) -
     [code] = written(read)
     assert kept in code
     [said] = read.as_written()
-    assert said.startswith("result, shape ") and code in said
-    assert re.search(r"\bno shape|\bno New column|\balone\b|\bno such\b", said)
+    assert said.startswith("result, step ") and code in said
+    assert re.search(r"\bno step|\bno New column|\balone\b|\bno such\b", said)
 
 
 def test_a_drawing_with_parts_as_written_opens_again_from_its_workbook() -> None:
@@ -766,7 +766,7 @@ def test_one_filter_changed_changes_the_sql_there_alone() -> None:
     press(builder, "Draw this SQL")
     press(builder, "Put it in my drawing")
     before = builder.drawing.sql_to_save()
-    set_to(builder, "Shape", 0)
+    set_to(builder, "Step", 0)
     set_to(builder, "Condition 1: value", "OK")
     assert builder.drawing.sql_to_save() == before.replace("'FAILED'", "'OK'") != before
 
@@ -829,7 +829,7 @@ def test_each_workbook_with_a_pivottable_gives_its_sql_and_a_drawing_or_why_not(
             if result.name not in pivots:
                 counts["not a pivot's"] += 1
             elif result.drawing is None:
-                assert "no shape" in result.why_not_drawn
+                assert "no step" in result.why_not_drawn
                 counts["SQL alone"] += 1
             else:
                 assert result.drawing.is_proven

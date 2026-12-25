@@ -346,12 +346,13 @@ for that package. To make a table with it:
    ops.job_runs.csv, its column names on the first line. Press **Upload a CSV**, which puts the
    file in the folder `inputs/` beside your notebook, then tick its box. The two sample tables,
    job_runs and jobs, go when you tick your first file. If a file's name gives no database, type
-   it at **The database they are in**. To paste rows instead, press **Add a table** and put them
+   it at **The database they are in**, or go on without it. A name Hive can't take, such as
+   Sales 2026.csv or a column Order ID, becomes sales_2026 or order_id, and a note says so. To paste rows instead, press **Add a table** and put them
    at **Its rows**, the column names first. **Take this table off** removes one no step uses.
 2. At **Steps**, choose what to start from, then press a button for each step: pick and
    rename columns, add a column with an Excel formula, filter, group and total, join another
    table, stack one, keep the first rows of each group, or compare a row with its group. Each
-   shape reads the rows of the one before it. Answer its questions below the buttons:
+   step reads the rows of the one before it. Answer its questions below the buttons:
 
 - **Filter** keeps the rows where all, or any, of its conditions are true. Type a text as it
   is, with no quotes. For a and (b or c), choose all, then press **Add a group of
@@ -370,11 +371,11 @@ for that package. To make a table with it:
   row number, or the group's total.
 
 If you forgot a step, choose where it goes at **Where it goes** before you press its button. To
-put a shape earlier or later, choose it at **Shape**, then press **Move up** or **Move down**. If
-a shape then says it needs a column, do as it says, or press **Undo**, which takes back your last
+put a step earlier or later, choose it at **Step**, then press **Move up** or **Move down**. If
+a step then says it needs a column, do as it says, or press **Undo**, which takes back your last
 change.
 
-3. Choose a shape at **Shape** to see the rows as they stand there. Go on until the last one
+3. Choose a step at **Step** to see the rows as they stand there. Go on until the last one
    gives the table you want.
 4. At **SQL and rows**, tick **With LIMIT 100**, copy the text from the box and run it in your
    database, to see the result on your real rows. A line starting with -- on top says what to put
@@ -382,14 +383,20 @@ change.
 5. At **Save**, name the table at **The table you save is called**, such as job_hours, and press
    **Save all**. It writes three files to the folder `outputs/` beside your notebook: the SQL as
    job_hours.hql, the same as job_hours.txt, and the drawing as job_hours.xlsx. If a file is there
-   already, it asks before it writes over it.
+   already, it asks before it writes over it. While a formula or a step can't be written as Hive,
+   it says which and what to change, and **Save as Excel** alone still keeps your work.
 6. In admin/onboarding.ipynb, make a table of the .hql file:
 
        onboarding.convert("job_hours", file="outputs/job_hours.hql", query=query)
 
-To go on with the drawing later, press **Open a Formula workbook** and choose job_hours.xlsx. It
+   If you gave SQL Builder no database, add the one your tables are in, such as `database="ops"`.
+
+To go on with the drawing later, press **Open a saved Excel file** and choose job_hours.xlsx. It
 doesn't hold the database, so type that again. That file converts too, as "3. Convert it" above
 does, with `"outputs/job_hours.xlsx"` and `database="ops"`.
+
+To give a colleague SQL Builder and nothing else, copy its folder, `sqlglot_composer/sql_builder/`,
+into a repo of its own, as the README.md in it says.
 
 ### Have Copilot draft the workbook
 
@@ -397,8 +404,8 @@ does, with `"outputs/job_hours.xlsx"` and `database="ops"`.
    Steps sheet says how to lay it out. Say what the table should hold, and ask Copilot to fill
    it in, each step a formula or a query. No numbered Copilot file is needed: those turn a
    finished workbook into Hive.
-2. Run `SQLBuilder()` in a notebook cell, press **Open a Formula workbook**, and choose each
-   shape at **Shape** in turn: its rows show whether the step does what you meant. Fix what
+2. Run `SQLBuilder()` in a notebook cell, press **Open a saved Excel file**, and choose each
+   step at **Step** in turn: its rows show whether the step does what you meant. Fix what
    doesn't there. Then type a name of its own at **The table you save is called**, and press
    **Save as Excel**, which writes it to `outputs/`. SQL Builder doesn't open a workbook with a
    PivotTable: check one of those by its Workbook check.

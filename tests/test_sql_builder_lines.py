@@ -405,7 +405,7 @@ def test_an_unfinished_line_the_result_doesnt_read_stops_the_excel_file_alone(
     set_to(builder, "Save the line", "by_job")
     assert sql_of(builder).startswith("WITH all_runs AS (")
     press(builder, "Save as Excel")
-    refused(builder, "line_4", "no shape")
+    refused(builder, "line_4", "no step")
     press(builder, "Save SQL")
     assert note_of(builder).startswith("Done.")
 
@@ -558,7 +558,7 @@ def test_a_line_that_reads_an_unfinished_one_says_which_to_finish() -> None:
     set_to(builder, "Condition 1: value", "")
     assert "SELECT" not in sql_of(builder)
     said = words_of(builder.hive)
-    assert "Shape 1, Filter" in said and "failed_runs" in said
+    assert "Step 1, Filter" in said and "failed_runs" in said
     set_to(builder, "Line", "by_job")
     choose_shape(builder, 0)
     assert "a fix to the line failed_runs, first" in words_of(builder.panel)
@@ -581,7 +581,7 @@ def test_a_tie_in_a_line_the_result_reads_is_said_with_its_line() -> None:
                     ("n", "latest", [grouped([], ("n", "Count rows", ""))])],
                    {"ranked": tied})
     first = sql_of(builder).split("\n")[0]
-    assert first.startswith("-- Shape 1, Keep") and "latest" in first and "tie" in first
+    assert first.startswith("-- Step 1, Keep") and "latest" in first and "tie" in first
 
 
 # --- Names, and what a formula reads by them --------------------------------------------------
@@ -623,7 +623,7 @@ def test_a_formula_that_reads_its_own_line_before_a_step_is_unfinished_and_says_
     assert rows_shown(opened_again(builder)) == rows_shown(builder)
     add_shapes(builder, [FAILED])
     assert "SELECT" not in sql_of(builder)
-    assert "Shape 2, New column, of the line b" in words_of(builder.hive)
+    assert "Step 2, New column, of the line b" in words_of(builder.hive)
     for button in ("Save SQL", "Save as Excel"):
         press(builder, button)
         refused(builder, "take b out of its formula")
@@ -661,7 +661,7 @@ def test_a_loop_the_lines_dont_show_is_said_and_never_saved() -> None:
 def test_a_line_its_own_formula_names_keeps_its_name(lines: int) -> None:
     builder = draw([("a", "runs", [FAILED]), ("b", "runs", [FAILED, total_of("B")])][-lines:])
     set_to(builder, "The table you save is called", "c")
-    refused(builder, "Shape 2, New column", "names b", "Change that formula first")
+    refused(builder, "Step 2, New column", "names b", "Change that formula first")
     assert control(builder, "The table you save is called").value == "b"
 
 
@@ -669,7 +669,7 @@ def test_a_table_a_formula_names_keeps_its_name() -> None:
     builder = draw([("a", "jobs", [total_of("runs")])])
     set_to(builder, "Table", "runs")
     set_to(builder, "Its name", "job_runs")
-    refused(builder, "Shape 1, New column", "names runs", "Change that formula first")
+    refused(builder, "Step 1, New column", "names runs", "Change that formula first")
     assert control(builder, "Its name").value == "runs"
     assert rows_shown(builder)[0] == [10, "data", 62]
 
@@ -735,7 +735,7 @@ def test_a_shape_put_on_a_workbook_of_formulas_alone_is_chosen() -> None:
     open_workbook(builder, Path("copilot/examples/01_formulas.xlsx").read_bytes())
     count = len(builder.drawing.shapes)
     press(builder, "Filter")
-    assert control(builder, "Shape").value == count
+    assert control(builder, "Step").value == count
     assert control(builder, "Condition 1: column")
 
 
@@ -743,7 +743,7 @@ def test_a_shape_put_on_a_workbook_of_formulas_alone_is_chosen() -> None:
 def test_a_line_renamed_keeps_the_shape_chosen(name: str) -> None:
     builder = draw(TWO_TOTALS)
     set_to(builder, name, "both")
-    assert control(builder, "Shape").value == 0
+    assert control(builder, "Step").value == 0
 
 
 # --- What the Excel file is converted to ------------------------------------------------------
@@ -823,7 +823,7 @@ def test_a_drawing_of_one_line_is_drawn_with_no_line_name() -> None:
 def test_the_box_of_the_chosen_shape_is_the_chosen_lines() -> None:
     builder = draw(TWO_TOTALS)
     set_to(builder, "Line", "failed_runs")
-    assert control(builder, "Shape").value is None
+    assert control(builder, "Step").value is None
     choose_shape(builder, 1)
     [chosen] = re.findall(r'<g class="n [^"]*chosen".*?</g>', builder.picture.value)
     assert "2. Group and total" in plain_words(chosen)

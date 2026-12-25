@@ -76,7 +76,8 @@ def test_an_extra_file_stops_the_import(tmp_path: Path) -> None:
 
     assert import_copy(tmp_path, extra).endswith(import_stop(
         what=f"my_notes.py is in the {FOLDER} folder, but not part of {PRODUCT} {VERSION}.",
-        why="A file left over from an earlier Toolbox version can still be imported, and would "
+        why=f"A file left over from an earlier version of {PRODUCT} can still be imported, and "
+        "would "
         "quietly run old code. A script of your own inside the folder would be deleted with it "
         "at the next update.",
         fix=f"Move any of your own scripts out first: they sit beside the {FOLDER} folder, "
@@ -124,8 +125,8 @@ def test_a_folder_missing_its_version_file_stops_the_import(tmp_path: Path) -> N
     assert import_copy(tmp_path, lambda copy: (copy / VERSION_FILE).unlink()).endswith(
         import_stop(
             what=f"{VERSION_FILE} is missing from the {FOLDER} folder.",
-            why="It says which Toolbox version the folder is and lists its files, and the "
-            "folder can't check itself without it.",
+            why=f"It says which version of {PRODUCT} the folder is and lists its files, and "
+            "the folder can't check itself without it.",
             fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
             "download.",
         ) + "\n")
@@ -137,8 +138,8 @@ def test_an_unreadable_version_file_stops_the_import(tmp_path: Path, first: str)
         f"{first}\n", encoding="utf-8")).endswith(import_stop(
             what=f"{FOLDER}/{VERSION_FILE} doesn't start with \"{PRODUCT}\" and a version "
             "number, as the download's does.",
-            why="The folder can't tell which Toolbox version it is, so it can't check its "
-            "files.",
+            why=f"The folder can't tell which version of {PRODUCT} it is, so it can't check "
+            "its files.",
             fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
             "download.",
         ) + "\n")

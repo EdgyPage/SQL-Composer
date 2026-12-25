@@ -25,8 +25,8 @@ import functools
 import itertools
 import json
 import re
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 
 from .core.hive_types import NUMBER_RANKS, hive_type_name
 from .core.shared import counted, in_words, singular_or_plural
@@ -54,8 +54,10 @@ from .pasted import (
     pasted_table,
     pasted_text,
     repeated_name_problems,
+    renames_said,
     unused_name,
     whole_if_whole,
+    with_plain_header,
 )
 from .workbook_file import FormulaColumn, WorkbookQuery, WorkbookTable, workbook_file
 
@@ -74,6 +76,7 @@ STEP_NAMES = {"pick": "Picked", "filter": "Filtered", "group": "Grouped", "join"
 A_NAME = "a name of letters, digits and _"
 # What the conversion reads as a workbook's settings, never as rows.
 SETTINGS_NAMES = (KEYS, PARAMETERS)
+KEPT_NAMES = f"{KEYS} or {PARAMETERS}, two names SQL Builder keeps for itself"
 
 
 class CannotDraw(Exception):
@@ -118,12 +121,16 @@ class Line:
 @dataclass(frozen=True)
 class SampleFile:
     """The CSV a table's rows came from: its path, the database its name gives, "" for none,
-    the table it is of, and whether the file has more rows than were read."""
+    the table it is of, whether the file has more rows than were read, whether the table has
+    another name than the file, and each column's plain name by the one the file gives, where
+    that is another."""
 
     path: str
     database: str
     table: str
     is_cut: bool = False
+    is_renamed: bool = False
+    columns_renamed: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -257,7 +264,7 @@ class Drawing:
         if not self._is_line_name(name, was):
             raise CannotDraw("A line's name must be letters, digits and _, not start with a "
                              "digit, and not the name of a table at Tables or of another line, "
-                             "nor Keys or Parameters.")
+                             f"nor {KEPT_NAMES}.")
 
     def rename_line(self, name: str, renamed: str) -> None:
         """Rename a line, and wherever another line reads it. A name only one line has is
@@ -294,7 +301,7 @@ class Drawing:
     def take_line_out(self, name: str) -> None:
         """Take out a line nothing reads."""
         if len(self.lines) == 1:
-            raise CannotDraw("This is your only line. Take its shapes out instead.")
+            raise CannotDraw("This is your only line. Take its steps out instead.")
         readers = [line.name for line in self.lines if name in self.lines_read(line.name)]
         if readers:
             read = singular_or_plural(len(readers), "reads", "read")
@@ -415,8 +422,7 @@ class Drawing:
 
     def table_problems(self, name: str) -> list[str]:
         """What a pasted table's first line still needs."""
-        opened = self.opened[name].columns if name in self.opened else []
-        return header_problems(self.table(name).columns, opened)
+        return header_problems(self.table(name).columns)
 
     def add_table(self, name: str, rows: str) -> None:
         """Paste another table's rows."""
@@ -435,20 +441,27 @@ class Drawing:
     def load_file(self, file: SampleFile, rows: str) -> str:
         """Take a CSV's rows as if they were pasted, and give its table's name here. They fill
         a table of that name that has none; else they are a new table, and the samples, with
-        nothing drawn on them, make way for the first."""
+        nothing drawn on them, make way for the first. Two files that say the same table are
+        refused, but where either says it by the plain name it was given: those are two tables,
+        and the later one is numbered."""
         database = file.database or self.database
-        for name, loaded in self.files.items():
-            if self._is_table(name, database, file.table):
+        alike = [name for name in self.files if self._is_table(name, database, file.table)]
+        for loaded in [self.files[name] for name in alike]:
+            if not (file.is_renamed or loaded.is_renamed):
                 raise CannotDraw(f"{loaded.path} and {file.path} are both rows of the table "
                                  f"{file.table}, and it takes one file. Untick {loaded.path} "
                                  "first to load the other.")
+            file = replace(file, is_renamed=True)
         without_rows = [name for name in self.sources if not self.table(name).rows
                         and self._is_table(name, database, file.table)]
-        if without_rows:
+        if without_rows and not alike:
             name = without_rows[0]
         else:
             self._make_way()
-            name = self.unused_table_name(file.table)
+            real_tables = [self._real_name(each).rpartition(".")[2] for each in alike]
+            name = self.unused_table_name(file.table, real_tables)
+            if file.is_renamed:
+                file = replace(file, table=name)
         real = dict(self.names.get(name, {}))
         if file.database:
             real["database"] = file.database
@@ -486,25 +499,31 @@ class Drawing:
         self._start_where_nothing_is([*self.sources, ""][0])
 
     def take_new_rows(self, new_rows: dict[str, tuple[SampleFile, str]]) -> None:
-        """Take the rows now in the CSVs of these tables, by each table's name."""
+        """Take the rows now in the CSVs of these tables, by each table's name. Each stays the
+        table it was, by the number it may have been given."""
         for name, (file, rows) in new_rows.items():
-            self.files[name], self.sources[name] = file, rows
+            loaded = self.files[name]
+            self.files[name] = replace(file, table=loaded.table, is_renamed=loaded.is_renamed)
+            self.sources[name] = rows
         self.remember()
 
     def file_notes(self) -> list[str]:
-        """What the files loaded still need: a database their names don't give, and one file
-        alone for each table."""
+        """What to know of the files loaded: a database their names don't give, a file of one
+        column, and two files for one table."""
         lines = []
         without_database = [name for name in self.files if "." not in self._real_name(name)]
         if without_database:
-            are = singular_or_plural(len(without_database), "is", "are")
-            lines.append(f"Type the database {in_words(without_database)} {are} in, at “The "
+            have = singular_or_plural(len(without_database), "has", "have")
+            lines.append(f"{in_words(without_database)} {have} no database yet. "
+                         "You can save the SQL without it. If you know it, type it at “The "
                          "database they are in”: a file's name can say it too, as "
                          "ops.job_runs.csv does.")
         for name, file in self.files.items():
             columns = self.table(name).columns
             if len(columns) == 1:
-                lines.append(f"{file.path} gives one column, {columns[0]}. If it holds more, "
+                in_file = {given: own for own, given in file.columns_renamed.items()}
+                column = in_file.get(columns[0], columns[0])
+                lines.append(f"{file.path} gives one column, {column}. If it holds more, "
                              "put commas, semicolons or tabs between them: in Excel, save it "
                              "as CSV UTF-8 (Comma delimited).")
         by_table: dict[str, list[str]] = {}
@@ -527,20 +546,26 @@ class Drawing:
                 f"{self._real_name(name)}.csv in inputs/, beside this notebook, and tick it at "
                 "Tables, or paste them there.")
 
-    def change_rows(self, name: str, rows: str) -> None:
-        self.sources[name] = rows
+    def change_rows(self, name: str, rows: str) -> str:
+        """Take the rows typed or pasted for a table, and give what to say of the columns that
+        were given a plain name, if any was."""
+        opened = self.opened[name].columns if name in self.opened else []
+        self.sources[name], renamed = with_plain_header(rows, opened)
         self.remember(f"the rows of {name}")
+        return renames_said(renamed)
 
     def _check_table_name(self, name: str, renamed: str = "") -> None:
         others = [each for each in self._names_beside_the_only_line() if each != renamed]
         if not is_plain(name) or name_among([*others, *SETTINGS_NAMES], name) is not None:
             or_line = " or a line's" if len(self.lines) > 1 else ""
             raise CannotDraw("A table's name must be letters, digits and _, and not another "
-                             f"table's{or_line} name, nor Keys or Parameters.")
+                             f"table's{or_line} name, nor {KEPT_NAMES}.")
 
-    def unused_table_name(self, base: str) -> str:
-        """`base`, or, where a table can't have that name, `base` with a number."""
-        return unused_name(base, [*self._names_beside_the_only_line(), *SETTINGS_NAMES])
+    def unused_table_name(self, base: str, taken: Iterable[str] = ()) -> str:
+        """`base`, or, where a table can't have that name or it is one of `taken`, `base` with
+        a number."""
+        return unused_name(base, [*self._names_beside_the_only_line(), *SETTINGS_NAMES,
+                                  *taken])
 
     def _names_beside_the_only_line(self) -> list[str]:
         """The names a table can't have: the other tables', and the lines', but for a line
@@ -597,10 +622,10 @@ class Drawing:
             for number, shape in enumerate(line.shapes):
                 if name in [*steps.others_of(shape.answers), *self._formula_reads(shape)]:
                     raise CannotDraw(f"{self._shape_of(line, number)}, uses {name}. Take that "
-                                     "shape out, or have it use another table, first.")
+                                     "step out, or have it use another table, first.")
             if line.shapes and line.start == name:
                 raise CannotDraw(f"{self._shape_of(line, 0)}, starts from {name}. Choose "
-                                 "another table at Start from, or take your shapes out, first.")
+                                 "another table at Start from, or take your steps out, first.")
         for by_table in (self.sources, self.opened, self.names, self.files):
             by_table.pop(name, None)
         self._start_where_nothing_is(list(self.sources)[0])
@@ -960,7 +985,7 @@ class Drawing:
     def _gone_column(self, column: str, number: int, along: list[Rows | None]) -> str:
         """What a shape needs where it reads a column the rows before it don't have."""
         what_to_do = self._who_had_column(column, number, along) or (
-            "No shape makes it now. Use another column, or press Undo if you have just taken "
+            "No step makes it now. Use another column, or press Undo if you have just taken "
             "it out.")
         return f"the column {column}, which the rows before it don't have. {what_to_do}"
 
@@ -979,7 +1004,7 @@ class Drawing:
                 new_name = steps.renames_of_kept(self.shapes[dropped].answers).get(column)
             does = f"calls it {new_name}" if new_name else "leaves it out"
             return (f"{had} had it last, and {self.shape_in_words(dropped)}, {does}. Change "
-                    "that shape, press Move up until this one comes before it, or use another "
+                    "that step, press Move up until this one comes before it, or use another "
                     "column.")
         maker = self._later_maker_of(column, number)
         if maker is None:
@@ -1008,7 +1033,7 @@ class Drawing:
 
     def shape_in_words(self, number: int) -> str:
         """A shape in words, such as "Shape 2, Filter": its number, and what it does."""
-        return f"Shape {number + 1}, {steps.STEP_OF[self.shapes[number].kind].label}"
+        return f"Step {number + 1}, {steps.STEP_OF[self.shapes[number].kind].label}"
 
     def _shape_of(self, line: Line, number: int) -> str:
         """A shape of any line in words, with its line's name where there are several."""
@@ -1024,7 +1049,7 @@ class Drawing:
         read = self.reads_shape(number)
         if self._input_place(number) < number:
             whose = self.start if read is None else self.shape_in_words(read)
-            lines.append(f"This shape reads the rows of {whose}, without the New columns drawn "
+            lines.append(f"This step reads the rows of {whose}, without the New columns drawn "
                          "below it.")
         if shape.typed_over:
             rows = ", ".join(str(row + 1) for row in shape.typed_over)
@@ -1047,7 +1072,7 @@ class Drawing:
             if name_among(before, column) is None and maker is not None:
                 lines.append(f"{self.shape_in_words(maker)}, makes {column} on the same rows, "
                              "so the SQL has it. To see it in the rows here too, press Move "
-                             "down until this shape comes after that one.")
+                             "down until this step comes after that one.")
         return lines
 
     def written_in_workbook(self, number: int) -> str:
@@ -1091,8 +1116,8 @@ class Drawing:
         if (len(self.lines) == 1 and not self._is_line_name(first, first)
                 and not is_named_as_opened):
             return ("The name of the table you save must be letters, digits and _, not start "
-                    "with a digit, and not the name of a table at Tables, nor Keys or "
-                    "Parameters.")
+                    "with a digit, and not the name of a table at Tables, nor "
+                    f"{KEPT_NAMES}.")
         try:
             self._pieces(names)
         except CannotDraw as why:
@@ -1104,10 +1129,10 @@ class Drawing:
         finished."""
         has_several = len(self.lines) > 1
         if not self.shapes and has_several:
-            return (f"The line {self.shown} has no shape yet. Choose it at Line, under Steps, "
+            return (f"The line {self.shown} has no step yet. Choose it at Line, under Steps, "
                     "to add one or to take the line out.")
         if not self.shapes:
-            return "Add a shape first: there is nothing to save yet."
+            return "Add a step first: there is nothing to save yet."
         along = self._columns_along()
         if along[0] is None and self.is_line(self.start):
             return f"The line {self.shown} still needs a fix to the line {self.start}, first."
@@ -1117,7 +1142,7 @@ class Drawing:
         for number in range(len(self.shapes)):
             if along[number + 1] is None:
                 problem = self._shape_problems(number, along)[0].removesuffix(".")
-                where = "it at Line, then at Shape," if has_several else "it at Shape"
+                where = "it at Line, then at Step," if has_several else "it at Step"
                 return (f"{self._shape_of(self.line(self.shown), number)}, is unfinished. "
                         f"Choose {where} to finish it. Still needs: {problem}.")
         return ""
@@ -1195,8 +1220,8 @@ class Drawing:
         for name in names if len(names) > 1 else []:
             if not self._is_line_name(name, name):
                 return (f"Give the query {name} a name of letters, digits and _ that doesn't "
-                        "start with a digit, isn't Keys or Parameters, and that no Table "
-                        "and no other query has.")
+                        f"start with a digit, isn't {KEPT_NAMES}, and that no Table and no "
+                        "other query has.")
         for name in names:
             there = self.on_line(name)
             for number, after in enumerate(there._columns_along()[1:]):
@@ -1454,7 +1479,32 @@ class Drawing:
     def why_not_converted(self) -> list[str]:
         """What the conversion says where the saved line, finished, has no SQL."""
         answer = self.on_line(self.result).answered()
-        return [line for line in [answer["problem"], *answer["refused"]] if line]
+        if answer["problem"]:
+            return [answer["problem"]]
+        return self._refused_by_step() or answer["refused"]
+
+    def _refused_by_step(self) -> list[str]:
+        """What the conversion can't put into the saved line's SQL, each after the step it is
+        of. After a step that gives no SQL at all, nothing else can be told."""
+        told: list[str] = []
+        said = []
+        for name in self.lines_behind(self.result):
+            answer = self.on_line(name).answered()
+            for number, after in enumerate(answer["shapes"] if answer is not None else []):
+                found = [each for each in after["refused"] if each not in told]
+                told += found
+                step = self._shape_of(self.line(name), number)
+                said += [f"{step}: {each}" for each in found]
+                if not after["hive_text"]:
+                    return said
+        return said
+
+    def tables_without_database(self) -> list[str]:
+        """The tables the saved line's SQL names alone, as no database was given for them."""
+        named = []
+        for result in self.finals().values():
+            named += result["without_database"]
+        return list(dict.fromkeys(named))
 
     def ties(self) -> list[str]:
         """A sentence for each shape the saved line needs where rows tie and Hive may keep or
@@ -1483,8 +1533,8 @@ class Drawing:
     def sql_to_save(self) -> str:
         """The text of the .hql saved, which onboarding.convert reads: one SELECT, under a line
         that says what made it, and, where it holds several lines of the drawing, one that
-        names them, by which Read SQL opens them again; refused while there is none, or a name
-        in it is still to be given."""
+        names them, by which Read SQL opens them again; refused while there is none, while a
+        step or a formula can't be written in it, or while a name typed is none SQL takes."""
         why, finals = self.why_no_sql(), self.finals()
         if why:
             raise CannotDraw(why)
@@ -1493,9 +1543,14 @@ class Drawing:
                              f"{in_words(list(finals))}, and a .hql file holds the SQL of one. "
                              "Press Save as Excel to keep them all.")
         if not finals:
-            raise CannotDraw(" ".join(["There is no SQL yet: a shape needs a change first.",
+            raise CannotDraw(" ".join(["There is no SQL yet: a step needs a change first.",
                                        *self.why_not_converted()]))
         [result] = finals.values()
+        if result["refused"]:
+            raise CannotDraw("\n".join([
+                "The SQL can't be saved yet, as a step needs a change first.",
+                *(self._refused_by_step() or result["refused"]),
+                "Save as Excel keeps the drawing as it is, to go on with later."]))
         if result["to_put_right"]:
             raise CannotDraw(" ".join(result["to_put_right"]))
         held = [name for name in self.lines_behind(self.result)
@@ -1688,13 +1743,13 @@ def _check_order(shapes: list[Shape]) -> None:
         name = shape.answers["name"]
         if shape.is_query_step:
             raise CannotDraw(f"A {shape.answers['comparison']} can't be drawn below the other "
-                             f"shapes, where {name} is. Take it out, and add it on the line.")
+                             f"steps, where {name} is. Take it out, and add it on the line.")
         beside = [*shapes[:number][-1:], *shapes[number + 1:number + 2]]
         if number == 0 or not all(each.is_beside or each.is_query_step for each in beside):
             raise CannotDraw(
                 f"That can't be done while the new column {name} is drawn below the others: "
-                "only the rows of a shape that isn't a New column can have one below, and the "
-                f"shape after them can't be a New column either. Take {name} out first. Or, to "
+                "only the rows of a step that isn't a New column can have one below, and the "
+                f"step after them can't be a New column either. Take {name} out first. Or, to "
                 "add a New column here, add a Pick and rename here first, then the New column "
                 "after it.")
 

@@ -43,10 +43,10 @@ WHY_BLANKS = ("no New column gives this once a row has a blank, which one takes 
 WHY_FILTER = "a Filter compares a column with a value or another column alone"
 WHY_GROUP = "a Group and total has no such total or group"
 WHY_JOIN = "a Join matches columns that are equal alone"
-WHY_LATERAL = "no shape makes several rows of one"
-WHY_ORDER = "no shape puts the whole result in order or limits its rows"
-WHY_SELECT = "the shapes drawn of this SELECT didn't give its rows"
-WHY_SET = "no shape takes the rows of one query out of another's"
+WHY_LATERAL = "no step makes several rows of one"
+WHY_ORDER = "no step puts the whole result in order or limits its rows"
+WHY_SELECT = "the steps drawn of this SELECT didn't give its rows"
+WHY_SET = "no step takes the rows of one query out of another's"
 
 
 @dataclass

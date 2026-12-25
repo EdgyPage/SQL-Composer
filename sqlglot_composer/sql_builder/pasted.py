@@ -4,6 +4,7 @@
 `pasted_table` reads the text you paste, CSV or rows copied from Excel, its column names on the
 first line; and `pasted_text` writes a table back as such text. A cell in double quotes is text,
 and so are digits with a leading zero, or too many for a number to hold, such as an ID.
+`with_plain_header` gives each column whose name SQL can't take as it is one it can.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from .core.shared import in_words
 from .workbooks.formulas import PLAIN_NAME
 
 # The largest whole number a cell of Excel holds exactly, as a float does.
@@ -83,25 +85,58 @@ def repeated_name_problems(columns: list[str]) -> list[str]:
     return problems
 
 
-def header_problems(columns: list[str], opened: list[str]) -> list[str]:
-    """What a table's first line still needs: each column its own name, which Hive can write
-    plainly. `opened` are the names the table had in a workbook opened, which may be others, as
-    its conversion names them to fill in."""
+def header_problems(columns: list[str]) -> list[str]:
+    """What a table's first line still needs: each column its own name."""
     problems = []
     if "" in columns:
         problems.append(f"name each column: column {columns.index('') + 1} has no name")
-    for column in columns:
-        if column and not is_plain(column) and column not in opened:
-            problems.append(f"rename {column} in the first line with only letters, digits and "
-                            f"_, such as {_plain_name_for(column)}")
     return problems + repeated_name_problems([column for column in columns if column])
 
 
-def _plain_name_for(name: str) -> str:
-    """A plain name close to `name`: run_id for run-id, and duree for its French spelling."""
+def plain_name_for(name: str) -> str:
+    """A plain name close to `name`, in small letters: order_id for Order ID, orders_1 for
+    orders (1), and duree for its French spelling; "" where it holds no such letter or digit."""
     letters = [each for each in unicodedata.normalize("NFD", name)
                if not unicodedata.combining(each)]
-    return re.sub(r"[^A-Za-z0-9_]+", "_", "".join(letters))
+    return re.sub(r"[^A-Za-z0-9_]+", "_", "".join(letters)).strip("_").lower()
+
+
+def with_plain_header(text: str, opened: list[str]) -> tuple[str, dict[str, str]]:
+    """Pasted text, or a CSV's, with a plain name in its first line for each column whose own
+    SQL can't take as it is; and those names, each by the one it stands for. Two that would be
+    the same are numbered. `opened` are the names the table had in a workbook opened, which
+    stay, as its conversion names them to fill in."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    separator = separator_of(text)
+    headers = [(line, end) for line, end in _lines_and_ends(text, separator)
+               if not _is_blank(line)][:1]
+    if not headers:
+        return text, {}
+    [(cells, end)] = headers
+    columns = [cell.text.strip() for cell in cells]
+    given = [column for column in columns
+             if column and not is_plain(column) and column not in opened]
+    if not given:
+        return text, {}
+    taken = [column for column in columns if column not in given]
+    renamed: dict[str, str] = {}
+    for number, column in enumerate(columns):
+        if column in given:
+            columns[number] = unused_name(plain_name_for(column) or f"column_{number + 1}",
+                                          taken)
+            taken.append(columns[number])
+            renamed.setdefault(column, columns[number])
+    header = separator.join(_csv_cell(column, separator) for column in columns)
+    return header + text[end:], renamed
+
+
+def renames_said(renamed: dict[str, str]) -> str:
+    """What to tell the person of columns given a plain name, or "" where none was."""
+    if not renamed:
+        return ""
+    listed = in_words([f"{column} is called {name}" for column, name in renamed.items()])
+    return (f"{listed} here, and in the SQL: a column's name is letters, digits and _. If your "
+            "database has another name for one, write that in the first line of Its rows.")
 
 
 # --- Pasted text, read ------------------------------------------------------------------------
@@ -154,9 +189,14 @@ def separator_of(text: str) -> str:
 
 
 def _separated_cells(text: str, separator: str) -> list[list[_Cell]]:
-    """The cells of pasted text, a list for each line that isn't blank. A cell in double quotes
-    may hold the separator, a line break or a doubled quote."""
+    """The cells of pasted text, a list for each line that isn't blank."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [line for line, _ in _lines_and_ends(text, separator) if not _is_blank(line)]
+
+
+def _lines_and_ends(text: str, separator: str) -> list[tuple[list[_Cell], int]]:
+    """The cells of each line of a text whose lines end in \\n, and where the line ends in it. A
+    cell in double quotes may hold the separator, a line break or a doubled quote."""
     lines, line, cell = [], [], _Cell("")
     is_inside, at = False, 0
     while at < len(text):
@@ -172,13 +212,13 @@ def _separated_cells(text: str, separator: str) -> list[list[_Cell]]:
             line.append(cell)
             cell = _Cell("")
             if character == "\n":
-                lines.append(line)
+                lines.append((line, at))
                 line = []
         else:
             cell.text += character
         at += 1
-    lines.append([*line, cell])
-    return [line for line in lines if not _is_blank(line)]
+    lines.append(([*line, cell], len(text)))
+    return lines
 
 
 def _is_blank(line: list[_Cell]) -> bool:
@@ -267,10 +307,10 @@ def _csv_line(values: list[str | int | float | bool | None]) -> str:
     return ",".join(_csv_cell(value) for value in values)
 
 
-def _csv_cell(value: str | int | float | bool | None) -> str:
+def _csv_cell(value: str | int | float | bool | None, separator: str = ",") -> str:
     text = value_text(value)
     looks_like_another = isinstance(value, str) and value != "" and not isinstance(
         cell_value(value), str)
-    if looks_like_another or re.search(r'[",\t\r\n]', text):
+    if looks_like_another or separator in text or re.search(r'[",\t\r\n]', text):
         return '"' + text.replace('"', '""') + '"'
     return text

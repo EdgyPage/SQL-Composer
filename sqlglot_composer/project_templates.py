@@ -311,7 +311,7 @@ Run the cell below to draw your calculations in SQL Builder. It needs no connect
 1. At **Tables**, press **Upload a CSV** for each table, then tick its box. The file
    goes in `inputs/`, beside this notebook. Name each file as its table is, such as
    `ops.job_runs.csv`. You can paste the rows instead.
-2. At **Steps**, add a shape for each step of the calculation and answer its questions.
+2. At **Steps**, add a step for each part of the calculation and answer its questions.
 3. At **Save**, press **Save all**. It writes the files to `outputs/`, beside this
    notebook.
 4. To make a table, use the `.hql` file in the Convert Hive cell above, as in

@@ -4404,15 +4404,15 @@ def statements() -&gt; list[Statement]:
 <pre class="python">SQLBuilder()</pre>
 <p class="label">Python shows</p>
 <pre class="output">&lt;SQL Builder: a notebook shows its controls here&gt;</pre>
-<p>At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps, add a shape for each step, such as a Filter, a Join or a Group and total, and answer its questions: its rows, worked out on the rows you gave, stand beside them. To work out two results and join them, add a line there: a line starts from a table or another line. At SQL and rows is the whole query. The SQL is Hive&#x27;s. With the database ops, a Group and total of the sample job_runs, with job_id alone ticked at Group by, gives:</p>
+<p>At Tables, give a few rows of each table: tick a CSV file in the folder inputs, beside your notebook, or paste them. A file is named as its table, such as ops.job_runs.csv. At Steps, add a step for each thing to do, such as a Filter, a Join or a Group and total, and answer its questions: its rows, worked out on the rows you gave, stand beside them. To work out two results and join them, add a line there: a line starts from a table or another line. At SQL and rows is the whole query. The SQL is Hive&#x27;s. With the database ops, a Group and total of the sample job_runs, with job_id alone ticked at Group by, gives:</p>
 <pre class="python">SELECT
   job_id,
   SUM(duration_mins) AS total
 FROM ops.job_runs
 GROUP BY
   job_id</pre>
-<p>At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file, which onboarding.convert makes a table of in a Project, the same as a .txt file, and the drawing as an Excel file, which SQL Builder opens again.</p>
-<p>At Read SQL, paste a query you have, or open a file of SQL or a Formula workbook, to see it as steps and change it. A step called As written holds SQL that no other step says.</p>
+<p>At Save, write it to the folder outputs, beside your notebook: the SQL as a .hql file, to make a table of, the same as a .txt file, and the drawing as an Excel file, which SQL Builder opens again. Once it is saved, a line says what to do with it.</p>
+<p>At Read SQL, paste a query you have, or open a file of SQL or an Excel workbook, to see it as steps and change it. A step called As written holds SQL that no other step says.</p>
 <p>It reads and writes those files alone: it never asks your warehouse for anything.</p>
 <p>The controls are the notebook&#x27;s own, from the package ipywidgets. Without it, the cell shows one line that says what to ask for.</p>
 <p class="names">Toolbox names used: <code>SQLBuilder</code></p>

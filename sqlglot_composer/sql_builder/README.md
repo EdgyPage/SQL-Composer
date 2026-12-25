@@ -1,28 +1,37 @@
 # SQL Builder
 
-Draw a query in a notebook, step by step, by clicking, and save its SQL. You give it a few rows of
-each table, from CSV files or pasted, and after each step it shows you the rows that step gives
-and the SQL so far. You write no code but one cell.
-
-This folder is all of it. It comes from a larger set of tools for Hive SQL, called the Toolbox, and
-works without the rest. Some messages say "the Toolbox": here, that is the code in this folder.
+Draw a query in a notebook, step by step, by clicking, and save its SQL. After each step it shows
+you the rows that step gives, on a few sample rows, and the SQL so far. You write no code but one
+cell.
 
 ## Set it up
 
-You need Python 3.11 or newer, and a notebook that shows controls, such as JupyterLab.
+You need Python 3.11 or newer, a Git repo your workspace can open, and a notebook that shows
+controls, such as JupyterLab.
 
-1. **Make a repo of its own and copy this folder into it.** In a terminal, in the folder that
-   holds the download's `sqlglot_composer`:
+1. **Copy this folder into a repo of its own.** It is `sqlglot_composer/sql_builder/` in the repo
+   of the Toolbox, the larger set of Hive tools it belongs to, on the branch `main`. In a terminal,
+   in the folder that holds `sqlglot_composer`:
 
    ```bash
    git init sql-builder-work
    cp -r sqlglot_composer/sql_builder sql-builder-work/
-   pip install -r sql-builder-work/sql_builder/requirements.txt
+   printf 'inputs/\noutputs/\n' > sql-builder-work/.gitignore
    ```
 
-   Copy the folder whole, with every file in it, and keep its name, `sql_builder`. Copy it, don't
-   move it: the Toolbox needs it where it is.
-2. **Make a notebook beside the folder**, not inside it. The repo then looks like this:
+   Copy the folder whole and keep its name. The last line keeps two folders out of Git: the files
+   people load and save there hold real rows.
+2. **Commit and push it.** Put your new, empty repo's address in place of `<address>`:
+
+   ```bash
+   cd sql-builder-work
+   git add .
+   git commit -m "Add SQL Builder"
+   git remote add origin <address>
+   git push -u origin HEAD
+   ```
+
+3. **Open that repo in the workspace, and make a notebook in it,** beside the folder, not inside:
 
    ```text
    sql-builder-work/
@@ -32,7 +41,13 @@ You need Python 3.11 or newer, and a notebook that shows controls, such as Jupyt
      outputs/          what you save, made for you
    ```
 
-3. **Run this one cell:**
+4. **Install what it needs, there, once.** In a cell, then restart the kernel:
+
+   ```text
+   %pip install -r sql_builder/requirements.txt
+   ```
+
+5. **Run this one cell:**
 
    ```python
    from sql_builder import SQLBuilder
@@ -40,46 +55,52 @@ You need Python 3.11 or newer, and a notebook that shows controls, such as Jupyt
    SQLBuilder()
    ```
 
-You should see a heading, SQL Builder, a picture of the steps, and four tabs: Tables, Steps, SQL and
-rows, and Save. If you see one line about `ipywidgets` in their place, the notebook can't show
-controls: ask whoever looks after your workspace for what the line names.
+You should see a picture of the steps over five tabs: Tables, Steps, SQL and rows, Save, and Read
+SQL. If you see one line about `ipywidgets` in their place, ask whoever looks after your workspace
+for what it names.
 
-## Use it
+## One question, start to finish
 
-1. **Tables.** Put a CSV file of a few rows for each table in `inputs/`, and tick it. Name each file
-   as its table: `ops.job_runs.csv` is the table `job_runs` in the database `ops`. If a name
-   has no database, type it at **The database they are in**. **Upload a CSV** puts a file there
-   for you, and makes the folder if there is none. Or paste the rows, with the column names on
-   the first line.
-2. **Steps.** Add a shape for each step, such as a **Filter**, a **Join** or a **Group and total**,
-   and answer its questions. Its rows stand beside them. **Undo** takes back the last change.
-3. **SQL and rows.** Read the whole query, and the rows it gives on the rows you gave.
-4. **Save.** Give the table you save a name, and press **Save all**. It writes three files to
-   `outputs/`:
-   - `<name>.hql`: the SQL. This is the file to hand on: someone with the whole Toolbox makes a
-     table of it.
-   - `<name>.txt`: the same SQL, to read or to copy.
-   - `<name>.xlsx`: the drawing with its rows. Open it in SQL Builder again to go on.
+It opens with two small sample tables, `job_runs` and `jobs`. How many minutes did each team's
+successful runs take?
 
-Save before you close the notebook: what isn't saved is gone. A file that is there already is
-replaced only after a second press.
+1. At **Steps**, press **Filter**. Choose the column `status`, leave `=`, and type `SUCCESS`.
+2. Press **Join**. Choose the table `jobs`, match `job_id` with `job_id`, and tick `team`.
+3. Press **Group and total**. Untick `run_id` and tick `team`. The total is already the sum of
+   `duration_mins`: name it `minutes`. The rows beside it say data 12 and finance 75.
+4. At **Save**, name the table `team_minutes` and press **Save all**.
 
-## What it can't do
+## Your own tables
 
-- **It never connects to a warehouse.** It takes no login, asks no database for anything, and works
-  the rows out on this computer, from the rows you gave it.
-- **It makes, changes and drops no table.** It saves SQL that reads: one `SELECT`.
-- **It writes only to `inputs/` and `outputs/`**, beside your notebook.
-- **The rows it shows are not your real totals.** They come from your few rows.
-- **The SQL is Hive's.** Another kind of database may not take it as it is.
+- **Load them at Tables.** Press **Upload a CSV**, which puts the file in `inputs/`, then tick it.
+  Or paste rows, the column names on the first line. The samples go when you tick your first file.
+- **Name each file as its table.** `ops.job_runs.csv` is `job_runs` in the database `ops`. A name
+  SQL can't take, such as `Sales 2026.csv` or a column `Order ID`, becomes `sales_2026` or
+  `order_id`, and a note says so.
+- **A few rows are enough.** It reads the first 500 of a file. So its rows check your steps: they
+  are not your real totals.
+- **You may not know the database.** Save without it, and the SQL names the tables alone.
+
+## What you save
+
+Three files, in `outputs/`, named as your table. `.hql` is the SQL, to hand on: the person with the
+whole Toolbox makes a table of it. `.txt` is the same SQL. `.xlsx` is the drawing with its rows:
+**Open a saved Excel file**, at Save, brings it back. What you don't save is gone when you close the
+notebook.
+
+If no one near you has the Toolbox, open the `.txt`, copy the query into whatever your team runs
+Hive SQL with, and put the database before each table's name if it has none. It is one `SELECT`: it
+reads, and changes nothing. A database that isn't Hive may not take it as it is.
 
 ## For whoever looks after the workspace
 
-This folder has nothing that writes to your warehouse, but a notebook runs any code a person types.
-What stops people from writing is the login they have: give them a login that can only read, or none.
+SQL Builder takes no login and asks no database for anything. It works the rows out on the computer
+the notebook runs on, so an uploaded file is on that computer. But a notebook runs any code a person
+types: what stops people from writing to your warehouse is a login that can only read, or none.
 
-To update it, delete `sql_builder/`, copy the new one in, and restart the notebook's kernel. The
-folder checks itself each time it is imported: it stops if a file is missing or isn't its own, and
-warns if one was changed. `version.txt` says which version it is.
+To update it, delete `sql_builder/`, copy the new one in from the same place, commit, push, and
+restart the notebook's kernel. `version.txt` says which version it is, and in a copy from `main`
+lists its files too, so an import stops if one is missing or isn't its own, and warns if one was
+changed.
 
 It is free to use, change and share, as `LICENSE` says.

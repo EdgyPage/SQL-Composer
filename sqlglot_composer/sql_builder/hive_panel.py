@@ -34,7 +34,7 @@ SQL_ENDS = (".hql", ".txt", ".sql")
 WORKBOOK_END = ".xlsx"
 WHAT_IT_DOES = (
     "Paste a query, or open one saved as a .hql or .txt file, and press Draw this SQL: SQL "
-    "Builder shows it as steps. Open a Formula workbook, an .xlsx, to see the SQL of each of "
+    "Builder shows it as steps. Open an Excel workbook, an .xlsx, to see the SQL of each of "
     "its results. Your own drawing stays as it is until you press Put it in my drawing.")
 # Over the picture of what was read, as your own drawing's stands above the tabs.
 NOT_IN_YET = "<h3>What you gave, drawn. It isn't in your drawing yet.</h3>"

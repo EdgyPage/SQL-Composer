@@ -701,7 +701,7 @@ def test_each_column_a_filter_or_group_reads_is_missed_when_gone(
         shape: Shape) -> None:
     shown = run_work(Work({"cells": CELLS}, [pick("id", "a", "t"), shape]))
     assert_refused(shown, "the column b")
-    assert "Shape 1, Pick and rename, leaves it out" in shown.panels[1]
+    assert "Step 1, Pick and rename, leaves it out" in shown.panels[1]
 
 
 def test_a_total_that_counts_rows_reads_no_column() -> None:
@@ -1095,7 +1095,7 @@ def test_a_row_number_is_not_put_beside_the_line() -> None:
     assert opened.kinds == ["filter", "compare", "pick"], opened.opened
     refused = run_work(Work(opened=changed.getvalue(), acts=[
         ("set", 1, "What it holds", "row number")]))
-    assert "can't be drawn below the other shapes" in refused.said[0]
+    assert "can't be drawn below the other steps" in refused.said[0]
     assert refused.workbook == opened.workbook
 
 
@@ -1147,10 +1147,11 @@ def test_a_tables_real_database_and_name_go_into_the_hive_shown_and_copied() -> 
         assert "LEFT JOIN ops.teams AS " in text
 
 
-def test_a_copy_with_no_database_typed_says_so_on_top() -> None:
+def test_with_no_database_typed_the_copy_names_the_table_alone_and_it_is_said_beside() -> None:
     shown = run_work(Work({"runs": RUNS}, [keep("mins", ">", "10")], database=""))
     for text in shown.copied:
-        assert text.startswith("--") and "database" in text.split("SELECT", 1)[0]
+        assert text.startswith("SELECT") and "FROM runs\n" in text
+    assert "The SQL names runs with no database, as you gave none." in shown.hive
 
 
 # --- The Hive shows only where Save would save -----------------------------------------------
@@ -1197,14 +1198,22 @@ def test_a_formula_the_conversion_refuses_is_said_in_plain_words() -> None:
 @pytest.mark.parametrize(("formula", "words"), [
     ("[@durration]*2", ["There is no column durration in runs", "Did you mean duration?"]),
     ("SUMIF(runs[ident],[@id],runs[duration])", ["There is no column ident in runs"]),
-    ("VLOOKUP([@id],runs,9,FALSE)", ["can't convert the formula of x"]),
-    ("duration*2", ["[@duration]"]),
+    ("VLOOKUP([@id],runs,9,FALSE)", ["SQL Builder can't use the formula of x"]),
+    ("ROUNDX([@duration])", ["SQL Builder can't use ROUNDX, so x is NULL."]),
 ])
 def test_a_refusal_says_what_is_wrong_and_what_to_change(
         formula: str, words: list[str]) -> None:
     shown = run_work(Work({"runs": "id,duration\n1,12"}, [new_column("x", formula)]))
     for place in (shown.hive, shown.panels[0], shown.copied[0]):
         assert [word for word in [*words, "change the formula"] if word not in place] == []
+        assert "Toolbox" not in place
+
+
+def test_a_column_typed_with_no_brackets_gets_the_hint_alone() -> None:
+    shown = run_work(Work({"runs": "id,duration\n1,12"}, [new_column("x", "duration*2")]))
+    hint = "Write a column of the same row in brackets, as [@duration], in the formula of x."
+    for place in (shown.hive, shown.panels[0], shown.copied[0]):
+        assert hint in place and "doesn't define" not in place and "can't" not in place
 
 
 # --- The table is saved under the name typed --------------------------------------------------
@@ -1236,10 +1245,10 @@ def test_a_table_no_shape_uses_is_taken_off() -> None:
 
 
 @pytest.mark.parametrize(("name", "shape", "words"), [
-    ("teams", join("teams", "team"), ["Shape 1, Join", "teams"]),
+    ("teams", join("teams", "team"), ["Step 1, Join", "teams"]),
     ("teams", new_column("team", "VLOOKUP([@job_id],teams,2,FALSE)"),
-     ["Shape 1, New column", "teams"]),
-    ("runs", keep("mins", ">", "10"), ["Shape 1, Filter", "starts from runs"]),
+     ["Step 1, New column", "teams"]),
+    ("runs", keep("mins", ">", "10"), ["Step 1, Filter", "starts from runs"]),
 ], ids=["joined", "read in a formula", "the start"])
 def test_a_table_a_shape_uses_stays_and_the_shape_is_named(
         name: str, shape: Shape, words: list[str]) -> None:
@@ -1313,12 +1322,12 @@ def test_a_filter_moved_before_the_column_it_reads_keeps_its_answer_and_says_why
     assert shown.shapes[1] == FEW[1]
     assert_refused(shown, "hours")
     assert re.search(r'class="n [^"]*unfinished"', shown.picture)
-    for words in ("hours", "Shape 3, New column"):
+    for words in ("hours", "Step 3, New column"):
         assert words in shown.panels[1]
         assert words in shown.message
-    assert "Shape 2, Filter" in shown.message
+    assert "Step 2, Filter" in shown.message
     # The shape that waits for it says which shape to put right.
-    assert "Shape 2, Filter" in shown.panels[2]
+    assert "Step 2, Filter" in shown.panels[2]
     back = run_work(drawn_then([LONG, HOURS, FEW], ("press", 2, UP), ("press", 1, DOWN)))
     same_result(back, [LONG, HOURS, FEW])
 
@@ -1331,7 +1340,7 @@ def test_a_column_a_pick_drops_is_said_with_the_shape_that_last_had_it(
     shown = run_work(drawn_then([HOURS, FEW], ("put", 1, "Pick and rename"),
                                       ("answer", 1, dropped[1])))
     assert shown.saved is None and shown.shapes[2] == FEW[1]
-    for part in ("hours", "Shape 1, New column", "Shape 2, Pick and rename", words):
+    for part in ("hours", "Step 1, New column", "Step 2, Pick and rename", words):
         assert part in shown.panels[2]
 
 
@@ -1339,14 +1348,14 @@ def test_a_formula_reading_a_column_made_later_is_refused_until_moved_back() -> 
     double = new_column("double", "[@total]*2")
     shown = run_work(drawn_then([SUMS, double], ("press", 1, UP)))
     assert shown.saved is None and shown.shapes[0] == double[1]
-    assert "total" in shown.message and "Shape 2, Group and total" in shown.message
+    assert "total" in shown.message and "Step 2, Group and total" in shown.message
 
 
 def test_two_new_columns_on_the_same_rows_convert_in_either_order() -> None:
     double = new_column("double", "[@hours]*2")
     shown = run_work(drawn_then([HOURS, double], ("press", 1, UP)))
     assert "mins / 60 * 2 AS `double`" in hive(shown.workbook)["result"]
-    assert "Shape 2, New column, makes hours" in shown.panels[0]
+    assert "Step 2, New column, makes hours" in shown.panels[0]
 
 
 def test_a_shape_taken_out_leaves_the_others_answers() -> None:
@@ -1639,10 +1648,11 @@ def test_rows_pasted_with_tabs_or_commas_are_columns(drawn: str) -> None:
 
 
 @pytest.mark.parametrize("header", ["run-id", "run id", "durée"])
-def test_a_header_hive_has_no_plain_name_for_is_named_with_what_to_rename(
-        header: str) -> None:
+def test_a_header_hive_has_no_plain_name_for_is_given_one(header: str) -> None:
     shown = run_work(Work({"runs": f"{header},mins\n1,12"}, [keep("mins", ">", "10")]))
-    assert_refused(shown, header, "rename")
+    assert shown.needs == []
+    plain = {"durée": "duree"}.get(header, "run_id")
+    assert shown.copied[0].startswith(f"SELECT\n  {plain},\n  mins\n")
 
 
 @pytest.mark.parametrize("header", ["run-id", "run id"])
@@ -1799,9 +1809,9 @@ def test_where_a_shape_goes_names_each_place_and_goes_back_to_the_end() -> None:
     put_in(builder, 0, "New column")
     assert [shape.kind for shape in builder.drawing.shapes] == ["new_column", "filter", "pick"]
     assert control(builder, "Where it goes").value == 3
-    assert control(builder, "Shape").value == 0
+    assert control(builder, "Step").value == 0
     offered = [words for words, _ in control(builder, "Where it goes").options]
-    assert "Shape 2, Filter" in offered[1]
+    assert "Step 2, Filter" in offered[1]
 
 
 # --- The steps, drawn -------------------------------------------------------------------------
@@ -1833,7 +1843,7 @@ def test_nothing_shown_holds_a_script_or_what_a_cell_says_as_markup() -> None:
 def test_a_tie_is_said_beside_the_hive_and_on_top_of_the_copy() -> None:
     tied = keeping_first(1, ["job"], NEWEST)
     shown = run_work(Work({"ranked": RANKED}, [tied, new_column("more", "[@id]*2")]))
-    place = "Shape 1, Keep the first rows of each group"
+    place = "Step 1, Keep the first rows of each group"
     for text in (shown.hive, *shown.copied):
         assert place in text and "may keep either" in text
     for text in shown.copied:

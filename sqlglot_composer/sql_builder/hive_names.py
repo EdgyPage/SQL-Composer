@@ -23,7 +23,7 @@ from .pasted import PastedTable, is_plain, name_among, unused_name
 
 # The comments SQL Builder writes itself on top of what it saves, the first on all of it.
 MADE_BY = "Made by SQL Builder."
-OWN_COMMENT = re.compile(rf"{re.escape(MADE_BY)}|Shape \d+, .*: In the rows you gave, .*")
+OWN_COMMENT = re.compile(rf"{re.escape(MADE_BY)}|Step \d+, .*: In the rows you gave, .*")
 # What a table, or a query in brackets, of a FROM may have for a drawing to say all of it.
 SOURCE_PARTS = {"this", "db", "catalog", "alias", "with_"}
 # The columns Hive gives any SELECT itself, which no table has: a GROUP BY's, and each row's.

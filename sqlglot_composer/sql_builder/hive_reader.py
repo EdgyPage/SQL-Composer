@@ -69,7 +69,7 @@ class ReadDrawing:
         for line in self.lines:
             for number, shape in enumerate(line.shapes, start=1):
                 if shape.kind == "as_written":
-                    said.append(f"{line.name}, shape {number}: {shape.answers['why']}: "
+                    said.append(f"{line.name}, step {number}: {shape.answers['why']}: "
                                 f"{shape.answers['written']}")
         return said
 
@@ -291,20 +291,26 @@ def _sql_given(drawing: Drawing) -> exp.Query:
     sql, refused = builder_answers.sql_of_final(drawing.workbook_to_convert(), drawing.result,
                                                 STAND_IN)
     if refused or not sql:
-        raise CannotDraw(" ".join(refused) or "a shape can't be converted")
+        raise CannotDraw(" ".join(refused) or "a step can't be converted")
     [tree] = read_hive(sql)
     return tree
 
 
 def _with_real_names(sql: exp.Query, named: NamedQuery) -> exp.Query:
     """A copy of the SQL lines give, each table after STAND_IN by its real name, and each of
-    Hive's own words in backticks."""
+    Hive's own words in backticks: as SQL Builder saves it, so a query of its WITH named as a
+    table with no database is numbered."""
     sql = sql.copy()
-    for table in sql.find_all(exp.Table):
-        if table.db == STAND_IN:
-            real = named.tables[table.name]
-            table.set("db", exp.to_identifier(real.database) if real.database else None)
-            table.set("this", exp.to_identifier(real.table))
+    tables = list(sql.find_all(exp.Table))
+    steps_read = [table for table in tables if not table.db]
+    alone = []
+    for table in [table for table in tables if table.db == STAND_IN]:
+        real = named.tables[table.name]
+        table.set("db", exp.to_identifier(real.database) if real.database else None)
+        table.set("this", exp.to_identifier(real.table))
+        if not real.database:
+            alone.append(real.table)
+    builder_answers.rename_steps_named_as(alone, sql, steps_read)
     return with_reserved_names_quoted(sql)
 
 
