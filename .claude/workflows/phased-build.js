@@ -192,7 +192,8 @@ The last line of \`${folderOf(t)}/suite.txt\` holds pytest's exit code: 0 is a p
 the output shows (a scope skipped because nothing it tests changed since it passed says so).
 On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
 assertion. Report every failing test, and write their node ids, one per line, to
-\`${folderOf(t)}/failed.txt\`.${whole ? `\n${SNAPSHOT}` : ''}`,
+\`${folderOf(t)}/failed.txt\`. A teardown error that says the snapshot doesn't know a text is no
+failure to list while others are: leave those out of both, and give their count in summary.${whole ? `\n${SNAPSHOT}` : ''}`,
     { label: `${scope === 'failed' ? `failed at ${sqlglotAt}` : scope} ${t.n}`, phase, schema: SUITE, model: 'sonnet', effort: 'low', agentType: 'builder' })
 }
 
@@ -225,7 +226,8 @@ PHASE: FIX. Fix the failing tests below, nothing else. Find each failure's cause
 ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
 behaviour makes the old expectation wrong.${sqlglotAt === 'newest' ? ` They fail at the newest sqlglot the Toolbox is tested on:
 run them with \`${newestOnPath(t)} && \` before pytest.` : ''} Run only those tests again, by node id,
-until they pass. Never weaken a test the tests phase wrote (its diff:
+until they pass. A text the snapshot doesn't know is no failure of yours: the whole-suite phase
+writes it, so don't look into those or compare them with other code. Never weaken a test the tests phase wrote (its diff:
 \`${folderOf(t)}/tests-phase.diff\`) to make it pass: no loosened assertion, deleted test or case,
 or wider tolerance. If such a test is right, fix the code; if it is truly wrong, say why in one
 line under the ticket's Comments. If a failure is left that only an edit you may not make would
