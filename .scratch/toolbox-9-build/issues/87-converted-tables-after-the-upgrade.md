@@ -141,6 +141,20 @@ Each run by a tester on a messy Project made with 8.10 itself, and run again by 
   NULL. SUM(NVL(ROUND(amount, 2), 0)) gives bigint. Same root as finding 2, fill_null. I read
   the types from the files convert wrote; I didn't write rows for these.
 
+## Seen by the builders of 74 and 75, and part of this ticket
+
+- **A query kept whole is typed by sqlglot, not by Hive.** `typed_selected_columns` tells, with no
+  Decision, one date less another as a date, a text plus 1 as an int, and a UNION ALL's column as its
+  first SELECT's type, so an int stacked on a double loses its fractions. Use
+  `hive_types.calculated_type` and `aggregate_type`, now the one place for it, and ask where Hive's
+  type can't be told.
+- **A script that sets one variable twice** (`SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET
+  hivevar:a=2;`) converts with `a=2` alone, so `b` becomes 2 where Hive had 1: wrong rows, nothing said.
+- `SET hive.exec.parallel;` only shows a value in Hive, and converts to a line that empties it.
+- `SET hivevar:p=/data/*/part;`, an unquoted folder, stops convert with sqlglot's own error.
+- **SUM and AVG of a decimal still ask for a type** Hive's rule tells (SUM adds 10 to the precision, up
+  to 38; AVG adds 4 to both, within 38): read Hive's own rule, as 75 did, and tell it.
+
 ## Done when
 
 - Every script of the first round's folder for converted tables passes from a clean copy.

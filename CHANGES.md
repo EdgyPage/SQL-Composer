@@ -53,6 +53,17 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   one only when `export()` would write something else.
 - **`rename=` takes the full name too**, such as `mart_dev.my_jobs`, in `convert` and
   `convert_workbook`. It was refused as `mart_dev.mart_dev.my_jobs`.
+- **The Upgrade leaves alone the copies Jupyter keeps.** Jupyter keeps a copy of each file you
+  save, in a hidden folder, `.ipynb_checkpoints/`. The Upgrade read those copies as files of
+  yours: it rewrote them, put marks for you in them, and an old or half-typed copy could stop
+  the whole Upgrade. It now passes over them, and each stays as it was.
+- **An old folder in `tables/` can look empty after the Upgrade.** If one such as
+  `tables/mart__team_days/` is still there and Jupyter shows nothing in it, it holds only
+  Jupyter's hidden copies, and you can delete it.
+- **`export()` and `project.check()` pass over those copies too.** `export()` no longer records
+  the copy of a Building block as a new one, and `project.check()` no longer lists an `#
+  UPGRADE` mark that is left only in a copy. If your Lineage state already has a row for a copy,
+  the next recording marks it removed, once.
 - **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
   wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
@@ -300,6 +311,54 @@ that bring a table in come from `from sqlglot_composer import onboarding`.
   says how it is stored, and a script's own choice is kept when you convert it.
 - **One log.** `admin/log.csv` has a line for each action and each Statement sent, those that
   failed too.
+- **Fixed: a Loop's day is no longer lost after an apostrophe in a comment.** In a table kept as
+  Hive, a comment such as `/* the day's failed */` left `CURRENT_DATE` as it was, so a catch-up
+  run loaded today's rows for every day, with no message. Each day now reads as its own. If a
+  table of yours has such a comment and reads `CURRENT_DATE` or `CURRENT_TIMESTAMP`, write its
+  past days again.
+- **Fixed: the log knows a write that comes after a comment with an apostrophe**, and no longer
+  counts an `INSERT` that is only named inside `/* */`.
+- **Fixed: `convert` keeps a SET value with `--` inside its quotes whole.** `SET
+  hivevar:label='late -- check';` became `'late`, with its quote left open.
+- **Fixed: a file format only named in a comment is not taken for the table's.** `convert` read
+  `/* was STORED AS ORC */` as the format.
+- **Fixed: `write()` no longer refuses for a Hive variable that is only named in a comment**,
+  such as a filter someone commented out.
+- **Fixed: `preview(query)` fills in a SET value as Hive reads it**, with no blanks around it
+  and no `--` comment after it.
+- **Fixed: a product, sum or difference of decimals gets the type Hive gives it.** `convert`
+  gave `price * rate`, of two `decimal(10,2)` columns, a `decimal(10,2)`, which rounds the
+  amounts. It is now a `decimal(21,4)`, and `price + rate` a `decimal(11,2)`, as Hive 3 makes
+  them.
+- **Fixed: `convert` asks for a type it can't tell.** `COALESCE(SUM(price), 0)` of a decimal was
+  an `int`, which drops the cents, and one date less another a `date`. Each is now a Decision
+  line, as is one decimal divided by another.
+- **Table files already written keep their types.** If a table you converted before holds a
+  product, a sum or a difference of decimals, or a `COALESCE(SUM(...), 0)` of one, look at that
+  column's type in its file. `table.change(execute, retype=...)` changes it; then write the
+  table's rows again.
+- **A column change works out a Building block's day for each Run day.** With a day such as `DAY
+  = today().isoformat()` at the top of a Building block, `change.run(...)` wrote every day in
+  `days=` with the rows of one day, and said that no Run day failed. With `DAY =
+  run_value(today)` there, it could replace a Rebuilt table with no rows. Each Run day, and each
+  Rebuilt table's write, now reads your tables and Building blocks from their files again.
+- **A Building block you edit while a column change waits is read as it is now.** The two cells
+  were refused until you restarted the notebook, if it had already imported the table.
+- **A column change no longer refuses a table whose `write()` imports its day from a Building
+  block.** It said the write had no condition on the Run day.
+- **Read SQL asks for a name a variable stands for.** SQL Builder read `${hivevar:src}.runs` as
+  `runs`, and `runs_${day}` as `runs_`, and said the SQL was checked. It now names the variable
+  and asks you to write the real name in its place. A variable that is a value, as in `dt =
+  '${hivevar:day}'`, is drawn as before.
+- **Read SQL loses nothing around a query in brackets.** `(SELECT ...)` was said to write the
+  table it reads, and the LIMIT of `(SELECT ...) LIMIT 5` was dropped without a word. The first
+  is now read as the query it is, and the second is refused, saying what to take out. A table
+  named in three parts, such as `hive.ops.runs`, is refused too: it lost its first part.
+- **A workbook with a header such as `_c0` or `run__id` converts.** `convert_workbook` stopped
+  with "runs has no column '_c0'" when it took a table's columns from the workbook's cells, as
+  it named that column `c0`. It now names each column as the workbook's Hive reads it.
+- **`database_settings` finds your Database in capitals or not.** With `MART_DEV` in
+  `admin/databases.py`, `database_settings("mart_dev.job_days")` was refused.
 
 ### Gone, with nothing to do
 

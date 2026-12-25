@@ -55,6 +55,14 @@ unchecked_derived accepted columns={run_id, duration_mins} for `SELECT run_id,
 CAST(duration_mins AS INT)`. It refused {run_id, _c1} for `SELECT run_id, SUM(duration_mins)`,
 saying "its SELECT gives run_id".
 
+## Seen by the builder of 76, and part of this ticket
+
+- Read SQL of `SELECT A.mins FROM ops.runs A WHERE A.${kind} > 3`, the alias in capitals, drops the
+  alias and still says it was checked.
+- `SELECT a.${kind} FROM ops.runs a` is refused with "this SQL has . Give it such a name"; a variable
+  inside a longer name before an alias (`runs_${day} r`) is refused without naming the variable.
+- `convert_workbook` on a header that starts with two underscores stops at a bare AttributeError.
+
 ## Done when
 
 - Each fault above has a test that failed first and passes now.

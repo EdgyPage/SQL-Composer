@@ -39,6 +39,12 @@ Line counting differs too: _is_open uses text.splitlines(), which also breaks at
 U+2028 and U+0085. With one of those in a comment above it, the same open KIND was reported as
 'can't be None' instead of as waiting on you.
 
+## Seen by the builder of 73, and part of this ticket
+
+- A Building block edited while a column change waits, or while it runs, is used from then on, and the
+  days written with the old block are neither written again nor named. Hold the blocks a table reads
+  with its files in the waiting change (`pending.json`), so an edit is treated as a table file's is.
+
 ## Done when
 
 - Each fault above has a test that failed first and passes now.
