@@ -306,6 +306,8 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 32: at 9.0 the held-out Copilot tasks pass 27 of 29 and the Excel tasks 117 of 124, asked once on what changed.
 
+- 71: SQL Builder has five usability scenarios, B1 to B5, played by the suite on every push, and its saved files and screen say what they are and what comes next (8bae8e20, be822a55, 090d6b1c).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need
