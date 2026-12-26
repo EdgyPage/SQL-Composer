@@ -2,9 +2,9 @@
 
 From 6.0 the Toolbox is this one folder (ADR 0008 and ADR 0009). It holds every function a user
 calls, the import self-check, `version.txt`, which names its version, and since
-Toolbox 9 its subfolders, `SUBFOLDERS`: `CORE`, the engine, and `SQL_BUILDER`, which holds what
-the engine stands on too, `writing.py`, which writes a Statement as Hive with sqlglot, and
-`engine.py`, which checks sqlglot (toolbox-9-build ticket 65).
+Toolbox 9 a `.gitignore`, `GITIGNORE`, and its subfolders, `SUBFOLDERS`: `CORE`, the engine, and
+`SQL_BUILDER`, which holds what the engine stands on too, `writing.py`, which writes a Statement
+as Hive with sqlglot, and `engine.py`, which checks sqlglot (toolbox-9-build ticket 65).
 
 The Example database is not in it: since Toolbox 8.7 (ticket 12) it is dev's alone, the package
 `EXAMPLE_DATABASE` beside the folder, which no Toolbox file imports.
@@ -140,12 +140,16 @@ WORKBOOK_READER_LOADED_BY = "copilot/workbook_text.py"
 # The one file that says which Toolbox version the folder is (ADR 0013). On dev it holds the
 # version alone; the export adds when it was exported, from which commit, and each file's hash.
 VERSION_FILE = "version.txt"
+# What keeps a line of a user's own .gitignore, such as *.xlsx, from leaving a file of the
+# folder out of their commit (toolbox-9-build ticket 91).
+GITIGNORE = ".gitignore"
 # Every name one listing of the folder's top shows: its own files and, though not files, its
 # subfolders. PATHS, below, names the files inside them as well.
-FILES = PYTHON_FILES + (VERSION_FILE, *(name for name in SUBFOLDERS if "/" not in name))
+FILES = PYTHON_FILES + (VERSION_FILE, GITIGNORE,
+                        *(name for name in SUBFOLDERS if "/" not in name))
 # Every file the folder holds, by its path in the folder, such as "core/writing.py": the list
 # the export checks the folder against: version.txt and each file it hashes.
-PATHS = PYTHON_FILES + (VERSION_FILE,)
+PATHS = PYTHON_FILES + (VERSION_FILE, GITIGNORE)
 for _folder, _names in SUBFOLDERS.items():
     PATHS += tuple(f"{_folder}/{name}" for name in _names)
 

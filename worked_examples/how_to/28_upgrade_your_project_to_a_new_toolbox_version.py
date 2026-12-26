@@ -21,9 +21,20 @@ call, your tables' logic unchanged.
 - If you skipped versions, copy in the newest and upgrade once: `project.upgrade()` runs each
   version's step in turn.
 - If a scheduler runs your Scheduled runs, upgrade as any other: an Upgrade never moves, renames
-  or deletes a file under `scheduled_runs/`, and each runs as it is. If a scheduler runs a
-  table's `.hql` by its path, change the path there after step 4: 9 keeps each beside its
-  table's file, and one box of the checklist lists every old path with its new one.
+  or deletes a file under `scheduled_runs/`, and each runs as it is. A run that imports a table
+  now runs the top of that table's file, and of each table it reads, so it needs the libraries,
+  settings and rights those lines use.
+- If a scheduler runs a table's `.hql` by its path, change the path there after step 4: 9 keeps
+  each beside its table's file, and one box of the checklist lists every old path with its new
+  one. If it finds them by a pattern, such as `tables/*/*.hql`, keep each
+  `<table>.original.hql` out of it: that one is someone else's script, and running it writes
+  their table.
+- If a scheduler runs a Table notebook by its path, it finds nothing there after step 4, as 9
+  has none. One box of the checklist lists each that has a cell of yours that sends or saves
+  something, with what to run in its place.
+- If your own code finds your tables by their old folders, by a pattern such as
+  `tables/mart_dev__*` or a listing of `tables/`, it would find none in 9, and write nothing.
+  After step 4 such code gets one box a file, with the line that names each table in 9.
 - If you have no Project yet, do [Start a Project](#start_a_project) instead.
 
 ## Steps
@@ -43,7 +54,8 @@ Goal: the new Toolbox in place of the old.
 - If a scheduler runs your Scheduled runs or a table's `.hql`, pause it before you delete the
   old folder. Start it again only when each box is ticked, each run has run once by hand, and
   the upgraded Project is committed. A run fails without the folder, and a box can name a line
-  that stops one.
+  that stops one. With the new folder and no Upgrade yet, each call of `project` in a run stops
+  and names `project.upgrade()`, as it would find no table there.
 - In the Project's folder, delete the old `sqlglot_composer` folder, copy the new one in, whole,
   and restart the kernel of each open notebook.
 
@@ -119,7 +131,7 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
   where they still apply, and prints what it couldn't and where the old file is. It never
   carries over a change you made to the logic: copy that yourself.
 - Then write the table again. Making it again mends its code alone: the rows it saved stay as
-  they are until they are written again. Once `convert` has made the table again, it prints the
+  they are until they are written again. Once convert has made the table again, it prints the
   code that writes its rows again. Run that in admin/workbench.ipynb. Fill in its connection
   first:
   - If it is a Rebuilt table, one write makes it right, and any extra rows go with it.
@@ -201,6 +213,11 @@ runs on, gets all of it.
   `scheduled_runs/`, `sqlglot_composer/` and `admin/`. That includes admin/log.csv,
   admin/project_version.txt and `admin/removed/`, which `project.check()` reads to name each
   table an older convert got wrong.
+- If your own `.gitignore` has a line such as `*.xlsx` or `lineage/`, check that
+  sqlglot_composer/.gitignore is there and commit it too: it keeps such a line from leaving a
+  file of the Toolbox out, which would stop every run in the clone at its first import.
+- If such a line leaves `tables/` out, run `git add -f tables` too. In a clone without them,
+  a run that writes every table stops where it finds no table to write.
 - If Git on Windows says `Filename too long`, run `git config core.longpaths true` in the
   Project's folder, then add the files again: the paths in admin/removed/ are longer than the
   old ones.

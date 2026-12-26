@@ -6,11 +6,16 @@ it becomes one from tables/ that gives the same names. And 9's star import gives
 didn't, so one of yours it would take the place of, such as days_between, is imported again
 below it. What else names a file that moved, or a name 9 lacks, gets a box in the checklist with
 its file and line, and the file stays as it is.
+
+A scheduler may run more than these. So upgrades.py asks here which lines of a script outside
+scheduled_runs/ to mark, lines_on_the_old_layout, and one box lists each Table notebook that
+sent something and is gone in 9, say_which_table_notebooks_sent.
 """
 
 from __future__ import annotations
 
 import ast
+import builtins
 import json
 import re
 import sys
@@ -18,13 +23,17 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from . import upgrade_tables, upgrades
-from .notebooks import read_cells_if_readable
+from . import project, upgrade_tables, upgrades
+from .notebooks import LOGIC, read_cells_if_readable
 from .project_files import (
-    REFERENCE, SCHEDULED_RUN, files_under, is_database_module, read_python,
+    BUILDING_BLOCK, REFERENCE, SCHEDULED_RUN, files_under, is_database_module, read_python,
+    table_notebook,
 )
 from .project_shared import one_line_message
-from .sql_builder.core.shared import counted, in_words, python_literal
+from .sql_builder.core.shared import (
+    counted, in_words, python_literal, singular_or_plural, split_table_name,
+)
+from .table_files import function_called
 
 _TOOLBOX = "sqlglot_composer"
 _REFERENCES = REFERENCE.folder
@@ -35,6 +44,18 @@ _PAPERMILL = "papermill"
 _TO_FILL_IN = re.compile(r"<[A-Z][A-Z_0-9]*>")
 # What a text says when it names references/ as a folder or a module.
 _NAMES_REFERENCES = re.compile(r"(?:^|[/\\])references(?=[/\\.]|$)")
+# What a text says when it names the folder of tables itself, such as ../../tables, or a pattern
+# in it, such as tables/*/*.hql. An f-string's text stops where its {name} starts.
+_NAMES_TABLES = re.compile(r"^tables$|[/\\]tables$|"
+                           r"(?<![\w.-])tables[/\\]+(?:$|[^/\\]*[*?\[{%$])")
+# What one box or mark says of code that finds tables by the folders 8.x had.
+_LAYOUT_CHANGED = (
+    "if this finds your tables by their folders, in 9 it finds none, or other files. There, a "
+    "table is tables/<db>/<table>.py, and its Hive tables/<db>/<table>.hql. A "
+    "<table>.original.hql beside them is someone else's script, which writes their table, so "
+    "keep it out of any pattern. To name each table of {database}, those you only read too, "
+    "with root as your Project's folder: [f\"{database}.{{path.stem}}\" for path in "
+    "(root / \"tables/{database}\").glob(\"*.py\")]")
 # A call to the Project's connect, before which no table's file can ask the warehouse.
 _CONNECTS = re.compile(r"^\s*(?:\w+\.)?connect\(", re.MULTILINE)
 _NOT_READ = ("the Upgrade couldn't read this as Python, so it left it as it is. Change by "
@@ -45,15 +66,18 @@ _NEVER_FILLED_IN = ("this was never filled in, as its {name} says, so the Upgrad
 
 class Moved(NamedTuple):
     """Where the step to 9 puts what a run may name: each table by its old file's name, such as
-    mart_dev__job_days; each new table file's text, by its path; the new path of each file that
-    keeps its contents; each file it archives; and each table that already couldn't be
-    imported."""
+    mart_dev__job_days; each new table file's text, by its path, and each Building block's that
+    changes; the new path of each file that keeps its contents; each file it archives; each
+    table that already couldn't be imported; and each table, by its name, and Building block, by
+    its path, that asked the closed warehouse as it was imported."""
 
     tables: dict[str, str]
     table_texts: dict[str, str]
+    block_texts: dict[str, str]
     carried: dict[str, str]
     archived: list[str]
     broken: set[str]
+    asks_on_import: set[str]
 
 
 class _Code(NamedTuple):
@@ -160,8 +184,7 @@ def _names_given_by_star(stem: str, moved: Moved, root: Path) -> list[str]:
     """What `from references.ops__jobs import *` gave that the table's new file still has. A
     star import of that file would give its logic's names too, over the run's own."""
     old = ast.parse((root / REFERENCE.shown(stem)).read_bytes())
-    database, table = moved.tables[stem].split(".", 1)
-    new = ast.parse(moved.table_texts[f"tables/{database}/{table}.py"])
+    new = ast.parse(moved.table_texts[project.table_file_path(moved.tables[stem])])
     still_there = _names_at_the_top(new)
     return [name for name in sorted(_names_at_the_top(old))
             if name in still_there and name != "*" and not name.startswith("_")]
@@ -282,10 +305,10 @@ class _Boxes:
             self.imports.modules.add("project")
 
     def lines(self) -> list[tuple[int | None, int, str]]:
-        found: list[tuple[int | None, int, str | None]] = []
+        found: list[tuple[int | None, int, str | None]] = [*self.lines_on_the_old_layout()]
         for code in self.file.code:
-            for line, text in _texts_that_name_files(code):
-                found.append((code.number, line, self._moved_file_in(text, code.text)))
+            for line, module in _modules_with_lines(code):
+                found.append((code.number, line, self._moved_file_in(module, code.text)))
             if code.tree is None:
                 found.append((code.number, 1, _why_not_read(code.text)))
                 continue
@@ -297,7 +320,50 @@ class _Boxes:
                       texts, upgrades.module_of(self.file.relative), self.root,
                       (self.root / self.file.relative).parent)]
         found += self._imports_that_may_stop()
-        return [each for each in dict.fromkeys(found) if each[2] is not None]
+        found = [each for each in dict.fromkeys(found) if each[2] is not None]
+        return sorted(found, key=lambda each: (each[0] or 0, each[1]))
+
+    def lines_on_the_old_layout(self) -> list[tuple[int | None, int, str]]:
+        """Each line that counts on where 8.x kept files: each with a text that names a file 9
+        moved, and the first that finds tables by the folders 8.x had, as one box covers the
+        whole file."""
+        found = []
+        finds_tables = []
+        for code in self.file.code:
+            for line, text in _texts_that_name_files(code):
+                moved = self._moved_file_in(text, code.text)
+                if moved is not None:
+                    found.append((code.number, line, moved))
+                elif "://" not in text and (
+                        _NAMES_TABLES.search(text) or self._database_named_in(text)):
+                    finds_tables.append((code.number, line, text))
+        lines_with_a_file = {(number, line) for number, line, _ in found}
+        finds_tables = [each for each in finds_tables if each[:2] not in lines_with_a_file]
+        if finds_tables and self.moved.tables:
+            number, line, _ = finds_tables[0]
+            database = self._example_database()
+            for _, _, text in reversed(finds_tables):
+                database = self._database_named_in(text) or database
+            found.append((number, line, _LAYOUT_CHANGED.format(database=database)))
+        return found
+
+    def _database_named_in(self, text: str) -> str:
+        """The Database whose tables `text` finds by the start of their folders' names, such as
+        mart for "mart__*"; "" where it finds none so."""
+        for stem, name in self.moved.tables.items():
+            database = split_table_name(name)[0]
+            start = re.escape(stem[:len(database)])
+            if re.search(rf"(?<![\w.]){start}__(?:(?!\w)|\w*[*?\[{{%$(])", text):
+                return database
+        return ""
+
+    def _example_database(self) -> str:
+        """The Database whose tables a box lists where the code names none: one the Project
+        writes tables of, or else one it reads."""
+        for path, text in self.moved.table_texts.items():
+            if "\ndef write(" in text:
+                return Path(path).parent.name
+        return split_table_name(next(iter(self.moved.tables.values())))[0]
 
     def _moved_file_in(self, text: str, code: str) -> str | None:
         """Where a file that `text`, a piece of `code`, names is in 9; None when it names none
@@ -307,10 +373,11 @@ class _Boxes:
             return None
         for stem, name in self.moved.tables.items():
             if re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", text):
-                file = f"tables/{name.replace('.', '/', 1)}"
-                hive = f", and its Hive {file}.hql" if f"{file}.hql" in (
-                    self.moved.carried.values()) else ""
-                return f"{stem} is {file}.py in 9{hive}"
+                file = project.table_file_path(name)
+                hive_file = Path(file).with_suffix(".hql").as_posix()
+                is_carried = hive_file in self.moved.carried.values()
+                hive = f", and its Hive {hive_file}" if is_carried else ""
+                return f"{stem} is {file} in 9{hive}"
         for old, new in self.moved.carried.items():
             if _names_file(text, code, old):
                 return f"{old} is {new} in 9"
@@ -355,7 +422,10 @@ class _Boxes:
             for node in code.nodes:
                 line = node_line(node)
                 is_below = is_connected or 0 < line_of_connect < line
-                found.append((code.number, line, self._why_it_may_stop(node, is_below)))
+                why = self._why_it_may_stop(node, is_below)
+                if why is None and not is_below:
+                    why = self._why_what_it_reads_may_stop(node)
+                found.append((code.number, line, why))
             is_connected = is_connected or connects is not None
         return found
 
@@ -372,7 +442,7 @@ class _Boxes:
             if gone:
                 return f"{file} has no {in_words(gone)} in 9. Take it out of this line"
         name = ".".join(Path(file).with_suffix("").parts[1:])
-        asks = _asks_the_warehouse(text)
+        asks = _asks_the_warehouse(text) or name in self.moved.asks_on_import
         if asks and not is_connected:
             return (f"{file} may ask the warehouse as it is imported. Move this line below the "
                     "line that calls connect(...)")
@@ -385,6 +455,34 @@ class _Boxes:
         return (f"{name}'s logic already couldn't be imported before the Upgrade. In 9 it is "
                 f"in the table's own file, {file}, so this line stops the run until you mend "
                 "it")
+
+    def _why_what_it_reads_may_stop(self, node: ast.AST) -> str | None:
+        """What to do about an import above the connection that runs, through what the file it
+        reads imports, a file that asks the warehouse as it is imported; None for any other
+        code. A table that was broken before needs no box here: the Upgrade stops where a file
+        that worked reads one."""
+        modules = _modules_in_an_import(node)
+        for module in modules:  # each file's own imports are added as it is read
+            file = f"{module.replace('.', '/')}.py"
+            # A table is there by its name, and a Building block by its path.
+            if {module.removeprefix("tables."), file} & self.moved.asks_on_import:
+                return (f"this import runs {file} too, which asks the warehouse as it is "
+                        "imported. Move this line below the line that calls connect(...)")
+            imported = _modules_imported(self._text_of(file))
+            modules += [each for each in imported if each not in modules]
+        return None
+
+    def _text_of(self, file: str) -> str:
+        """The text in 9 of a table's file or a Building block, by its path; "" for any other
+        module, or a name a Building block defines."""
+        texts = self.moved.table_texts | self.moved.block_texts
+        if file in texts:
+            return texts[file]
+        path = self.root / file
+        if not file.startswith(f"{BUILDING_BLOCK.folder}/") or not path.is_file():
+            return ""
+        block = read_python(path)
+        return "" if block is None else block.text
 
 
 def _asks_the_warehouse(text: str) -> bool:
@@ -408,15 +506,26 @@ def _file_imported(node: ast.AST) -> str:
     return ""
 
 
-def _modules_imported(text: str) -> set[str]:
-    """Each module a file imports from, or imports, at its top."""
-    modules = set()
-    for statement in ast.parse(text).body:
-        if isinstance(statement, ast.ImportFrom) and statement.module:
-            modules.add(statement.module)
-        elif isinstance(statement, ast.Import):
-            modules.update(alias.name for alias in statement.names)
+def _modules_imported(text: str) -> list[str]:
+    """Each module a file imports from, or imports, at its top; none where Python can't read
+    it."""
+    tree = _tree_of(text)
+    if tree is None:
+        return []
+    modules = []
+    for statement in tree.body:
+        modules += _modules_in_an_import(statement)
     return modules
+
+
+def _modules_in_an_import(node: ast.AST) -> list[str]:
+    """Each module an import may run, such as building_blocks and building_blocks.days for
+    `from building_blocks import days`; none for any other code."""
+    if isinstance(node, ast.ImportFrom) and node.module:
+        return [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    return []
 
 
 def _reads_a_module_named_tables(node: ast.Import | ast.ImportFrom) -> bool:
@@ -443,21 +552,27 @@ def _names_file(text: str, code: str, path: str) -> bool:
 
 
 def _texts_that_name_files(code: _Code) -> Iterator[tuple[int, str]]:
-    """Each text of the code that may name a file, with its line."""
-    if code.tree is not None:
-        yield from _strings_and_modules(code.tree)
+    """Each text of the code that may name a file, with its line: each string but the
+    docstrings and the key "tables", as in {"tables": [...]}, and what Python doesn't read."""
+    not_files: set[ast.AST | None] = set()
+    for node in code.nodes:
+        if isinstance(node, ast.Expr):
+            not_files.add(node.value)
+        elif isinstance(node, (ast.Dict, ast.Subscript)):
+            keys = node.keys if isinstance(node, ast.Dict) else [node.slice]
+            not_files.update(key for key in keys
+                             if isinstance(key, ast.Constant) and key.value == "tables")
+    for node in code.nodes:
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and node not in not_files):
+            yield node.lineno, node.value
     yield from _words_python_doesnt_read(code)
 
 
-def _strings_and_modules(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    """Each string but the docstrings, and each module imported, with its line."""
-    docstrings = {node.value for node in ast.walk(tree)
-                  if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if node not in docstrings:
-                yield node.lineno, node.value
-        elif isinstance(node, ast.ImportFrom) and not node.level:
+def _modules_with_lines(code: _Code) -> Iterator[tuple[int, str]]:
+    """Each module the code imports, with its line."""
+    for node in code.nodes:
+        if isinstance(node, ast.ImportFrom) and not node.level:
             yield node.lineno, node.module or ""
         elif isinstance(node, ast.Import):
             for alias in node.names:
@@ -481,9 +596,18 @@ def _words_python_doesnt_read(code: _Code) -> Iterator[tuple[int, str]]:
                 yield number, word
 
 
+def lines_on_the_old_layout(relative: str, texts: list[str], moved: Moved, root: Path
+                            ) -> list[tuple[int, int, str]]:
+    """Each line of a script or a notebook outside scheduled_runs/ that names a file 9 moved,
+    and the first that finds tables by the folders 8.x had, as (which text, line, what to do
+    about it). `texts` are its cells, or its whole code."""
+    code = [_Code(index, text, _tree_of(text)) for index, text in enumerate(texts)]
+    return _Boxes(_RunFile(relative, code, "utf-8"), moved, root).lines_on_the_old_layout()
+
+
 def is_kept(action: str) -> bool:
     """Whether 9 keeps this call of the 8.x project module, in older_calls.py."""
-    from . import older_calls  # it imports project.py, which imports this file
+    from . import older_calls  # project.py imports it last
 
     return action in older_calls.__all__ or action in ("start", "upgrade")
 
@@ -536,6 +660,232 @@ def _is_gone(module: str) -> bool:
         return False
     path = Path(__file__).parent.joinpath(*parts)
     return not path.with_suffix(".py").is_file() and not path.is_dir()
+
+
+# --- A notebook a scheduler may run too -------------------------------------------------------
+
+# The names a notebook sends by, unless it imports one under another.
+_SENDERS = ("run_execute", "execute")
+
+
+def runs_the_tables(node: ast.AST) -> bool:
+    """Whether code is a call of run_tables with your execute."""
+    return (isinstance(node, ast.Call) and function_called(node) == "run_tables"
+            and any(keyword.arg == "execute" for keyword in node.keywords))
+
+
+def cells_that_send(notebook: Path) -> list[int]:
+    """Each cell, by its number, that sends something with your execute, but for one that only
+    creates the table, as run_execute(create(), execute) does."""
+    return list(_sends_by_cell(notebook))
+
+
+def _sends_by_cell(notebook: Path) -> dict[int, list[ast.Call]]:
+    """Each call that sends something with your execute, by its cell's number, but for those
+    that only create the table."""
+    cells = _cells_outside_the_logic(notebook)
+    nodes = _nodes_of(cells)
+    senders = {*_SENDERS}
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom):
+            senders |= {alias.asname for alias in node.names
+                        if alias.name in _SENDERS and alias.asname}
+    created = _names_given_by("create", nodes)
+    sends: dict[int, list[ast.Call]] = {}
+    for cell in cells:
+        for node in cell.nodes:
+            is_a_send = isinstance(node, ast.Call) and function_called(node) in senders
+            if is_a_send and node.args and _is_from("create", node.args[0], created):
+                continue
+            if is_a_send or runs_the_tables(node):
+                sends.setdefault(cell.number, []).append(node)
+    return sends
+
+
+def _cells_outside_the_logic(notebook: Path) -> list[_Code]:
+    """The code cells of a notebook but its # logic cell, which sends nothing."""
+    file = _run_file(notebook, notebook.name)
+    if file is None:
+        return []
+    return [code for code in file.code if code.text.strip().split("\n")[0].strip() != LOGIC]
+
+
+def _nodes_of(cells: list[_Code]) -> list[ast.AST]:
+    nodes: list[ast.AST] = []
+    for cell in cells:
+        nodes += cell.nodes
+    return nodes
+
+
+def _is_from(function: str, value: ast.expr, given: set[str]) -> bool:
+    """Whether a value is what the notebook's own `function`, such as create, gives when it is
+    called with nothing, or its Hive, or one of the names `given` it."""
+    if isinstance(value, ast.Name):
+        return value.id in given
+    if not isinstance(value, ast.Call):
+        return False
+    if function_called(value) == "to_hive" and value.args:
+        return _is_from(function, value.args[0], given)
+    return ast.unparse(value) == f"{function}()"
+
+
+def _names_given_by(function: str, nodes: list[ast.AST]) -> set[str]:
+    """Each name the code gives what `function` gives, such as insert in `insert = write()`, or
+    in `for insert in write()`, where it gives a list."""
+    given: set[str] = set()
+    for node in nodes:
+        if isinstance(node, ast.Assign) and _is_from(function, node.value, given):
+            given |= _names_bound_by(node)
+        elif isinstance(node, ast.For) and _is_from(function, node.iter, given):
+            given |= {name.id for name in ast.walk(node.target) if isinstance(name, ast.Name)}
+    return given
+
+
+def _values_given_again(notebook: Path, table_text: str) -> list[str]:
+    """Each value of a table's logic, such as DAY, that another cell of its notebook gives a
+    value too. The logic read that one in 8.x, as both were in the notebook."""
+    values: set[str] = set()
+    for statement in ast.parse(table_text).body:
+        if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            values |= _names_bound_by(statement)
+    given = {upgrade_tables.binding_name(node)
+             for node in _nodes_of(_cells_outside_the_logic(notebook))
+             if not isinstance(node, ast.alias)}
+    return sorted(name for name in values if name in given)
+
+
+def _only_writes_its_table(notebook: Path, name: str) -> bool:
+    """Whether all a Table notebook's cells send is what write() gives, as the table's
+    write(execute) does in 9."""
+    written = _names_given_by("write", _nodes_of(_cells_outside_the_logic(notebook)))
+    for sends in _sends_by_cell(notebook).values():
+        for call in sends:
+            if runs_the_tables(call):
+                tables = [ast.unparse(keyword.value) for keyword in call.keywords
+                          if keyword.arg == "tables"]
+                if tables not in ([repr(name)], [repr([name])]):  # as ast.unparse writes them
+                    return False
+            elif not call.args or not _is_from("write", call.args[0], written):
+                return False
+    return True
+
+
+def _cells_that_save_rows(notebook: Path, step_functions: set[str]) -> list[int]:
+    """Each cell, by its number, that gives the rows a Python step's function changed to a call
+    of your own, which is what saves them, or to one of their own such as rows.to_sql(...).
+    `step_functions` are the step's functions."""
+    only_show = {*step_functions, *dir(builtins), "display"}
+    names: set[str] = set()  # each name given those rows
+    numbers = []
+    for cell in _cells_outside_the_logic(notebook):
+        for node in cell.nodes:
+            if isinstance(node, ast.Assign) and _holds_rows(node.value, step_functions, names):
+                names |= _names_bound_by(node)
+        for node in cell.nodes:
+            if not isinstance(node, ast.Call) or function_called(node) in only_show:
+                continue
+            given = [*node.args, *(keyword.value for keyword in node.keywords)]
+            # rows.to_string() alone only shows them.
+            if given and isinstance(node.func, ast.Attribute) and (
+                    node.func.attr.startswith("to_")):
+                given.append(node.func.value)
+            if any(_holds_rows(value, step_functions, names) for value in given):
+                numbers.append(cell.number)
+                break
+    return numbers
+
+
+def _holds_rows(value: ast.expr, step_functions: set[str], names: set[str]) -> bool:
+    """Whether code reads a name of `names`, or calls a function of `step_functions`."""
+    for node in ast.walk(value):
+        if isinstance(node, ast.Name) and node.id in names:
+            return True
+        if isinstance(node, ast.Call) and function_called(node) in step_functions:
+            return True
+    return False
+
+
+def _functions_of_python_steps(table_text: str) -> set[str]:
+    """The functions a table's file makes a Python step of, such as add_hours for
+    python_step(add_hours, reads=..., writes=...)."""
+    functions = set()
+    for node in ast.walk(ast.parse(table_text)):
+        if isinstance(node, ast.Call) and function_called(node) == "python_step":
+            functions |= {given.id for given in node.args if isinstance(given, ast.Name)}
+    return functions
+
+
+def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> None:
+    """Give one box to all the Table notebooks the Upgrade takes out that hold a cell of the
+    user's that sends or saves something, each with the import its cell needs in a Scheduled
+    run."""
+    archive = upgrade.archive.relative_to(upgrade.root).as_posix()
+    listed, writes, python_steps, set_in_the_file = [], [], [], []
+    for stem, name in moved.tables.items():
+        notebook = table_notebook(stem)
+        if notebook not in moved.archived:
+            continue
+        path = upgrade.root / notebook
+        text = moved.table_texts[project.table_file_path(name)]
+        step_functions = _functions_of_python_steps(text)
+        saving = _cells_that_save_rows(path, step_functions)
+        numbers = sorted({*cells_that_send(path), *saving})
+        if not numbers:
+            continue
+        cells = singular_or_plural(len(numbers), "cell", "cells")
+        cells += f" {in_words([str(number) for number in numbers])}"
+        needs = _import_for_cells(path, numbers, name, text)
+        listed.append(f"{notebook}, {cells}, is now {archive}/{notebook}{needs}")
+        given_again = _values_given_again(path, text)
+        if given_again:
+            set_in_the_file.append(
+                f" The logic of {name} no longer reads the {in_words(given_again)} a cell "
+                f"sets: in the run, write `import tables.{name} as logic` first, and "
+                f"`logic.{given_again[0]} = ...` in place of `{given_again[0]} = ...`.")
+        if saving:
+            python_steps.append(name)
+        elif not step_functions and not given_again and _only_writes_its_table(path, name):
+            writes.append(f'project.table("{name}").write(execute)')
+    if not listed:
+        return
+    in_their_place = "To run such a cell in 9, put it in a Scheduled run, below what it needs."
+    in_their_place += "".join(set_in_the_file)
+    if writes:
+        in_their_place += (" Or, where a cell only writes its own table, run this in its place "
+                           f"in admin/workbench.ipynb: {in_words(writes)}.")
+    if python_steps:
+        in_their_place += (f" The cell is what saves the rows of {in_words(python_steps)}: a "
+                           "table's write(execute) passes over a Python step in 9 too.")
+    upgrade.boxes.append(
+        "9 has no Table notebooks, and each of these has a cell of yours that sends or saves "
+        "something. A scheduler that runs one by its path finds nothing there now: "
+        f"{'; '.join(listed)}. {in_their_place}")
+
+
+def _names_defined_in(table_text: str) -> set[str]:
+    """Each name a table's file gives a meaning at its top, but for those it imports."""
+    names: set[str] = set()
+    for statement in ast.parse(table_text).body:
+        if not isinstance(statement, (ast.Import, ast.ImportFrom)):
+            names |= _names_bound_by(statement)
+    return names
+
+
+def _import_for_cells(notebook: Path, numbers: list[int], name: str, table_text: str) -> str:
+    """The imports that give these cells of a table's old notebook what they use of the table's
+    file and of 8.x's project, as the end of a sentence; "" where they use neither."""
+    names_in_its_file = _names_defined_in(table_text)
+    used = set()
+    for cell in _cells_outside_the_logic(notebook):
+        if cell.number in numbers:
+            used |= {node.id for node in cell.nodes if isinstance(node, ast.Name)}
+    imports = []
+    if "project" in used:
+        imports.append(f"`from {_TOOLBOX} import project`")
+    if used & names_in_its_file:
+        given = ", ".join(sorted(used & names_in_its_file))
+        imports.append(f"`from tables.{name} import {given}`")
+    return f", and needs {in_words(imports)}" if imports else ""
 
 
 # --- Every Scheduled run ----------------------------------------------------------------------

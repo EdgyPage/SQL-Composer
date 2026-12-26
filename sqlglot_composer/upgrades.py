@@ -31,7 +31,7 @@ import tokenize
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
@@ -58,6 +58,9 @@ from .upgrade_notebooks import (
 from .upgrade_tables import WRITE_COMMENT, WRITE_START, CannotCarry, References
 from .upgrade_templates import TEMPLATES
 from .upgrade_workflows import DECISIONS_NAME, WORKFLOWS, Workflow
+
+if TYPE_CHECKING:  # upgrade_runs.py imports this file, so its name is for the hints alone
+    from . import upgrade_runs
 
 FIRST_UPGRADABLE = "8.10"
 PROJECT_VERSION_TEXT = (
@@ -1941,10 +1944,10 @@ def _retire_for_9(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
             path.rmdir()
 
 
-def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
-    """Mark each line of yours, outside scheduled_runs/, that still reads references/ or calls
-    an 8.x Project action, in a table's file, a Building block or a script or notebook of your
-    own."""
+def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9, moved: upgrade_runs.Moved) -> None:
+    """Mark each line of yours, outside scheduled_runs/, that still reads references/, calls an
+    8.x Project action or names a file that moved, in a table's file, a Building block or a
+    script or notebook of your own. A table's file names none: its texts are the warehouse's."""
     from . import upgrade_runs
     from .upgrade_tables import (
         marks_for_9, marks_for_star_imports, marks_for_the_setup_cells_names,
@@ -1963,9 +1966,14 @@ def _mark_code_for_8(upgrade: Upgrade, plan: _TablesFor9) -> None:
         if relative in plan.setup_names:
             marks += [(0, line, what) for line, what in marks_for_the_setup_cells_names(
                 code[0], plan.setup_names[relative])]
+        if relative not in plan.tables:
+            marks += upgrade_runs.lines_on_the_old_layout(relative, code, moved, upgrade.root)
         # Bottom up, so each mark leaves the lines above it where they were.
         for index, line, what in sorted(set(marks), reverse=True):
-            upgrade.mark(relative, line, what, cell=cells[index][0])
+            if is_other_language(code[index]):  # a # line may be no comment there
+                upgrade.add_box(relative, cells[index][0], line, what)
+            else:
+                upgrade.mark(relative, line, what, cell=cells[index][0])
 
 
 def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> None:
@@ -1993,7 +2001,9 @@ def _say_what_moved(upgrade: Upgrade, plan: _TablesFor9) -> None:
     if moved:
         upgrade.boxes.append(
             "If a scheduler, or a script outside the Project, runs or reads one of these files "
-            f"by its path, change the path there: {'; '.join(moved)}.")
+            f"by its path, change the path there: {'; '.join(moved)}. If it finds them by a "
+            "pattern, such as tables/*/*.hql, keep each <table>.original.hql out of it: that "
+            "one is someone else's script, and running it writes their table.")
 
 
 def _say_what_wasnt_read(upgrade: Upgrade) -> None:
@@ -2019,14 +2029,14 @@ RUN_TABLES = "admin/run_tables.ipynb"
 
 def _writes_the_tables(notebook: Path) -> bool:
     """Whether a notebook calls run_tables with your execute, a call 8.x wrote as a comment."""
+    from . import upgrade_runs  # it imports this file
+
     for _, kind, text in texts_of(notebook):
         tree = _parsed(text)
         if kind != "code" or tree is None:
             continue
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and ast.unparse(node.func).endswith("run_tables")
-                    and any(keyword.arg == "execute" for keyword in node.keywords)):
-                return True
+        if any(map(upgrade_runs.runs_the_tables, ast.walk(tree))):
+            return True
     return False
 
 
@@ -2048,6 +2058,8 @@ def _say_what_runs_do(upgrade: Upgrade, plan: _TablesFor9) -> None:
         "only their imports from references/, as that folder is gone. Where a run imports a "
         "name of yours that `from sqlglot_composer import *` below it now gives too, such as "
         "days_between, the Upgrade added a line that imports yours again.",
+        "A run that imports a table now runs the top of that table's file, and of each table "
+        "it reads, so it needs the libraries, settings and rights those lines use.",
         "Commit admin/log.csv and admin/project_version.txt with your other files. Each run "
         "adds a line to the log for each Statement it sends. Without the log, or the right to "
         "write it, a run still sends, and warns once.",
@@ -2062,10 +2074,10 @@ def _say_what_runs_do(upgrade: Upgrade, plan: _TablesFor9) -> None:
 
 def _files_to_retire(upgrade: Upgrade, plan: _TablesFor9) -> list[str]:
     """Each file of the 8.x Project that 9 has no use for, or writes anew, by its path."""
-    from . import project, upgrade_admin
+    from . import project, upgrade_admin, upgrade_runs
 
     originals = plan.originals + upgrade_admin.retired_files(upgrade.root)
-    if RUN_TABLES in originals and _writes_the_tables(upgrade.root / RUN_TABLES):
+    if RUN_TABLES in originals and upgrade_runs.cells_that_send(upgrade.root / RUN_TABLES):
         originals.remove(RUN_TABLES)
         upgrade.boxes.append(
             f"{RUN_TABLES} stays, as it writes your tables when it is run, and a scheduler may "
@@ -2096,6 +2108,19 @@ def _tables_still_broken(upgrade: Upgrade, plan: _TablesFor9) -> set[str]:
         if upgrade.names_lacked.get(name) not in given:
             broken.add(name)
     return broken
+
+
+def _files_moved(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
+                 start_files: list[Path]) -> upgrade_runs.Moved:
+    """Where this step puts what your runs and scripts may name."""
+    from . import upgrade_runs
+
+    return upgrade_runs.Moved(
+        tables=plan.names, table_texts=plan.tables,
+        block_texts={path: file.text for path, file in plan.blocks.items()},
+        carried={old: new for new, old in plan.exports.items()},
+        archived=[path for path in originals if Path(path) not in start_files],
+        broken=_tables_still_broken(upgrade, plan), asks_on_import=upgrade.asks_on_import)
 
 
 def to_9(upgrade: Upgrade) -> None:
@@ -2130,10 +2155,9 @@ def to_9(upgrade: Upgrade) -> None:
             upgrade.boxes.append(box_text)
     _say_what_wasnt_read(upgrade)
     with project_files.put_back_if_refused(root, upgrade_parts(root)):
-        archived = [path for path in originals if Path(path) not in start_files]
-        upgrade_runs.carry_runs(upgrade, upgrade_runs.Moved(
-            plan.names, plan.tables, {old: new for new, old in plan.exports.items()}, archived,
-            _tables_still_broken(upgrade, plan)))
+        moved = _files_moved(upgrade, plan, originals, start_files)
+        upgrade_runs.carry_runs(upgrade, moved)
+        upgrade_runs.say_which_table_notebooks_sent(upgrade, moved)
         _say_what_runs_do(upgrade, plan)
         for target, text in plan.tables.items():
             upgrade.add(target, text)
@@ -2145,7 +2169,7 @@ def to_9(upgrade: Upgrade) -> None:
         for relative, file in plan.blocks.items():
             upgrade.rewrite(relative, file.text, newline="", encoding=file.encoding)
         _retire_for_9(upgrade, plan, originals, start_files)
-        _mark_code_for_8(upgrade, plan)
+        _mark_code_for_8(upgrade, plan, moved)
         _list_files_left_in_table_folders(upgrade, plan)
         _say_what_moved(upgrade, plan)
         added = project.add_what_start_makes(root, log.rows)

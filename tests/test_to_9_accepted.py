@@ -357,6 +357,20 @@ def test_every_file_you_had_is_kept_as_it_was(upgraded: tuple[str, Path]) -> Non
     assert lost == []
 
 
+def test_the_checklist_gives_no_box_to_code_that_works_as_it_did(
+        upgraded: tuple[str, Path]) -> None:
+    """No Scheduled run, Table notebook or script here finds tables by their folders or sends a
+    write of its own, so none is named, however much of the user's code there is."""
+    root = upgraded[1]
+    to_do = (root / "admin/upgrade_9.0.md").read_text(encoding="utf-8").split(
+        "## For you to do")[1]
+    boxes = [line for line in to_do.splitlines() if line.startswith("- [ ] ")]
+    assert boxes
+    code = re.compile(r"scheduled_runs/|tables/\w+/\w+\.ipynb")
+    assert [box for box in boxes if code.search(box)] == []
+    assert "# UPGRADE 9.0:" not in to_do
+
+
 def test_the_checklist_names_how_many_decisions_still_wait(copy: Path) -> None:
     """Its "For you to do" says it when any wait, as project.check() lists them."""
     with project_on_the_path(copy, test_upgrades.PROJECT_MODULES):

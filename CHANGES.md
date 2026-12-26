@@ -77,7 +77,15 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   where nothing that works reads it: its files go to `admin/removed/`, nothing in 9 writes it, and
   a box says how to have it in 9 under another name. The table in your warehouse is as it was.
 - **If a scheduler runs a table's `.hql` by its path, change the path there.** Each is beside its
-  table's file now. One box in the checklist lists every old path with its new one.
+  table's file now. One box in the checklist lists every old path with its new one. If it finds
+  them by a pattern, such as `tables/*/*.hql`, keep each `<table>.original.hql` out of it. A
+  converted table has one there now: it is someone else's script, and running it writes their table.
+- **If a scheduler runs a Table notebook by its path, it finds nothing there**, as 9.0 has no Table
+  notebooks. One box lists each that has a cell of yours that sends or saves something, such as
+  `run_execute(write(), execute)`, with what to run in its place.
+- **Code that finds your tables by their old folders gets one box a file**, such as
+  `glob("tables/mart_dev__*")` or a listing of `tables/`: it would find none, and write nothing. The
+  box gives the line that names each table in 9.0.
 - **`export()` and `project.check()` pass over those copies too.** `export()` no longer records
   the copy of a Building block as a new one, and `project.check()` no longer lists an `#
   UPGRADE` mark that is left only in a copy. If your Lineage state already has a row for a copy,
@@ -104,13 +112,21 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   imports from `references/`, as that folder is gone, and adds one line where 9.0's `from
   sqlglot_composer import *` gives a name the run imports above it, such as your own
   `days_between`: your import again, below it. A cell it can't read, or a line that names a file
-  that moved, gets a box and stays as it was.
+  that moved, gets a box and stays as it was. A run that imports a table now runs the top of that
+  table's file, and of each table it reads, so it needs the libraries, settings and rights those
+  lines use.
+- **A run stops where it would write nothing.** In a Project that has 9.0's folder and no Upgrade
+  yet, each call of `project` in a run stops and names `project.upgrade()`.
+  `project.run_tables(execute=execute)` stops where it finds no table to write.
+- **A line of your `.gitignore`, such as `*.xlsx`, leaves no file of the Toolbox out of a commit.**
+  `sqlglot_composer/` has a `.gitignore` of its own that sees to it, so copy the folder in whole, that
+  file too.
 - **Commit `admin/log.csv`** and `admin/project_version.txt`. A run adds a line to the log for each
   Statement it sends. Without the log, or the right to write it, it still sends, and warns once.
 - **A table folder `admin/registry.csv` didn't list is still only read by your runs.** Its file ends
   in `WRITTEN_BY_RUNS = False`. Delete that line to have a run that reads it write it first.
-- **`admin/run_tables.ipynb` stays** if it holds `project.run_tables(execute=execute)`, since your
-  scheduler may run it.
+- **`admin/run_tables.ipynb` stays** if it holds `project.run_tables(execute=execute)`, or a cell of
+  yours that sends with `run_execute(...)` or `execute(...)`, since your scheduler may run it.
 - **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes 9.0's code.
 
 ### Where each file went

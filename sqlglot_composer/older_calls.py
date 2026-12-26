@@ -11,16 +11,16 @@ from its file, as in from tables.mart_dev.job_days import job_days.
 
 from __future__ import annotations
 
-import functools
 import inspect
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import NoReturn
 
 import pandas as pd
 
-from . import lineage, project, saved_tables, scheduled_runs
+from . import lineage, project, saved_tables, scheduled_runs, upgrades
 from .core import (
     calculations, clauses, conditions, describe, joins, keys, kinds, refusals, run_values,
     script_tags, stacking, tables as core_tables, windows,
@@ -31,8 +31,8 @@ from .lineage.graph import (
     caller_folder, calling_file, in_order, kept_order_note, names_in_a_loop,
 )
 from .project_databases import database_settings
-from .project_files import found_or_refused, working_folder
-from .project_log import KNOWN_BY, project_on_either_layout
+from .project_files import REGISTRY, found_or_refused, working_folder
+from .project_log import KNOWN_BY, holds_a_project, project_on_either_layout
 from .project_shared import ProjectReport
 from .python_steps import PythonStep
 from .running import (
@@ -43,6 +43,7 @@ from .schedule import logs
 from .sql_builder.core.shared import counted, in_words, items_of, python_literal
 from .table_logic import TableLogic, marking_what_it_gives, writes_of
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+from .upgrade_driver import other_version_line
 
 # The files of 8.x that are in core/ in 9, each under its old name too, so
 # `from sqlglot_composer.refusals import GuardRefused` still works.
@@ -54,6 +55,14 @@ for _module in (calculations, clauses, conditions, describe, joins, keys, kinds,
 
 
 def _project_here(call: str) -> project.Project:
+    """The Project `call` works in, as _any_project_here finds it, refused before its
+    Upgrade."""
+    this_project = _any_project_here(call)
+    _refuse_before_its_upgrade(this_project.root, call)
+    return this_project
+
+
+def _any_project_here(call: str) -> project.Project:
     """The Project `call` works in: the folder you're working in or the nearest one above, or
     else the one the calling file is in, such as a Building block's."""
     file = calling_file(callers_frame())
@@ -69,6 +78,23 @@ def _project_here(call: str) -> project.Project:
     return project.Project(root)
 
 
+def _refuse_before_its_upgrade(root: Path, call: str) -> None:
+    """Refuse `call` in a Project whose files are still where 8.x kept them: it would find no
+    table there, and a run that writes nothing would end as one that worked."""
+    version = upgrades.project_version(root)
+    if version is not None and upgrades.is_version(version) and (
+            not upgrades.is_older(version, than="9.0")):
+        return
+    # An Upgrade at work runs the new files before it records its version.
+    if holds_a_project(root) and not (root / REGISTRY).is_file():
+        return
+    refuse(
+        what=f"{call}: this Project isn't upgraded to Toolbox 9 yet, so it did nothing.",
+        why="Its tables are still where 8.x kept them, and Toolbox 9 doesn't read them there.",
+        fix=other_version_line(root) or "Run project.upgrade() in it.",
+        error=ValueError)
+
+
 # --- A table's functions ----------------------------------------------------------------------
 
 
@@ -76,38 +102,46 @@ def load(name: str) -> TableLogic:
     """A table's functions by name, its file read again at each call.
 
     A day or a warehouse value worked out at the top of the file is worked out at this call, so
-    a loop that loads a table for each day gets each day's. Each SELECT a function gives is
-    named for the function, as a run whose statements() gives a list needs.
+    a loop that loads a table for each day gets each day's. An import of a Building block after
+    the call gives the one the functions read, so a day the run sets in it is the day they
+    write. Each SELECT a function gives is named for the function, as a run whose statements()
+    gives a list needs.
     """
     call = f"project.load({python_literal(name)})"
     this_project = _project_here(call)
-    in_its_file = this_project._name_with_a_file(name)
-    with project.files_read_afresh(this_project.root):
-        this_project.table(in_its_file)
-        module = sys.modules[f"{project.TABLES}.{in_its_file}"]
+    table_name = this_project._name_with_a_file(name)
+    with project.files_read_afresh(this_project.root) as put_back_after:
+        this_project.table(table_name)
+        module = sys.modules[f"{project.TABLES}.{table_name}"]
+        # As in 8.x, what this load imported stays, and what was there before it doesn't.
+        modules_being_imported = _modules_being_imported(put_back_after)
+        put_back_after.clear()
+        put_back_after.update(modules_being_imported)
+        put_back_after.update({name: loaded for name, loaded in sys.modules.items()
+                               if name.split(".")[0] in (project.TABLES, project.BLOCKS)})
     if not callable(getattr(module, "write", None)):
-        _refuse_no_write(call, in_its_file)
+        _refuse_no_write(call, table_name)
     functions = {}
     for key, value in vars(module).items():
         is_its_own = getattr(value, "__module__", None) == module.__name__
         if key == "write" or (callable(value) and is_its_own):
             functions[key] = value
         if key in functions and inspect.isfunction(value):
-            functions[key] = _reading_files_afresh(this_project.root,
-                                                   marking_what_it_gives(key, value))
-    return TableLogic(in_its_file, functions)
+            functions[key] = marking_what_it_gives(key, value)
+    return TableLogic(table_name, functions)
 
 
-def _reading_files_afresh(root: Path, function: Callable[..., object]) -> Callable[..., object]:
-    """`function`, reading again each table and Building block it imports as it runs: one it
-    imports inside itself may have a day at its top too."""
-
-    @functools.wraps(function)
-    def with_files_read_afresh(*arguments: object, **keywords: object) -> object:
-        with project.files_read_afresh(root):
-            return function(*arguments, **keywords)
-
-    return with_files_read_afresh
+def _modules_being_imported(modules: dict[str, ModuleType]) -> dict[str, ModuleType]:
+    """The modules Python is still running, such as a Building block that loads a table at its
+    top, each with the folders it is in: its import stops where one of them is gone."""
+    modules_being_imported = {}
+    for name, module in modules.items():
+        if getattr(module.__spec__, "_initializing", False):
+            parts = name.split(".")
+            for end in range(1, len(parts) + 1):
+                loaded = ".".join(parts[:end])
+                modules_being_imported[loaded] = modules[loaded]
+    return modules_being_imported
 
 
 def _refuse_no_write(call: str, table: str) -> NoReturn:
@@ -160,8 +194,10 @@ def build_run(statements: Callable[[], dict[str, object] | list[object]], *,
     The run's own cell may send a variable's SET line first, which this can't see. So Hive that
     reads one nothing here sets is warned of, not refused.
     """
-    _, root = logs.scheduled_run_notebook(callers_frame(), "project.build_run(...)",
+    call = "project.build_run(...)"
+    _, root = logs.scheduled_run_notebook(callers_frame(), call,
                                           scheduled_runs.WHY_IN_ITS_NOTEBOOK)
+    _refuse_before_its_upgrade(root, call)
     with saved_tables.building_a_run(made_before_9=True):
         return scheduled_runs.build_run_in(project.Project(root), statements, run_values,
                                            leave_out, hivevars)
@@ -186,6 +222,8 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
             if logic.session_settings is not None:
                 settings[name] = logic.session_settings()
     if not named:
+        if tables is None and execute is not None:
+            _refuse_no_table_to_write(call)
         return ProjectReport(["No table to write."])
     if tables is None and not names_in_a_loop(named):
         # 8.10 took every table as its registry listed them, one it reads listed before it. 9
@@ -199,6 +237,17 @@ def run_tables(*, execute: Callable[[str], None] | None = None,
     if execute is None:
         return _printed(ordered, settings)
     return _sent(ordered, settings, execute)
+
+
+def _refuse_no_table_to_write(call: str) -> NoReturn:
+    """Refuse to write every table where there is none, as in a copy of the Project that lacks
+    its tables' files. A run that gives tables=[] has none to write that day, and goes on."""
+    refuse(what=f"{call} found no table to write, so nothing was sent.",
+           why="A run that writes nothing would end as one that worked.",
+           fix="Check that this copy of your Project holds each table's file, "
+           "tables/<db>/<table>.py. In a clone, a line of your .gitignore may leave them out: "
+           "git add -f tables",
+           error=ValueError)
 
 
 def _logics_to_write(this_project: project.Project, tables: list[str] | str | None,
@@ -267,7 +316,7 @@ def _sent(ordered: list[tuple[object, str]], settings: dict[str, SessionSettings
 
 def check(*, query: Callable[[str], pd.DataFrame] | None = None) -> Verdict:
     """What waits on you in the Project, as Project.check() says it."""
-    return _project_here("project.check()").check(query)
+    return _any_project_here("project.check()").check(query)
 
 
 def refresh_reference_sheet(name: str | list[str] | None = None) -> ProjectReport:

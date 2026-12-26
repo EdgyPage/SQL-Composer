@@ -123,7 +123,10 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
         return
     on_disk = os.path.basename(here)
     present = file_paths_in(here)
-    files = sorted([*version_file.hashes, VERSION_FILE])
+    # Only a commit needs the folder's .gitignore, and a copy may leave out hidden files.
+    hashes = {name: listed for name, listed in version_file.hashes.items()
+              if not name.startswith(".")}
+    files = sorted([*hashes, VERSION_FILE])
     extra = [name for name in present if name not in files]
     if extra:
         _stop_for_extra_files(extra, on_disk, product, version_file.version, importing)
@@ -136,7 +139,7 @@ def check_folder(here: str, product: str, version_file: VersionFile, importing: 
         _stop_for_subfolders_without_init(without_init, on_disk, product, version_file.version,
                                           importing)
     changed = []
-    for name, listed in version_file.hashes.items():
+    for name, listed in hashes.items():
         with open(os.path.join(here, *name.split("/")), "rb") as file:
             if git_hash(file.read()) != listed:
                 changed.append(name)
@@ -199,7 +202,9 @@ def _stop_for_missing_files(missing: list[str], on_disk: str, product: str, numb
         why=f"Every file of {product} {number} is needed: a missing .py file would make a "
         "part of it fail later, far from the cause.",
         fix=f"Delete the {on_disk} folder, then copy the whole folder in again from "
-        f"the {number} download.",
+        f"the {number} download. If this is a clone, a line of your .gitignore may leave "
+        f"{singular_or_plural(len(missing), 'it', 'them')} out: git add -f "
+        f"{' '.join(f'{on_disk}/{name}' for name in missing)}",
         folder=importing,
     )
 

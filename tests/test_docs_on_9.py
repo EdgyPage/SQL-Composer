@@ -308,3 +308,51 @@ def test_the_change_notes_send_the_user_to_each_checklist() -> None:
 def test_the_upgrade_pages_say_that_convert_prints_the_code_for_a_tables_rows(doc: str) -> None:
     assert ("Once convert has made the table again, it prints the code that writes its rows "
             "again. Run that in admin/workbench.ipynb.") in upgrade_words(doc)
+
+
+# What an Upgrade changes for a scheduler, a cron job or a script of the user's (ticket 91).
+RUNS_THE_TOP_OF_EACH_FILE = (
+    "A run that imports a table now runs the top of that table's file, and of each table it "
+    "reads, so it needs the libraries, settings and rights those lines use.")
+
+
+def schedulers_words(doc: str) -> list[str]:
+    """Each paragraph or item of an Upgrade's page that speaks of a scheduler, on one line."""
+    text = (markdown_section(ROOT / "CHANGES.md", "9.0") if doc == "CHANGES.md"
+            else how_to_page.docstring_of(UPGRADE_HOW_TO))
+    items = re.split(r"\n\n|\n- ", text)
+    return [" ".join(item.replace("`", "").split()) for item in items if "scheduler" in item]
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+def test_the_upgrade_pages_say_what_an_import_of_a_table_runs_now(doc: str) -> None:
+    assert RUNS_THE_TOP_OF_EACH_FILE in upgrade_words(doc)
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+def test_the_upgrade_pages_say_which_hive_file_a_schedulers_pattern_must_leave_out(
+        doc: str) -> None:
+    # tables/*/*.hql matched the tables' own files in 8.x, and matches the others' scripts too.
+    assert any("<table>.original.hql" in item and "someone else's script" in item
+               for item in schedulers_words(doc))
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+def test_the_upgrade_pages_say_a_scheduler_finds_no_table_notebook(doc: str) -> None:
+    assert any("Table notebook" in item for item in schedulers_words(doc))
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+@pytest.mark.parametrize("said", [
+    "gets one box a file",
+    "each call of project in a run stops and names project.upgrade()",
+    "stops where it finds no table to write",
+])
+def test_the_upgrade_pages_say_where_code_would_find_no_table(doc: str, said: str) -> None:
+    assert said in upgrade_words(doc)
+
+
+def test_the_change_notes_say_which_run_tables_notebook_stays() -> None:
+    [item] = [item for item in schedulers_words("CHANGES.md")
+              if "admin/run_tables.ipynb stays" in item]
+    assert "run_execute" in item
