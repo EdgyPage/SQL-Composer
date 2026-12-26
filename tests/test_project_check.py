@@ -310,6 +310,21 @@ def test_a_file_of_the_pasted_toolbox_folder_that_differs_is_named(root: Path) -
     assert _lines_naming(project.check(), "core/engine.py")
 
 
+@pytest.mark.parametrize("is_there", [True, False])
+def test_the_pasted_toolbox_folders_gitignore_is_named_only_where_it_is_missing(
+        root: Path, is_there: bool) -> None:
+    # A hidden file, which the list of the folder's files passes over and a copy may leave out.
+    project = _project(root)
+    _paste_toolbox(root)
+    folder = root / "sqlglot_composer"
+    version = folder / "version.txt"
+    _write(folder, "version.txt", version.read_text(encoding="utf-8")
+           + f"{git_hash(b'__pycache__/')}  .gitignore\n")
+    if is_there:
+        (folder / ".gitignore").write_bytes(b"__pycache__/")
+    assert bool(_lines_naming(project.check(), "sqlglot_composer")) is not is_there
+
+
 def test_a_pasted_toolbox_folder_as_its_download_has_it_is_not_named(root: Path) -> None:
     project = _project(root)
     _paste_toolbox(root)

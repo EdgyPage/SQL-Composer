@@ -1689,7 +1689,8 @@ def _pasted_toolbox_lines(folder: Path) -> list[str]:
     found = [f"{_TOOLBOX_FOLDER}/{name} isn't one of the download's files. {fix}"
              for name in present if name not in hashes and name != checks.VERSION_FILE]
     for name, listed in hashes.items():
-        if name not in present:
+        # On disk, as `present` passes over a hidden file, such as the folder's .gitignore.
+        if not (folder / name).is_file():
             found.append(f"{_TOOLBOX_FOLDER}/{name} is missing. {fix}")
         elif checks.git_hash((folder / name).read_bytes()) != listed:
             found.append(f"{_TOOLBOX_FOLDER}/{name} isn't as the download has it. {fix}")
