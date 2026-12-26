@@ -1057,10 +1057,16 @@ def with_another_day(old: str, new: str) -> Callable[[str], str]:
 
 def test_a_value_that_moves_of_itself_is_said_not_to_be_compared(
         small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    change_cell(small, JOB_DAY, FIRST_DAY, f"{FIRST_DAY}import datetime\n")
+    # As the time of day does, but the same in each run of the test: how often it was asked.
+    asked = small.parent / "asked.txt"
+    asked.write_text("", encoding="utf-8")
+    change_cell(small, JOB_DAY, FIRST_DAY, (
+        f"{FIRST_DAY}import pathlib\nASKED = pathlib.Path({str(asked)!r})\n\n\n"
+        "def times_asked():\n    ASKED.write_text(ASKED.read_text() + 'x')\n"
+        "    return str(len(ASKED.read_text()))\n"))
     change_cell(small, JOB_DAY, 'AS(sum_of(job_events.minutes), "minutes")',
                 'AS(sum_of(job_events.minutes, where=not_equals(job_events.dt, '
-                'str(datetime.datetime.now()))), "minutes")')
+                'times_asked())), "minutes")')
     said = " ".join(upgrade(small, monkeypatch).split())
     assert upgrades.project_version(small) == "9.0"
     assert "mart.job_day's write() wasn't compared" in said
