@@ -139,14 +139,16 @@ def _hive_with_hints() -> sqlglot.Dialect:
     and VAR_POP as VARIANCE_POP, which Hive hasn't got; and reads VARIANCE as the sample one.
     Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given. A
     name that starts with an underscore, or is a word Hive reserves, is in backticks, and a
-    LATERAL VIEW's alias keeps its own.
+    LATERAL VIEW's alias keeps its own. CHAR(n) and VARCHAR(n) keep their lengths, as Hive cuts
+    a value cast to one: sqlglot's Hive reads each as STRING, for Spark, which cuts nothing.
     """
     sorting = {}
     if sort_array_class() is exp.ArraySort:
         sorting = {exp.ArraySort: _sort_array_hive}
     hive = type(sqlglot.Dialect.get_or_raise("hive"))()
     hive.parser_class = type("HiveVariances", (hive.parser_class,), {
-        "FUNCTIONS": {**hive.parser_class.FUNCTIONS, "VARIANCE": _population_variance}})
+        "FUNCTIONS": {**hive.parser_class.FUNCTIONS, "VARIANCE": _population_variance},
+        "_parse_types": sqlglot.Parser._parse_types})
     hive.generator_class = type("HiveWithHints", (hive.generator_class,), {
         "QUERY_HINTS": True,
         "TRANSFORMS": {
@@ -738,6 +740,79 @@ def filled_text(node: Node) -> str:
 def _sqlglot_unchecked(node: Node) -> exp.Expression:
     """An Unchecked expression, as sqlglot reads its text with its columns filled in."""
     return _parsed_statements("SELECT " + filled_text(node))[0].expressions[0]
+
+
+# A column's name that stands for an Unchecked expression, to find what stands beside it.
+_THE_PIECE = "unchecked_piece"
+# The operators that chain: however brackets group a + b + c, or a AND b AND c, it gives the
+# same. Each has the kind of chain it is part of and the sign of the value after it.
+_CHAINS = {exp.And: ("and", ""), exp.Or: ("or", ""), exp.Add: ("sum", "+"),
+           exp.Sub: ("sum", "-"), exp.Mul: ("product", "*"), exp.Div: ("product", "/")}
+_FIRST_SIGN = {"and": "", "or": "", "sum": "+", "product": "*"}
+# The sign a - or a / before brackets gives each value in them: a - (b - c) has -b and +c.
+_TURNED = {"+": "-", "-": "+", "*": "/", "/": "*"}
+
+
+def pieces_without_their_brackets(node: Node) -> list[tuple[Node, str]]:
+    """Each Unchecked expression of a Statement's tree whose text has an operator at its top
+    that Hive reads with what stands beside it, as 60 * {x} DIV 60 is read as (60 * x) DIV 60,
+    with the Hive around it, as it is sent."""
+    found = []
+    for place, piece in enumerate(node.find_all("Unchecked")):
+        text = filled_text(piece)
+        if not is_an_operator(_parsed_statements("SELECT " + text)[0].expressions[0]):
+            continue
+        marked = node.copy()
+        in_marked = list(marked.find_all("Unchecked"))[place]
+        for part, value in (("text", _THE_PIECE), ("names", []), ("columns", [])):
+            in_marked.set(part, value)
+        stands_at = [each for each in to_sqlglot(marked).find_all(exp.Column)
+                     if each.name == _THE_PIECE]
+        if not stands_at:
+            continue
+        around = stands_at[0]
+        while is_an_operator(around.parent):
+            around = around.parent
+        hive = sql_text(around)
+        sent, meant = hive.replace(_THE_PIECE, text), hive.replace(_THE_PIECE, f"({text})")
+        if _how_hive_groups(sent) != _how_hive_groups(meant):
+            found.append((piece, sent))
+    return found
+
+
+def is_an_operator(node: exp.Expression | None) -> bool:
+    """Whether a part of a calculation or a condition is an operator, whose sides brackets may
+    group otherwise."""
+    return (isinstance(node, (exp.Binary, exp.Unary, exp.Between, exp.In))
+            and not isinstance(node, (exp.Paren, exp.Dot)))
+
+
+def _how_hive_groups(hive: str) -> object:
+    """How Hive groups a calculation or a condition, to compare with another's."""
+    return _grouping_of(_parsed_statements("SELECT " + hive)[0].expressions[0])
+
+
+def _grouping_of(node: exp.Expression) -> object:
+    node = node.unnest()
+    if type(node) in _CHAINS:
+        kind, _ = _CHAINS[type(node)]
+        return kind, tuple(_chained(node, kind, _FIRST_SIGN[kind]))
+    if is_an_operator(node):
+        return node.key, tuple(map(_grouping_of, node.iter_expressions()))
+    return sql_text(node)
+
+
+def _chained(node: exp.Expression, kind: str, sign: str) -> Iterator[tuple[str, object]]:
+    """Each value of a chain of one `kind`, with its own sign, `sign` that of the whole."""
+    node = node.unnest()
+    of_kind, after = _CHAINS.get(type(node), ("", ""))
+    if of_kind != kind:
+        yield sign, _grouping_of(node)
+        return
+    yield from _chained(node.this, kind, sign)
+    if after in ("-", "/"):
+        sign = _TURNED[sign]
+    yield from _chained(node.expression, kind, sign)
 
 
 def _sqlglot_script_tag(node: Node) -> exp.Expression:

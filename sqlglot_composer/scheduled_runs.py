@@ -21,15 +21,18 @@ built.run(query, execute) sends them, in that order.
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime
 import inspect
+import io
 import json
 import re
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import NamedTuple, NoReturn
+from typing import NamedTuple, NoReturn, TextIO
 
 import pandas as pd
 
@@ -576,10 +579,12 @@ def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, 
     with (values_given(run_values, partial(_run_value_read, call=call)) as run_values_given,
           hivevars_given(hivevars_read) as hivevars_met,
           project.imported_tables_read_afresh(this_project)):
-        given, guards_let_through = _given_by(statements, frame.f_globals)
+        with _keeping_what_is_printed() as printed:
+            given, guards_let_through = _given_by(statements, frame.f_globals)
         steps = _given_steps(given, call)
         added, settings = _added_writes(steps, leave_out, call, this_project)
         _set_hand_written_hivevars(steps + added, hivevars_met, call)
+        _check_variables_are_set(steps, "".join(printed), this_project)
         if not saved_tables.is_run_made_before_9():
             _check_changes_no_table(steps + added, settings, call)
     _check_values_given_were_met(run_values, run_values_given.met, call)
@@ -655,6 +660,51 @@ def _set_hand_written_hivevars(steps: list[RunStep], hivevars: HivevarsGiven,
             check_hivevar_value(call, name, str(value))
             step.statement._hivevar_values[name] = str(value)
             hivevars.met.append(name)
+
+
+class _Tee(io.TextIOBase):
+    """An output that also keeps what is written to it, in `kept`."""
+
+    def __init__(self, output: TextIO, kept: list[str]) -> None:
+        self._output, self._kept = output, kept
+
+    def write(self, text: str) -> int:
+        self._kept.append(text)
+        return self._output.write(text)
+
+    def flush(self) -> None:
+        self._output.flush()
+
+
+@contextlib.contextmanager
+def _keeping_what_is_printed() -> Iterator[list[str]]:
+    """While the block runs, what it prints is shown as ever, and kept in the list given."""
+    kept: list[str] = []
+    with contextlib.redirect_stdout(_Tee(sys.stdout, kept)):
+        yield kept
+
+
+def _check_variables_are_set(steps: list[RunStep], printed: str,
+                             this_project: project.Project) -> None:
+    """Refuse a write of a Project table, given by its file's own function, that reads a
+    variable nothing sets, as the table's logic.write() refuses it: sent, it would match no row
+    and could leave the table with none. A run made before 9 is warned, as the run may send the
+    SET line itself, but not again of what `printed` holds, as logic.write() warned of it."""
+    writes: dict[str, list[Statement | UncheckedStatement | PythonStep]] = {}
+    for step in steps:
+        if step.table is not None and not step.is_python_step:
+            writes.setdefault(step.table, []).append(step.statement)
+    project_tables = project.table_names_in(this_project)
+    for name, statements in writes.items():
+        table = this_project.table(name) if name in project_tables else None
+        if not isinstance(table, saved_tables.SavedTable):
+            continue
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            table._logic._checked_write(partial(list, statements))()
+        for line in said.getvalue().splitlines():
+            if line not in printed:
+                print(line)
 
 
 def _warn_about_repeated_rows(steps: list[RunStep]) -> None:

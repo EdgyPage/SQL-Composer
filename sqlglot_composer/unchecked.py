@@ -13,6 +13,7 @@ line for each Statement sent, whatever it is, and each Project action.
 
 from __future__ import annotations
 
+import ast
 import csv
 import datetime
 import os
@@ -35,6 +36,7 @@ from .sql_builder.core.trees import SIMPLE_NAME, Node
 from .sql_builder.core.writing import (
     ExpressionFacts,
     SelectFacts,
+    pieces_without_their_brackets,
     read_unchecked_expression,
     read_unchecked_select,
     tables_in_query,
@@ -535,6 +537,13 @@ def unchecked_column(text: str, /, **columns: Column) -> Column:
     "regexp_extract({job_name}, '[a-z]{{2}}', 0)". A column passed as a calculation, such as
     job_runs.duration_mins + 1, is put in round brackets.
 
+    Hive reads the text with whatever stands beside it, so write round brackets round text with
+    an operator in it, such as DIV or +, before you calculate with it. Without them, the 15 *
+    below would be multiplied first:
+
+    >>> 15 * unchecked_column("({minutes} DIV 15)", minutes=job_runs.duration_mins)
+    15 * (job_runs.duration_mins DIV 15)
+
     A Hive variable, such as ${hivevar:bucket_mins}, is Hive, never a placeholder: it is
     written as it is, for Hive to fill in from a SET line sent first, as
     run_execute(hive_settings(...), execute) sends one (help(hive_settings)).
@@ -599,6 +608,14 @@ def unchecked_condition(text: str, /, **columns: Column) -> Condition:
     condition it can run, such as unchecked_condition("{job_name} LIKE '%sync'",
     job_name=jobs.job_name), runs on it as on Hive.
 
+    Write round brackets round text with an OR in it. Beside another condition, as in a WHERE
+    with the day, Hive joins the AND first, so without them every day's rows of the second half
+    would come back:
+
+    >>> unchecked_condition("({status} RLIKE '^FAIL' OR {minutes} > 60)",
+    ...                     status=job_runs.status, minutes=job_runs.duration_mins)
+    (job_runs.status RLIKE '^FAIL' OR job_runs.duration_mins > 60)
+
     It gives back a Condition, for WHERE, HAVING or ON=, and for all_of(...) and any_of(...).
     Its text is written as unchecked_column's is: each column it reads as a placeholder in
     braces, such as {status}, with the column itself passed by that name, a brace you mean
@@ -651,6 +668,21 @@ def _unchecked_tree(call: str, text: object, columns: dict[str, object]) -> Node
     passed = "".join(f", {name}={python_text(columns[name])}" for name in names)
     tree.meta["call"] = f"{call}({python_text(written)}{passed})"
     return tree
+
+
+def missing_brackets(tree: Node) -> list[str]:
+    """What project.check() says of each Unchecked expression in a Statement's tree that needs
+    brackets round its text, as Hive reads the operator at its top with what stands beside it:
+    the Hive that is sent, and where the brackets go."""
+    found = []
+    for piece, sent in pieces_without_their_brackets(tree):
+        call = ast.parse(piece.meta["call"], mode="eval").body
+        bracketed = python_literal(f"({call.args[0].value})")
+        found.append(f"its {call.func.id}(...) has no brackets round its text, so Hive reads "
+                     f"it with what stands beside it. It is sent as {sent}. If that isn't what "
+                     f"you mean, write the brackets in the text, {bracketed}. If it is, write "
+                     "all of it as one Unchecked piece")
+    return list(dict.fromkeys(found))
 
 
 # A call of each function that takes Hive written by hand, for a refusal's fix to show: each

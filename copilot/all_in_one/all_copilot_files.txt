@@ -1237,7 +1237,7 @@ One ```python block, its file's path above it; then a few sentences.
 
 **Find each part in Patterns, write what it names, then tick the Self-check. Add nothing.**
 
-Objective: turn Hive someone else wrote into Toolbox code that gives the same rows.
+Objective: turn Hive into Toolbox code that gives the same rows.
 Load this file when the user pastes Hive or has scripts to convert.
 
 ## Patterns: when the Hive says X, write Y
@@ -1257,7 +1257,7 @@ Load this file when the user pastes Hive or has scripts to convert.
 | P11 | `CASE WHEN c1 THEN v1 ... ELSE v END` | `first_match([(c1, v1)], otherwise=v)` |
 | P12 | `LEFT JOIN t ON ... AND t.dt = 'd'` | `equals(t.dt, "d")` kept in ON=, `all_of` |
 | P13 | `UPPER(x)`, a function not wrapped | `hive_function("upper", t.x)` |
-| P14 | anything else | `unchecked_column("{m} DIV 60", m=t.minutes)` |
+| P14 | anything else, in brackets | `unchecked_column("({m} DIV 60)", m=t.minutes)` |
 | P15 | `ROW_NUMBER() OVER (...)` | `row_number(...)`, file 05 |
 | P16 | "convert these scripts" | W2 |
 | P17 | `<PARM="NAME"/>` | R6 to R8 |

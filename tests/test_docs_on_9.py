@@ -22,7 +22,9 @@ from test_how_tos import HOW_TOS, code_and_prose
 from test_readme import python_blocks, run_the_readme
 from words_of_8_x import calls_not_of_9, check_teaches_nothing_of_8_x, methods_of
 
-from sqlglot_composer import Project, SavedTable, onboarding
+from sqlglot_composer import (
+    Project, SavedTable, onboarding, unchecked_column, unchecked_condition,
+)
 
 README = ROOT / "docs" / "clean-branch-readme.md"
 UPGRADE_HOW_TO = how_to_page.HOW_TOS / "28_upgrade_your_project_to_a_new_toolbox_version.py"
@@ -308,3 +310,29 @@ def test_the_change_notes_send_the_user_to_each_checklist() -> None:
 def test_the_upgrade_pages_say_that_convert_prints_the_code_for_a_tables_rows(doc: str) -> None:
     assert ("Once convert has made the table again, it prints the code that writes its rows "
             "again. Run that in admin/workbench.ipynb.") in upgrade_words(doc)
+
+
+# --- Brackets round an Unchecked piece (ticket 94) --------------------------------------------
+
+ON_UNCHECKED_PIECES = {
+    "help(unchecked_column)": unchecked_column.__doc__,
+    "help(unchecked_condition)": unchecked_condition.__doc__,
+    "the how-to": how_to_words(
+        how_to_page.HOW_TOS / "03_build_and_run_a_first_statement.py"),
+    "Copilot file 07": (ROOT / "copilot/07_convert_hive.txt").read_text(encoding="utf-8"),
+}
+IN_THE_TEXT = re.compile(r"""unchecked_(?:column|condition)\(\s*["']\(""")
+
+
+@pytest.mark.parametrize("words", ON_UNCHECKED_PIECES.values(), ids=ON_UNCHECKED_PIECES)
+def test_what_teaches_unchecked_pieces_shows_the_brackets_to_write_in_their_text(words: str
+                                                                                ) -> None:
+    """Beside another piece, an OR or an operator at the text's top is read with what stands
+    next to it: 60 * x DIV 60."""
+    assert IN_THE_TEXT.search(words)
+
+
+def test_the_upgrade_how_to_says_to_put_back_a_script_that_is_gone() -> None:
+    """The table is checked again then, where RIGHT_AS_IT_IS would only silence the check."""
+    assert re.search(r"\bput (?:it|the script|each script) back\b",
+                     " ".join(how_to_words(UPGRADE_HOW_TO).split()))

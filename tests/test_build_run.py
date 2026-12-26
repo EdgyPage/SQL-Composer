@@ -513,3 +513,76 @@ def test_nothing_is_sent(run: Project) -> None:
 
     built = run.build_run(statements)
     assert not hasattr(built, "results")
+
+
+# --- A variable nothing sets, in a write the file's own function gives (ticket 94) ------------
+
+OF_ONE_TEAM = IMPORTS + '''from example_database import jobs
+from sqlglot_composer import equals, hive_settings
+
+one_team = SavedTable("mart.one_team", columns={"job_id": "bigint"},
+                      location="/data/your_team/mart.db/one_team")
+
+
+def write():
+    return statement(INSERT_OVERWRITE(one_team), SELECT(jobs.job_id), FROM(jobs),
+                     WHERE(equals(jobs.team, "${hivevar:team}")))
+'''
+SETS_IT = '''
+
+def session_settings():
+    return hive_settings("team", sets={"team": {"hivevar:team": "north"}})
+'''
+NOTHING_SETS_IT = "Nothing sets ${hivevar:team}"
+
+
+def _write_of_its_file() -> dict[str, object]:
+    """What a run gives that imports write from the table's file, as from tables.mart.one_team
+    import write."""
+    return {"one_team": logic("mart.one_team").write()}
+
+
+def test_a_write_a_files_own_function_gives_is_refused_where_nothing_sets_its_variable(
+        run: Project) -> None:
+    """Sent, its WHERE would match no row, and the table would be left with none."""
+    write_table_files(run.root, {"mart.one_team": OF_ONE_TEAM})
+
+    with pytest.raises(ValueError) as refused:
+        run.build_run(_write_of_its_file)
+
+    said = " ".join(str(refused.value).split())
+    assert "mart.one_team" in said and NOTHING_SETS_IT in said
+    assert 'hivevars={"team": RUN_DATE}' in said
+
+
+def test_a_run_made_before_9_is_warned_of_such_a_write_and_still_builds(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """It may send the SET line itself first."""
+    write_table_files(run.root, {"mart.one_team": OF_ONE_TEAM})
+
+    assert sent(project.build_run(_write_of_its_file)) == ["mart.one_team"]
+    assert f"Warning for mart.one_team. {NOTHING_SETS_IT}" in capsys.readouterr().out
+
+
+def test_a_write_of_the_tables_logic_is_warned_of_once(
+        run: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    write_table_files(run.root, {"mart.one_team": OF_ONE_TEAM})
+
+    def statements() -> dict[str, object]:
+        return {"one_team": logic("mart.one_team").one_team.logic.write()}
+
+    project.build_run(statements)
+    assert capsys.readouterr().out.count(NOTHING_SETS_IT) == 1
+
+
+@pytest.mark.parametrize(("text", "hivevars"), [
+    (OF_ONE_TEAM, {"team": "north"}), (OF_ONE_TEAM + SETS_IT, None),
+], ids=["given_to_the_build", "set_by_the_tables_file"])
+def test_a_files_own_write_whose_variable_is_set_builds(
+        build: Callable[..., BuiltRun], run: Project, capsys: pytest.CaptureFixture[str],
+        text: str, hivevars: dict[str, object] | None) -> None:
+    write_table_files(run.root, {"mart.one_team": text})
+
+    given = {} if hivevars is None else {"hivevars": hivevars}
+    assert sent(build(_write_of_its_file, **given)) == ["mart.one_team"]
+    assert NOTHING_SETS_IT not in capsys.readouterr().out

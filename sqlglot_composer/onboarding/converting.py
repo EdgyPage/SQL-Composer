@@ -17,8 +17,10 @@ know: with_opt_out adds the one a Guard's or Load limit's refusal names to the c
 from __future__ import annotations
 
 import ast
+import decimal
 import io
 import keyword
+import operator
 import re
 import tokenize
 from collections.abc import Callable, Iterable
@@ -92,8 +94,15 @@ _OPPOSITES: dict[type[exp.Expression], type[exp.Expression]] = {
 }
 # Its aggregates, by the sqlglot aggregate they write.
 _AGGREGATES = {exp.Sum: "sum_of", exp.Avg: "average_of", exp.Min: "min_of", exp.Max: "max_of"}
+# How many digits of a number typed with a point a Python float holds, whatever they are.
+_FLOATS_DIGITS = 15
+# Why an ORDER BY that moves its NULLs stays Hive.
+_NULLS_MOVED = "{nulls} puts its NULLs where no Toolbox function does"
 # The arithmetic Python writes for the Toolbox, by the sqlglot operator it writes.
 _BINARY = {exp.Add: "+", exp.Sub: "-", exp.Mul: "*", exp.Div: "/"}
+# What each of those operators does in Python.
+_WORKS_OUT = {exp.Add: operator.add, exp.Sub: operator.sub, exp.Mul: operator.mul,
+              exp.Div: operator.truediv}
 # Names the generated Python imports or defines, which a table's alias mustn't take.
 SAVED_FUNCTIONS = {"create", "preview", "write", "rows", "converted", "session_settings"}
 _TAKEN = {"ops", "mart", "query", "execute", "statement", "derived", "converted"}
@@ -103,6 +112,12 @@ class Unconvertible(Exception):
     """A piece of the Hive no Toolbox function writes yet; the message says what. It never
     reaches the user: a Conversion catches it and writes the piece as an Unchecked one, with a
     finding, so it isn't a refusal and needs no four parts."""
+
+
+class CantBeWritten(Exception):
+    """A statement sqlglot reads and can't write again as Hive, such as one with a
+    NAMED_STRUCT; the message says what in it. A Conversion keeps it in its script's own words
+    (OwnWords), so it never reaches the user, as Unconvertible doesn't."""
 
 
 class ConversionRefused(Exception):
@@ -455,15 +470,39 @@ def _hive_line(node: exp.Expression, text: str) -> int | None:
     return None if at is None else text.count("\n", 0, at) + 1
 
 
+def cuts_text(node: exp.Cast) -> bool:
+    """Whether a CAST is to CHAR(n) or VARCHAR(n), which cuts a longer value to n letters."""
+    return node.to.is_type("char", "varchar") and bool(node.to.expressions)
+
+
+def is_typed_decimal(node: exp.Expression) -> bool:
+    """Whether `node` is a number typed with a point, such as 0.07: a DECIMAL to Hive, which
+    works with it exactly, and a float to Python, which doesn't."""
+    return (isinstance(node, exp.Literal) and not node.is_string
+            and re.fullmatch(r"\d*\.\d*", node.this) is not None)
+
+
+def is_not_a_float(node: exp.Expression) -> bool:
+    """Whether `node` is a number typed with a point that a Python float would write as another:
+    its digits are more than one holds, or it is so small that Python writes it as 1e-05, a
+    DOUBLE to Hive."""
+    return is_typed_decimal(node) and (len(node.this.replace(".", "")) > _FLOATS_DIGITS
+                                       or "e" in repr(float(node.this)))
+
+
 def python_of_literal(node: exp.Expression) -> str | None:
-    """A Hive literal as a Python one, or None if it isn't a plain string or number."""
+    """A Hive literal as a Python one, or None if it isn't a plain string or number, or is a
+    number Python would write as another."""
     if (isinstance(node, exp.Neg) and isinstance(node.this, exp.Literal)
             and not node.this.is_string):
-        return f"-{node.this.this}"
+        value = python_of_literal(node.this)
+        return None if value is None else f"-{value}"
     if isinstance(node, exp.Literal):
         if node.is_string:
             return python_literal(node.this)
-        return node.this
+        if node.is_int:
+            return str(int(node.this))  # 01, which Hive reads as 1 and Python as an error
+        return None if is_not_a_float(node) else node.this
     if isinstance(node, exp.Boolean):
         return "True" if node.this else "False"
     return None
@@ -480,6 +519,83 @@ def _is_values_alone(node: exp.Expression) -> bool:
         return (not any(isinstance(side, exp.Boolean) for side in sides)
                 and all(_is_values_alone(side) for side in sides))
     return python_of_literal(node) is not None
+
+
+def works_out_decimals(node: exp.Expression) -> bool:
+    """Whether `node` is a +, -, * or / of values alone, one of them typed with a point, as
+    1 - 0.07."""
+    return (isinstance(node, tuple(_BINARY)) and _is_values_alone(node)
+            and any(is_typed_decimal(part) for part in node.walk()))
+
+
+def keeps_repeats(node: exp.Expression) -> bool:
+    """Whether `node` is EXCEPT ALL or INTERSECT ALL, which count each repeat of a row."""
+    return isinstance(node, (exp.Except, exp.Intersect)) and node.args.get("distinct") is False
+
+
+def value_worked_out(node: exp.Expression) -> tuple[float, decimal.Decimal] | None:
+    """What a calculation of typed numbers alone (works_out_decimals) gives in Python's floats,
+    and exactly; None where it holds a text, which Hive reads as a DOUBLE as Python does, or
+    divides by 0."""
+    if isinstance(node, exp.Paren):
+        return value_worked_out(node.this)
+    if isinstance(node, exp.Neg):
+        found = value_worked_out(node.this)
+        return None if found is None else (-found[0], -found[1])
+    if isinstance(node, exp.Literal):
+        return None if node.is_string else (float(node.this), decimal.Decimal(node.this))
+    works = _WORKS_OUT.get(type(node))
+    sides = [value_worked_out(side) for side in (node.this, node.expression)] if works else []
+    if not sides or None in sides:
+        return None
+    left, right = sides
+    try:
+        return works(left[0], right[0]), works(left[1], right[1])
+    except ArithmeticError:
+        return None
+
+
+def stops_at_its_row(node: exp.Window) -> bool:
+    """Whether `node` is LAST_VALUE(x) OVER (... ORDER BY y) with no frame: Hive's frame then
+    ends at the row itself, so the last value is that row's own."""
+    return (isinstance(node.this, exp.LastValue) and node.args.get("order") is not None
+            and node.args.get("spec") is None)
+
+
+def _conditions_of_case(node: exp.Case) -> list[tuple[exp.Expression, exp.Expression]]:
+    """Each WHEN of a CASE as its condition and what it gives: CASE x WHEN 1 THEN ... says the
+    same as CASE WHEN x = 1 THEN ..."""
+    return [(exp.EQ(this=node.this.copy(), expression=branch.this.copy())
+             if node.this is not None else branch.this, branch.args["true"])
+            for branch in node.args.get("ifs") or []]
+
+
+def is_a_lookup(node: exp.Case) -> bool:
+    """Whether a CASE looks the plain values of one column up, each giving a plain value."""
+    keyed = _conditions_of_case(node)
+    return (all(isinstance(compared, exp.EQ) and python_of_literal(compared.expression)
+                and python_of_literal(then) for compared, then in keyed)
+            and (node.this is not None or len(keyed) > 1)
+            and len({sql_text(compared.this) for compared, _ in keyed}) == 1)
+
+
+def whens_by_value(node: exp.Case) -> dict[object, list[tuple[exp.Expression, exp.Expression]]]:
+    """The WHENs of a CASE that is_a_lookup, each as its value and what it gives, by the value
+    as Python has it, in order: 1 and 1.0 are one value, to Python as to Hive."""
+    found: dict[object, list[tuple[exp.Expression, exp.Expression]]] = {}
+    for compared, then in _conditions_of_case(node):
+        value = ast.literal_eval(python_of_literal(compared.expression))
+        found.setdefault(value, []).append((compared.expression, then))
+    return found
+
+
+def nulls_moved(node: exp.Ordered) -> str:
+    """NULLS FIRST or NULLS LAST where one part of an ORDER BY moves its NULLs from where Hive
+    puts them, first going up and last going down; "" where it doesn't."""
+    first = bool(node.args.get("nulls_first"))
+    if first != bool(node.args.get("desc")):
+        return ""
+    return "NULLS FIRST" if first else "NULLS LAST"
 
 
 def _is_plain_value(node: exp.Expression) -> bool:
@@ -731,8 +847,8 @@ class _Converter:
         if node.args.get("group"):
             clauses.append(self.group(node.args["group"], scope))
         if node.args.get("having"):
-            clauses.append(f"{self.use('HAVING')}("
-                           f"{self.conditions(node.args['having'].this, scope)})")
+            having = self.having_written_out(node, scope)
+            clauses.append(f"{self.use('HAVING')}({self.conditions(having, scope)})")
         if node.args.get("order"):
             clauses.append(self.order(node.args["order"], scope, outputs))
         if node.args.get("limit"):
@@ -741,6 +857,28 @@ class _Converter:
                 raise Unconvertible("LIMIT needs a whole number of rows")
             clauses.append(f"{self.use('LIMIT')}({limit.this})")
         return clauses
+
+    def having_written_out(self, node: exp.Select, scope: dict[str, _Source]
+                           ) -> exp.Expression:
+        """A SELECT's HAVING, each name of the SELECT's own in it, as total in HAVING total > 5,
+        written as the calculation it names: HAVING(...) takes a column of a table."""
+        having = exp.Having(this=node.args["having"].this.copy())
+        if any(source.columns is None for source in scope.values()):
+            return having.this
+        columns: set[str] = set()
+        for source in scope.values():
+            columns.update(source.columns)
+        named = {item.alias: item.this for item in node.expressions
+                 if isinstance(item, exp.Alias) and item.alias not in columns}
+        for column in list(having.find_all(exp.Column)):
+            if not column.table and column.name in named:
+                written = named[column.name].copy()
+                column.replace(exp.paren(written) if isinstance(written, exp.Binary)
+                               else written)
+                self.note_finding(node.args["having"], "changed", f"HAVING reads "
+                                  f"{column.name}, a name the SELECT gives, as the "
+                                  "calculation it names")
+        return having.this
 
     def from_part(self, node: exp.Select) -> exp.Expression:
         """A SELECT's FROM, once its parts no Clause function writes are refused, and those
@@ -763,6 +901,9 @@ class _Converter:
         """UNION ALL, UNION, INTERSECT or EXCEPT of whole queries."""
         name = {exp.Intersect: "INTERSECT", exp.Except: "EXCEPT"}.get(
             type(node), "UNION" if node.args.get("distinct") else "UNION_ALL")
+        if keeps_repeats(node):
+            raise Unconvertible(f"{name} ALL, which counts a row given twice as two, and no "
+                                "Stack does")
         parts = self.stack_parts(node)
         return (f"{self.use(name)}(\n"
                 + "".join(f"    {_indented(part, 4)},\n" for part in parts) + ")")
@@ -1071,8 +1212,12 @@ class _Converter:
         ]
 
     def bracketed(self, node: exp.Paren, scope: dict[str, _Source]) -> str:
-        """A calculation in round brackets, kept in them."""
-        return f"({self.column_or_unchecked(node.this, scope)})"
+        """A calculation in round brackets, kept in them: in the text of an Unchecked
+        expression where it stays Hive, as Python drops the brackets round a call."""
+        try:
+            return f"({self.value(node.this, scope)})"
+        except Unconvertible as why:
+            return self.unchecked(node, scope, "unchecked_column", str(why))
 
     def null(self, node: exp.Null, scope: dict[str, _Source]) -> str:
         """NULL, which is Python's None."""
@@ -1082,8 +1227,12 @@ class _Converter:
         """+, -, * or /, written in Python as in Hive. Where it is of values alone, each text
         is written as the number Hive 3 reads it as (replace_text_in_arithmetic), so Python
         works it out as Hive does: '3' + 1 is 3.0 + 1, 4.0, where Python's own + would stop,
-        and '1' + '2' is 1.0 + 2.0, 3.0, where it would join them into '12'."""
+        and '1' + '2' is 1.0 + 2.0, 3.0, where it would join them into '12'. One with a number
+        typed with a point stays Hive, as Python's 1 - 0.07 is 0.9299999999999999."""
         if _is_values_alone(node):
+            if works_out_decimals(node):
+                raise Unconvertible("Hive works out a number typed with a point exactly, and "
+                                    "Python doesn't")
             read = replace_text_in_arithmetic(node.copy())
             if any(isinstance(part, exp.Null) for part in read.walk()):
                 raise Unconvertible(f"Hive reads a text in {sql_text(node)} as NULL, which no "
@@ -1147,19 +1296,11 @@ class _Converter:
 
         It is mapped(...) when it looks one column's plain values up, and if_else(...) with
         one WHEN."""
-        branches = node.args.get("ifs") or []
         default = node.args.get("default")
         otherwise = f", otherwise={self.column_or_unchecked(default, scope)}" if default else ""
-        # CASE x WHEN 1 THEN ... says the same as CASE WHEN x = 1 THEN ...
-        keyed = [(exp.EQ(this=node.this.copy(), expression=branch.this.copy())
-                  if node.this is not None else branch.this, branch.args["true"])
-                 for branch in branches]
-        looked_up = [compared for compared, then in keyed
-                     if isinstance(compared, exp.EQ) and python_of_literal(compared.expression)
-                     and python_of_literal(then)]
-        if (len(looked_up) == len(keyed) and (node.this is not None or len(keyed) > 1)
-                and len({sql_text(compared.this) for compared in looked_up}) == 1):
-            return self.mapped(keyed, otherwise, node, scope)
+        keyed = _conditions_of_case(node)
+        if is_a_lookup(node):
+            return self.mapped(keyed[0][0].this, otherwise, node, scope)
         if len(keyed) == 1:
             condition, then = keyed[0]
             return (f"{self.use('if_else')}({self.condition_or_unchecked(condition, scope)}, "
@@ -1172,13 +1313,13 @@ class _Converter:
                           "becomes first_match(...), which tries them in order, as CASE does")
         return f"{self.use('first_match')}({_indented(listed, 0)}{otherwise})"
 
-    def mapped(self, keyed: list[tuple[exp.Expression, exp.Expression]], otherwise: str,
-               node: exp.Case, scope: dict[str, _Source]) -> str:
-        """A CASE comparing one column with plain values, each giving a plain value:
-        mapped(column, A_NAMED_DICT)."""
-        column = keyed[0][0].this
-        pairs = [f"{python_of_literal(compared.expression)}: {python_of_literal(then)}"
-                 for compared, then in keyed]
+    def mapped(self, column: exp.Expression, otherwise: str, node: exp.Case,
+               scope: dict[str, _Source]) -> str:
+        """A CASE comparing one `column` with plain values, each giving a plain value:
+        mapped(column, A_NAMED_DICT). Of a value it names twice, Hive takes the first WHEN, and
+        a dict the last, so only the first is written."""
+        pairs = [f"{python_of_literal(whens[0][0])}: {python_of_literal(whens[0][1])}"
+                 for whens in whens_by_value(node).values()]
         looked_up = self.value(column, scope)
         named = node.parent.alias if isinstance(node.parent, exp.Alias) else ""
         key = column.name if isinstance(column, exp.Column) else "value"
@@ -1273,6 +1414,9 @@ class _Converter:
                     f"over={over})")
         if isinstance(inner, (exp.FirstValue, exp.LastValue)):
             name = "first_value" if isinstance(inner, exp.FirstValue) else "last_value"
+            if stops_at_its_row(node):
+                raise Unconvertible("LAST_VALUE with an ORDER BY and no ROWS stops at the row "
+                                    "itself, where last_value(...) reads the whole group")
             return f"{self.use(name)}({self.value(inner.this, scope)}, over={over})"
         raise Unconvertible(f"no Toolbox function writes {_call_name(inner)} OVER (...) yet")
 
@@ -1511,6 +1655,11 @@ class _Converter:
         decisions = node.parent.meta.get("output_names", {})
         items = []
         for ordered in node.expressions:
+            if nulls_moved(ordered):
+                if node.parent.args.get("limit") is not None:
+                    raise Unconvertible(_NULLS_MOVED.format(nulls=nulls_moved(ordered)))
+                self.note_finding(ordered, "dropped", f"{nulls_moved(ordered)} is dropped: "
+                                  "with no LIMIT, it changes no row the query gives")
             target = ordered.this
             if isinstance(target, exp.Column) and not target.table and target.name in names:
                 written = decisions.get(target.name, python_literal(target.name))
@@ -1525,6 +1674,8 @@ class _Converter:
 
     def ordering(self, node: exp.Ordered, scope: dict[str, _Source]) -> str:
         """One ORDER BY of a window, descending(...) when it sorts down."""
+        if nulls_moved(node):
+            raise Unconvertible(_NULLS_MOVED.format(nulls=nulls_moved(node)))
         written = self.value(node.this, scope)
         return f"{self.use('descending')}({written})" if node.args.get("desc") else written
 
@@ -1701,6 +1852,18 @@ def with_opt_out(logic: str, refusal: str) -> tuple[str, str] | None:
     return None
 
 
+def _starts_with_zero(value: exp.Expression) -> bool:
+    """Whether a PARTITION(...) gives a value such as 01: hour=01 names the Partition 01, where
+    a SELECT's 01 is the number 1."""
+    return isinstance(value, exp.Literal) and re.fullmatch(r"0\d+", value.this) is not None
+
+
+def _as_a_column(name: str, value: exp.Expression) -> exp.Expression:
+    """The value an INSERT's PARTITION(...) gives a column, as its SELECT would give it."""
+    given = exp.Literal.string(value.this) if _starts_with_zero(value) else value.copy()
+    return exp.alias_(given, name_in_hive(name))
+
+
 def _partition_given(name: str, value: exp.Expression, settings: dict[str, str]) -> str:
     """The Python of the value an INSERT's PARTITION(...) gives the column `name`: a literal's,
     or a bare Script tag's, its TAGS entry through script_tag, as a bare tag stands anywhere
@@ -1709,6 +1872,8 @@ def _partition_given(name: str, value: exp.Expression, settings: dict[str, str])
     if isinstance(value, exp.Column) and tag_name(value.name) is not None:
         return f"script_tag(TAGS[{python_literal(tag_name(value.name))}])"
     python = python_of_literal(value)
+    if _starts_with_zero(value):
+        python = python_literal(value.this)
     if python is None and isinstance(value, exp.Parameter):
         variable = sql_text(value)
         key = variable.strip("${}")
@@ -1830,7 +1995,7 @@ _PICKS_ROWS = ("where", "group", "having", "qualify", "distinct", "limit", "offs
 
 def is_a_copy_of(hive: str, table: str, original: str) -> bool:
     """Whether Hive puts every row of `original` in place of the rows of `table`, its columns as
-    they are."""
+    they are, or NULL in one it hasn't got."""
     try:
         insert = one_insert(hive)
     except (ConversionRefused, sqlglot.errors.SqlglotError):  # Your own Hive, unread.
@@ -1842,8 +2007,12 @@ def is_a_copy_of(hive: str, table: str, original: str) -> bool:
             or tables_read(insert) != {original.lower()} or len(selects) != 1):
         return False
     [select] = selects
-    return (not any(select.args.get(part) for part in _PICKS_ROWS)
-            and all(isinstance(each.unalias(), exp.Column) for each in select.expressions))
+    for item in select.expressions:
+        value = item.unalias()
+        is_null = isinstance(value, exp.Cast) and isinstance(value.this, exp.Null)
+        if not isinstance(value, exp.Column) and not is_null:
+            return False
+    return not any(select.args.get(part) for part in _PICKS_ROWS)
 
 
 def what_is_saved(hive: str) -> object:
@@ -2272,7 +2441,7 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
                   saved_table: str | None = None,
                   target: list[str] | None = None,
                   earlier: dict[str, ConvertedQuery] | None = None,
-                  keep_because: str = "") -> ConvertedQuery:
+                  keep_because: str = "", own_words: str = "") -> ConvertedQuery:
     """Read one Hive query and give back the Python that builds it again.
 
     `columns_of` gives a table's columns, by "db.table", from its Table reference, or None when
@@ -2282,7 +2451,8 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     reads it. With saved_table, the logic imports sources by their own files under tables/
     and a self-read uses the Saved table in the same file. Earlier tables in the same
     script may have named columns the query still reads as _c1. Given `keep_because`, why the
-    Toolbox refused the Python, the whole query is kept as an Unchecked statement.
+    Toolbox refused the Python, the whole query is kept as an Unchecked statement: as
+    `own_words` has it, where given, else as sqlglot writes it.
     """
     converter = _Converter(columns_of, database, text, saved_table)
     result = converter.result
@@ -2305,7 +2475,7 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
     with_ = with_ or query.args.get("with_")
     whole = _query_with(query, with_)
     _note_what_it_reads(converter, whole, insert)
-    _convert_clauses(converter, whole, target, earlier or {}, keep_because)
+    _convert_clauses(converter, whole, target, earlier or {}, keep_because, own_words)
     if result.kept_whole and saved_table and "*" in (columns_of(saved_table) or []):
         raise ConversionRefused(
             f"the query of {saved_table} is kept as Hive, and nothing says which columns its * "
@@ -2324,9 +2494,10 @@ def convert_query(text: str, columns_of: Callable[[str], list[str] | None],
 
 
 def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[str] | None,
-                     earlier: dict[str, ConvertedQuery], keep_because: str) -> None:
+                     earlier: dict[str, ConvertedQuery], keep_because: str, own_words: str
+                     ) -> None:
     """Convert the query and its CTEs together, keeping the original if any part fails, or if
-    `keep_because` says why it must stay Hive."""
+    `keep_because` says why it must stay Hive: `own_words`, where given."""
     result = converter.result
     before = list(result.findings)
     query = whole
@@ -2357,7 +2528,7 @@ def _convert_clauses(converter: _Converter, whole: exp.Expression, target: list[
         result.findings = before + [Finding(_hive_line(whole, converter.text), "unchecked",
                                             f"the whole query stays an Unchecked statement, "
                                             f"unchecked_hive(...): {why}")]
-        original = sql_text(whole)
+        original = own_words or sql_text(whole)
         if converter.saved_table:
             original = tags_as_written(original)
         result.query = f"{converter.use('unchecked_hive')}({python_literal(original)})"
@@ -3295,6 +3466,12 @@ def _read_statements(script: str, line: int, text: str, in_use: str,
         insert.expression.from_(source.copy(), copy=False)
         if statement.tree.args.get("with_") is not None:
             insert.set("with_", statement.tree.args["with_"].copy())
+        if not can_be_written(insert):
+            raise ConversionRefused(
+                f"{_line_named(script, line)} is one FROM with several INSERTs, and the "
+                f"Toolbox has no way to write its {_piece_not_written(insert)}",
+                fix="In a copy of the script, write each INSERT as a statement of its own, "
+                "with its FROM after its SELECT. Then convert the copy")
         write = BatchStatement(script, line, text, insert, INSERT,
                                note=ONE_FROM,
                                hive_alone=tags_as_written(sql_text(insert)),
@@ -3335,7 +3512,7 @@ def _read_statement(script: str, line: int, text: str, in_use: str,
     is_named_again = in_use != database and _name_the_database(tree, in_use)
     statement = BatchStatement(script, line, text, tree, _kind(tree))
     if is_named_again and statement.kind in MAKES:
-        statement.hive_alone = tags_as_written(sql_text(tree))
+        statement.hive_alone = _with_databases_named(statement)
     if statement.kind in NAMES_A_TABLE:
         statement.table = full_table_name(target_of(tree), database)
     if statement.kind in WRITES:
@@ -3345,6 +3522,16 @@ def _read_statement(script: str, line: int, text: str, in_use: str,
     if statement.kind == NOTHING:
         statement.note = _why_nothing(tree)
     return statement
+
+
+def _with_databases_named(statement: BatchStatement) -> str:
+    """A statement after a USE with each table's Database named, which its tree has by now: in
+    its own words where sqlglot can't write it."""
+    if can_be_written(statement.tree):
+        return tags_as_written(sql_text(statement.tree))
+    text = readable_tags(statement.text)
+    renamed = _tables_to_rename(statement, text, {}, "") or []
+    return tags_as_written(_with_written_in(text, renamed, 0, len(text)))
 
 
 def _name_the_database(tree: exp.Expression, database: str) -> bool:
@@ -3672,8 +3859,7 @@ def _give_fixed_partitions(query: exp.Expression, insert: exp.Expression,
         first_given = len(items) - len(given)
         own, by_name = items[:first_given], dict(zip(given, items[first_given:], strict=True))
         for name in partitions:
-            own.append(by_name.get(name)
-                       or exp.alias_(fixed[name].copy(), name_in_hive(name)))
+            own.append(by_name.get(name) or _as_a_column(name, fixed[name]))
         select.set("expressions", own)
     # _check_columns_line_up has each SELECT of a query give as many columns.
     _have_numbers_follow(query, {first_given + place: first_given + partitions.index(name) + 1
@@ -3799,6 +3985,170 @@ def with_dev_names(statement: BatchStatement, names: dict[str, str], database: s
     return tags_as_written(sql_text(tree))
 
 
+# In a statement's own words, with its strings and comments blanked out: what may stand between
+# the table an INSERT fills and its query; the INSERT before that table; the AS before the query
+# of a CREATE ... AS; and a bracket, or the SELECT or FROM that starts the query after a WITH.
+_UP_TO_ITS_QUERY = re.compile(
+    r"(\s*PARTITION\s*\([^()]*\))?(\s*IF\s+NOT\s+EXISTS\b)?"
+    r"(\s*\((?!\s*(?:SELECT|WITH|FROM)\b)[^()]*\))?", re.IGNORECASE)
+_INSERTS = re.compile(r"\bINSERT\s+(?P<how>OVERWRITE|INTO)\s+(?:TABLE\s+)?\Z", re.IGNORECASE)
+_AS_A_QUERY = re.compile(r"\bAS\s+(?=\(*\s*(?:SELECT|WITH|FROM)\b)", re.IGNORECASE)
+_BRACKET_OR_QUERY = re.compile(r"[()]|\b(?:SELECT|FROM)\b", re.IGNORECASE)
+
+
+@dataclass
+class OwnWords:
+    """A write in its script's own words but for the names of its tables: `insert`, as
+    insert_hive gives it, and `query`, the query in it."""
+
+    insert: str
+    query: str
+
+
+def insert_in_own_words(statement: BatchStatement, names: dict[str, str], database: str,
+                        overwrite: bool) -> OwnWords | None:
+    """What insert_hive gives, in the script's own words: for Hive sqlglot reads and can't
+    write again (can_be_written), or that the Toolbox stops on. None where the statement's tree
+    does more than its words say, as one a Staging table's query was folded into does."""
+    changed = statement.folded or statement.newest is not None or statement.note == ONE_FROM
+    if changed or statement.tree is None or isinstance(statement.tree, exp.Command):
+        return None
+    text = readable_tags(statement.text)
+    renamed = _tables_to_rename(statement, text, names, database)
+    if renamed is None:
+        return None
+    dev = sql_text(exp.to_table(names[statement.table]))
+    if statement.kind == INSERT:
+        written = _own_words_of_insert(statement, text, renamed, dev, overwrite)
+    else:
+        written = _own_words_of_query(statement, text, renamed, dev)
+    if written is None:
+        return None
+    return OwnWords(tags_as_written(written.insert), tags_as_written(written.query))
+
+
+def _own_words_of_insert(statement: BatchStatement, text: str,
+                         renamed: list[tuple[int, int, str]], dev: str, overwrite: bool
+                         ) -> OwnWords | None:
+    """An INSERT into the table in dev, its WITH before it, as Hive takes one."""
+    target = _place_of_table(target_of(statement.tree), text)
+    if target is None:
+        return None
+    bare = _without_quoted(text)
+    inserts = _INSERTS.search(bare, 0, target[0])
+    if inserts is None:
+        return None
+    query_at = _UP_TO_ITS_QUERY.match(bare, target[1]).end()
+    before = _with_written_in(text, renamed, 0, inserts.start())
+    query = _with_written_in(text, renamed, query_at, len(text))
+    how = "OVERWRITE" if overwrite else inserts["how"].upper()
+    return OwnWords(f"{before}INSERT {how} TABLE {dev}{text[target[1]:query_at]}{query}",
+                    (before + query.lstrip()).strip())
+
+
+def _own_words_of_query(statement: BatchStatement, text: str,
+                        renamed: list[tuple[int, int, str]], dev: str) -> OwnWords | None:
+    """An INSERT OVERWRITE of the table in dev with a query alone, or a CREATE ... AS's: after
+    the query's WITH, as Hive takes no WITH after an INSERT."""
+    query_at = 0
+    if statement.kind == CREATE_AS:
+        found = _AS_A_QUERY.search(_without_quoted(text))
+        if found is None:
+            return None
+        query_at = found.end()
+    query = _with_written_in(text, renamed, query_at, len(text)).strip()
+    bare, starts, depth = _without_quoted(query), 0, 0
+    if re.match(r"WITH\b", bare, re.IGNORECASE):
+        for found in _BRACKET_OR_QUERY.finditer(bare):
+            if found[0] in "()":
+                depth += 1 if found[0] == "(" else -1
+            elif depth == 0:
+                starts = found.start()
+                break
+    filled = ", ".join(sql_text(name_in_hive(name)) for name in insert_partitions(statement))
+    partition = f" PARTITION ({filled})" if filled else ""
+    return OwnWords(f"{query[:starts]}INSERT OVERWRITE TABLE {dev}{partition}\n"
+                    f"{query[starts:]}", query)
+
+
+def _without_quoted(text: str) -> str:
+    """Hive text with each letter of a string, a name in backticks or a comment made a space, so
+    every other keeps its place."""
+
+    def blank(found: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", found[0])
+
+    return QUOTED_OR_COMMENT.sub(blank, text)
+
+
+def _with_written_in(text: str, renamed: list[tuple[int, int, str]], start: int, end: int
+                     ) -> str:
+    """`text` from `start` to `end`, each place in it that `renamed` gives, as where it starts
+    and ends and what to write there, written so."""
+    pieces, at = [], start
+    for first, last, written in renamed:
+        if start <= first and last <= end:
+            pieces += [text[at:first], written]
+            at = last
+    return "".join([*pieces, text[at:end]])
+
+
+def _place_of_table(table: exp.Table, text: str) -> tuple[int, int] | None:
+    """Where a table's name starts and ends in `text`, its Database's with it, or None where
+    sqlglot's tree doesn't say, or was changed since it was read."""
+    places = []
+    for part in (table.args.get("db"), table.this):
+        start = part.meta.get("start") if part is not None else None
+        if not isinstance(start, int):
+            continue
+        end = part.meta["end"] + 1
+        if text[start:end].strip("`").lower() != part.name.lower():
+            return None
+        places += [start, end]
+    if not isinstance(table.this.meta.get("start"), int):
+        return None
+    return min(places), max(places)
+
+
+def _tables_to_rename(statement: BatchStatement, text: str, names: dict[str, str],
+                      database: str) -> list[tuple[int, int, str]] | None:
+    """Where in its text a statement names a table otherwise than with_dev_names does, and the
+    name that gives it, in order; None where its tree doesn't say."""
+    renamed = []
+    for table in tables_named(statement.tree):
+        place = _place_of_table(table, text)
+        if place is None:
+            if table is target_of(statement.tree):
+                continue  # Named again by a RENAME: what writes it finds its place.
+            return None
+        dev = None
+        if not table.meta.get(AS_IT_WAS):
+            dev = names.get(full_table_name(table, database))
+        named = table.args.get("db")
+        if dev is not None:
+            alias = _short_name_read_by(table)
+            if alias is None:
+                return None
+            renamed.append((*place, sql_text(exp.to_table(dev)) + alias))
+        elif named is not None and "start" not in named.meta:  # The Database a USE gave it.
+            whole = exp.Table(this=name_in_hive(table.name), db=name_in_hive(table.db))
+            renamed.append((*place, sql_text(whole)))
+    return sorted(renamed)
+
+
+def _short_name_read_by(table: exp.Table) -> str | None:
+    """The alias _keep_its_short_name would give a table, as Hive after its name, "" for none;
+    None where a column is read by the table's full name, which no alias stands for."""
+    select = table.find_ancestor(exp.Select)
+    if table.alias or select is None or not isinstance(table.parent, (exp.From, exp.Join)):
+        return ""
+    own = [column for column in select.find_all(exp.Column)
+           if column.table.lower() == table.name.lower()]
+    if any(column.db for column in own):
+        return None
+    return f" {sql_text(exp.to_identifier(table.name))}" if own else ""
+
+
 def _keep_its_short_name(table: exp.Table) -> None:
     """Before a table a query reads with no alias takes another name, have it keep its short
     one as its alias, where the query's columns are read by that, stg.job_id, or by its full
@@ -3915,6 +4265,8 @@ def _names_convert_gives(insert: BatchStatement) -> list[str]:
     """The names convert gives the columns an INSERT fills where only its SELECT names them,
     partition columns last; [] where a `*` or a UNION's column with no name leaves one out."""
     query = _query_with(insert.tree.expression, insert.tree.args.get("with_"))
+    if not can_be_written(query):
+        return []
     [named] = read_hive(columns_named(sql_text(query)).hive)
     selects = selects_stacked(named)
     names = names_given_by(selects[0]) if selects else []
@@ -3954,6 +4306,10 @@ def comparison_query(hive: str, dev: str, database: str, columns: list[str],
             raise ConversionRefused(f"the original query reads {dev} itself")
         if not source.db:
             source.set("db", exp.to_identifier(database))
+    if not can_be_written(query):
+        raise ConversionRefused("the Toolbox has no way to write the query's "
+                                f"{_piece_not_written(query)}, so it can't send it beside "
+                                f"{dev}'s")
     return sql_text(query), chosen
 
 
@@ -3998,12 +4354,32 @@ def _add_compare_partition(insert: exp.Insert, query: exp.Expression, partitions
     return chosen
 
 
+def can_be_written(tree: exp.Expression) -> bool:
+    """Whether sqlglot can write a tree it read as Hive again: it reads a NAMED_STRUCT, and
+    can't."""
+    try:
+        sql_text(tree)
+    except sqlglot.errors.UnsupportedError:
+        return False
+    return True
+
+
+def _piece_not_written(tree: exp.Expression) -> str:
+    """The kind of the smallest piece can_be_written finds it can't, such as STRUCT."""
+    pieces = reversed(list(tree.walk(bfs=True)))
+    return next(piece for piece in pieces if not can_be_written(piece)).key.upper()
+
+
 def insert_hive(statement: BatchStatement, names: dict[str, str], database: str,
                overwrite: bool) -> str:
     """The Hive of a write as its Saved table makes it: a CREATE ... AS as an INSERT OVERWRITE
     of its query, an INSERT as written, INSERT OVERWRITE when `overwrite`, as a TRUNCATE before
     an INSERT INTO makes it; each table `names` holds named as its copy in dev, those the
-    batch writes before it, as names_by_then gives them."""
+    batch writes before it, as names_by_then gives them. CantBeWritten where sqlglot reads the
+    statement and can't write it."""
+    if not can_be_written(statement.tree):
+        raise CantBeWritten("the Toolbox has no way to write its "
+                            f"{_piece_not_written(statement.tree)}")
     swapped = trees_of(with_dev_names(statement, names, database))[0]
     written = exp.to_table(names[statement.table])
     if statement.kind == CREATE_AS:
@@ -4649,10 +5025,12 @@ def _reads_by_reader(statement: BatchStatement, table: str, database: str
 
 def _is_foldable_into(reader: BatchStatement, table: str, query: exp.Expression) -> bool:
     """Whether a statement can take a staging table's query as CTEs of its own: an INSERT, a
-    CREATE ... AS or a query that writes a table, as a Final query does, sqlglot read, holding
-    no CTE of the table's name, nor of one the query's own WITH names."""
+    CREATE ... AS or a query that writes a table, as a Final query does, sqlglot read and can
+    write again, holding no CTE of the table's name, nor of one the query's own WITH names."""
     is_a_write = isinstance(reader.tree, (exp.Insert, exp.Create))
     if not is_a_write and reader.kind != QUERY:
+        return False
+    if not can_be_written(query) or not can_be_written(reader.tree):
         return False
     needed = {split_table_name(table)[1]} | {cte.alias_or_name.lower()
                                              for cte in query.find_all(exp.CTE)}
@@ -4844,6 +5222,26 @@ def query_of(write: BatchStatement) -> exp.Expression | None:
     if write.tree is None or write.kind == QUERY:
         return write.tree
     return write.tree.expression
+
+
+# A SELECT longer than this is left to the reader, in a refusal that shows one to write.
+_SHORT_SELECT = 200
+
+
+def select_with_partitions(write: BatchStatement, partitions: list[str]) -> str:
+    """The SELECT of an INSERT, as Hive, with each of `partitions` it gives a value as a column
+    after its own; "" for a query of another kind, or a long one."""
+    query = query_of(write)
+    if not isinstance(query, exp.Select) or write.tree.args.get("with_") is not None:
+        return ""
+    select, fixed = query.copy(), static_values(write.tree)
+    for column in partitions:
+        if column in fixed:
+            select.append("expressions", _as_a_column(column, fixed[column]))
+    if not can_be_written(select):
+        return ""
+    written = tags_as_written(sql_text(select))
+    return written if len(written) <= _SHORT_SELECT else ""
 
 
 def query_written(write: BatchStatement) -> exp.Insert:
@@ -5401,7 +5799,8 @@ class _ColumnNaming:
         if self.table_file:
             decision = f"COLUMN_{len(self.columns) + 1}_NAME"
             alias.meta["name_decision"] = f"{decision} or {escaped_literal(name)}"
-        self.columns.append(NamedColumn(key, sql_text(shown), name, decision))
+        written = sql_text(shown) if can_be_written(shown) else _piece_not_written(shown)
+        self.columns.append(NamedColumn(key, written, name, decision))
         item.replace(alias)
         self.changed = True
         return name

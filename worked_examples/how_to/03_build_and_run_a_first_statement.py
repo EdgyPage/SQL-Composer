@@ -539,6 +539,18 @@ teaches it. The refusal of the two columns gives this one to copy:
 ...                     number=job_runs.job_id, text=job_runs.status)
 job_runs.job_id = CAST(job_runs.status AS BIGINT)
 
+Where the text joins two conditions with OR, write brackets round it, inside the quotes. Hive
+reads the text with whatever stands beside it, so without them the OR would let through rows
+the rest of the WHERE leaves out:
+
+>>> unchecked_condition("({status} RLIKE '^FAIL' OR {status} RLIKE '^KILL')",
+...                     status=job_runs.status)
+(job_runs.status RLIKE '^FAIL' OR job_runs.status RLIKE '^KILL')
+
+The same goes for a calculation in `unchecked_column`, such as
+`60 * unchecked_column("({minutes} DIV 60)", minutes=job_runs.duration_mins)`.
+`project.check()` names each table whose text needs them, and says where they go.
+
 ## Next
 
 - Count and add up per group, join tables without counting a row twice, and read what the

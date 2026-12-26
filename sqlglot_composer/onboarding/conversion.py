@@ -16,7 +16,7 @@ import pandas as pd
 
 from . import converting, pivot_filters, script_events, workbook_conversion
 from .. import project, saved_tables
-from .converting import BatchStatement
+from .converting import BatchStatement, OwnWords
 from ..core.describe import INPUT_FORMATS, Description
 from ..core.refusals import refuse
 from ..sql_builder.core.shared import (
@@ -403,7 +403,7 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
                                          before.get(names[original]))
                 try:
                     lines += table.save(opened, choices, types, query)
-                except _HiveRefusesIt as refused:
+                except _LeftOut as refused:
                     if len(left_out) == len(names) - 1 or table.is_read_by_another():
                         refused.stop()
                     left_out.append(table.name)
@@ -613,9 +613,9 @@ def _source_to_add(name: str, path: Path, relative: str,
             check_types]
 
 
-class _HiveRefusesIt(Exception):
-    """A statement Hive itself refuses, so there is nothing to keep: the table it writes is
-    left out, or the whole Conversion stops."""
+class _LeftOut(Exception):
+    """A statement convert makes no table of: the table it writes is left out, or the whole
+    Conversion stops."""
 
     def __init__(self, statement: BatchStatement, refusal: Exception) -> None:
         self.statement = statement
@@ -625,6 +625,32 @@ class _HiveRefusesIt(Exception):
 
     def left_out_line(self) -> str:
         """What convert prints of it beside the tables it wrote."""
+        raise NotImplementedError
+
+    def stop(self) -> NoReturn:
+        """Refuse the whole Conversion for it."""
+        raise NotImplementedError
+
+
+class _CantBeKept(_LeftOut):
+    """A statement convert can neither write as Python nor keep as Hive."""
+
+    def left_out_line(self) -> str:
+        return (f"Left out {self.statement.table}, as convert can't write it: "
+                f"{str(self).rstrip('.')}. {self._fix()}")
+
+    def _fix(self) -> str:
+        return "In a copy of the script, write that part another way, then convert the copy."
+
+    def stop(self) -> NoReturn:
+        refuse(what=str(self), why="convert can neither write this statement as Python nor "
+               "keep it as your Hive has it.", fix=self._fix(), error=ValueError)
+
+
+class _HiveRefusesIt(_LeftOut):
+    """A statement Hive itself refuses, so there is nothing to keep."""
+
+    def left_out_line(self) -> str:
         return (f"Left out {self.statement.table}, as Hive would refuse it: "
                 f"{str(self).rstrip('.')}. Copy that statement alone into a "
                 "new file, correct it there, then convert that file.")
@@ -792,6 +818,7 @@ class _ConversionTable:
     unset_variables: dict[str, str] = field(default_factory=dict)
     # What became of what you had recorded in the file before.
     carried: Carried | None = None
+    warehouse_stopped: Exception | None = None  # the last error your query stopped with
 
     @property
     def name(self) -> str:
@@ -958,7 +985,8 @@ class _ConversionTable:
         if writes_python:
             logged = None
             if query is not None:
-                logged = project.logged_sends(root / relative, self.name, query)
+                logged = self.asked_with(
+                    project.logged_sends(root / relative, self.name, query))
             export = self.carry_over(opened, self.write_python(opened, types, logged))
             lines.append(f"Wrote {relative}.")
         if original in choices:
@@ -1082,12 +1110,26 @@ class _ConversionTable:
         return conversion_columns(self.original, self.ordered, converting.read_as_one(pieces),
                                   None, query if reads_own else None, types)
 
+    def asked_with(self, query: Callable[[str], pd.DataFrame]) -> Callable[[str], pd.DataFrame]:
+        """`query`, noting the error of the warehouse's it stops with: keeping the statement as
+        Hive mends none."""
+
+        def ask(hive: str) -> pd.DataFrame:
+            try:
+                return query(hive)
+            except Exception as error:
+                self.warehouse_stopped = error
+                raise
+
+        return ask
+
     def write_query(self, opened: project.Project,
                     pieces: list[BatchStatement], types: dict[str, dict[str, str]],
-                    query: Callable[[str], pd.DataFrame] | None, keep_because: str = ""
-                    ) -> tuple[str, dict[str, str], str]:
+                    query: Callable[[str], pd.DataFrame] | None, keep_because: str = "",
+                    own_words: OwnWords | None = None) -> tuple[str, dict[str, str], str]:
         """Write the table's file from its query. Given `keep_because`, why the engine refused
-        the converted query, it is kept as an Unchecked statement."""
+        the converted query, it is kept as an Unchecked statement, in its script's
+        `own_words` where given."""
         root = opened.root
         relative = table_path(self.name)
         first = pieces[0]
@@ -1099,7 +1141,7 @@ class _ConversionTable:
         converting.write_stars_by_place(pieces, known_target, types)
         for piece in pieces:
             converting.cut_folded_rows(piece, types)
-        hive = self.events.write_of_pieces(self.original, self.names)
+        hive, own_words, keep_because = self.hive_to_convert(first, own_words, keep_because)
         self.unset_variables = self.events.unset_variables(self.original, hive)
         columns, partitions = self.first_columns(pieces, types, query)
         known = {name: list(fields) for name, fields in types.items()}
@@ -1107,7 +1149,8 @@ class _ConversionTable:
         target = self.columns_filled(first, columns, partitions)
         self.converted = converting.convert_query(
             settings + hive, known.get, self.database, saved_table=self.name, target=target,
-            earlier=self.earlier, keep_because=keep_because)
+            earlier=self.earlier, keep_because=keep_because,
+            own_words=own_words.query if own_words else "")
         if self.converted.kept_whole and self.events.keep_the_history(self.original):
             return self.write_query(opened, pieces, types, query)
         _check_query_inputs(first, self.converted)
@@ -1123,20 +1166,46 @@ class _ConversionTable:
         try:
             return self.finish_export(opened, text, definition, decisions_text, first, types,
                                       query)
-        # The engine refuses with an error of any type, by its four-part message.
+        # The engine refuses with an error of any type, by its four-part message; any other
+        # stops at Hive it has no way to take.
         except Exception as refusal:  # noqa: BLE001
-            because = ""
+            because, own_words = "", None
             # A Newest-version write, such as one by a version of text, has its own query, which
             # reads the table's rows, tried first.
             if not self.events.keep_the_history(self.original):
-                self.refuse_what_hive_would(refusal, pieces)
-                because = one_line_message(refusal)
+                because, own_words = self.why_to_keep(refusal, pieces)
         # Hive may well take what the Toolbox refuses, so the query stays as it is written.
         path = root / relative
         path.unlink()
         saved_tables.forget_written_modules([path])
         self.opt_outs, self.key = [], []
-        return self.write_query(opened, pieces, types, query, because)
+        return self.write_query(opened, pieces, types, query, because, own_words)
+
+    def hive_to_convert(self, first: BatchStatement, own_words: OwnWords | None,
+                        keep_because: str) -> tuple[str, OwnWords | None, str]:
+        """The write's Hive, its tables named as in dev, with what write_query was given of it:
+        for a write sqlglot reads and can't write again, the script's `own_words`, and why
+        they are kept."""
+        if own_words is None:
+            try:
+                hive = self.events.write_of_pieces(self.original, self.names)
+                return hive, None, keep_because
+            except converting.CantBeWritten as why:
+                own_words = self.events.write_in_own_words(self.original, self.names)
+                if own_words is None:
+                    raise _CantBeKept(first, why) from why
+                keep_because = str(why)
+        return own_words.insert, own_words, keep_because
+
+    def why_to_keep(self, refusal: Exception, pieces: list[BatchStatement]
+                    ) -> tuple[str, OwnWords | None]:
+        """Why a query the Toolbox stopped at stays as Hive, and the script's own words for it,
+        where it wasn't one of the engine's refusals that stopped it."""
+        self.refuse_what_hive_would(refusal, pieces)
+        if _WHAT_HAPPENED in str(refusal):
+            return one_line_message(refusal), None
+        return (one_line_message(refusal),
+                self.events.write_in_own_words(self.original, self.names))
 
     def write_and_decisions(self, pieces: list[BatchStatement]
                             ) -> tuple[TableWrite | None, str]:
@@ -1152,9 +1221,14 @@ class _ConversionTable:
 
     def refuse_what_hive_would(self, refusal: Exception, pieces: list[BatchStatement]) -> None:
         """Raise the engine's refusal of a query again where keeping it as an Unchecked
-        statement wouldn't help: it is one already, or Hive refuses the query too."""
-        if self.converted.kept_whole or _WHAT_HAPPENED not in str(refusal):
+        statement wouldn't help: it is one already, the warehouse stopped, or Hive refuses the
+        query too."""
+        if refusal is self.warehouse_stopped:
             raise refusal
+        if self.converted.kept_whole:
+            if _WHAT_HAPPENED in str(refusal):
+                raise refusal
+            raise _CantBeKept(pieces[0], refusal) from refusal
         if self.hive_refuses_it(refusal, pieces):
             raise _HiveRefusesIt(pieces[0], refusal) from refusal
 

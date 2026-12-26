@@ -795,6 +795,18 @@ class ScriptEvents:
         return converting.stacked_hive(texts, self._partitions_in_order(table),
                                        one_partition=self.fills_one_partition(table))
 
+    def write_in_own_words(self, table: str, names: dict[str, str]
+                           ) -> converting.OwnWords | None:
+        """What write_of_pieces gives, in the script's own words, where one statement alone
+        writes the table and its words say all it does; else None."""
+        effect = self.effect_on(table)
+        pieces = effect.pieces()
+        if len(pieces) != 1:
+            return None
+        return converting.insert_in_own_words(
+            pieces[0], converting.names_by_then(self.ordered, pieces[0], names),
+            self.database, effect.replaces)
+
     def _partitions_in_order(self, table: str) -> list[str]:
         """A table's partition columns in its own order, or, where nothing gives it, in that of
         the first PARTITION(...)."""
@@ -1230,11 +1242,15 @@ class ScriptEvents:
                 if read != table:
                     continue
                 for node in nodes:
-                    for each in state.fills_in(self._region_read(node, at, table)):
-                        raise _refusal_to_stack(
-                            each.write, write, f"{write.where()} may read the rows "
-                            f"{each.write.where()} writes, and one Statement reads the table "
-                            "as it was before", self._fix_by_reading_its_query(each, write))
+                    fills = state.fills_in(self._region_read(node, at, table))
+                    if not fills:
+                        continue
+                    fix = self._fix_by_reading_both(state, fills, write)
+                    raise _refusal_to_stack(
+                        fills[0].write, write, f"{write.where()} may read the rows "
+                        f"{fills[0].write.where()} writes, and one Statement reads the table "
+                        "as it was before",
+                        fix or self._fix_by_reading_its_query(fills[0], write))
 
     def _check_own_read(self, write: BatchStatement, at: BatchStatement,
                         regions: list[Region]) -> None:
@@ -1284,9 +1300,11 @@ class ScriptEvents:
         reader.folded += [each.write for each in fills if each.write not in reader.folded]
 
     def _can_be_folded(self, write: BatchStatement) -> bool:
-        """Whether a write's query gives the rows it writes, each column named, what it reads
-        of its own table being rows its script wrote there before it."""
-        if write.tree is None or write.newest is not None:
+        """Whether a write's query, one sqlglot can write again, gives the rows it writes, each
+        column named, what it reads of its own table being rows its script wrote there before
+        it."""
+        if (write.tree is None or write.newest is not None
+                or not converting.can_be_written(write.tree)):
             return False
         if (converting.reads_itself(write, self.database)
                 and not self._is_changed_before(write.table, write)):
@@ -1367,6 +1385,32 @@ class ScriptEvents:
             earlier, later, f"{replacing.write.where()} {replaces}, and {adding.write.where()} "
             "adds to the rows already in the Partitions it fills. One Statement can't do both",
             fix)
+
+    def _fix_by_reading_both(self, state: TableState, fills: list[Fill],
+                             later: BatchStatement) -> str:
+        """The way out where INSERT INTOs add rows to those a table held before the run, and a
+        later write replaces them all with what it makes of both, as one that takes out the
+        repeats does: one write that reads both. "" for any other writes."""
+        region = self._region_written(later)
+        if not is_overwrite(later) or any(
+                is_overwrite(each.write) or state.is_cleared(each.rows)
+                or not each.region.is_within(region) for each in fills):
+            return ""
+        first = fills[0].write
+        known = converting.known_table(self.ordered, later.table)
+        partitions = _dynamic_then_fixed(first)
+        columns = ["*"]
+        if known is not None:
+            columns = [name for name in known.columns if name not in partitions] + partitions
+        both = [f"SELECT {', '.join(columns)} FROM {later.table}",
+                *(converting.select_with_partitions(each.write, partitions)
+                  or f"SELECT {_selected_with_partitions(each.write, partitions)} FROM ..."
+                  for each in fills)]
+        where = in_words([each.write.where() for each in fills])
+        its = singular_or_plural(len(fills), "its SELECT", "their SELECTs")
+        return (f"take out the INSERT at {where}, and put {its} beside the table's own rows "
+                f"where {later.where()} reads {later.table}, as in "
+                f"FROM ({' UNION ALL '.join(both)}) m")
 
     def _fix_by_reading_its_query(self, earlier: Fill, later: BatchStatement) -> str:
         """The way out where a later write reads the rows of an earlier one, then what is left
@@ -1744,6 +1788,13 @@ def _joined(earlier: BatchStatement, later: BatchStatement) -> str:
     return (f", such as INSERT OVERWRITE TABLE {earlier.table} "
             f"PARTITION ({', '.join(partitions)}) {' UNION ALL '.join(selects)}, "
             f"with {in_words(partitions)} last in each SELECT")
+
+
+def _dynamic_then_fixed(write: BatchStatement) -> list[str]:
+    """An INSERT's partition columns, those its rows give before those it gives a value: the
+    order they stand in once each value is put after its SELECT's own columns."""
+    fixed = static_partition(write)
+    return sorted(insert_partitions(write), key=lambda column: column in fixed)
 
 
 def _selected_with_partitions(write: BatchStatement,

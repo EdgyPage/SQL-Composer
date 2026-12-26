@@ -35,13 +35,14 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   `project.check()` lists the marks left.
 - **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
   scripts into a `write()` that did something else: it added rows where the script replaces them, put a
-  value in another column, kept Partitions the script empties, read the original table for good, or
-  changed a SET value. The Upgrade reads each script again, from `admin/removed/`, and names each table that
+  value in another column, kept Partitions the script empties, read the original table for good,
+  changed a SET value, or misread a piece of the Hive, as the next point lists. The Upgrade reads each script again, from `admin/removed/`, and names each table that
   still does so, with what goes wrong and the call that makes it again. It also names each table it
   couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
   for their order: one line names all of these, and `project.check(query)`, with your query, sends
   DESCRIBE for each and settles it, with nothing for you to run or compare. Making a table again mends its
-  code alone: the rows it saved stay as they are until they are written again. Once `convert` has
+  code alone: the rows it saved stay as they are until they are written again. Where a script was
+  moved since, the line says where to put it back, so the table can be checked. Once `convert` has
   made the table again, it prints the code that writes its rows again. Run that in
   `admin/workbench.ipynb`. A Rebuilt table is right after its next `write()`, any extra rows gone
   with it.
@@ -50,6 +51,23 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   a Rebuilt table, but for a History table the copy of the original the line gives, as a daily
   `write()` leaves its past days as they are, or, where the script named no original, the emptying
   the line gives and then a write. `RIGHT_AS_IT_IS = True` in its file ends the line too.
+- **Hive that `convert` misread, with nothing said, through 8.13.** Each of these now gives the
+  script's rows, and a table an older Toolbox made of one is named, with the call that makes it again:
+  - `CAST(x AS VARCHAR(10))` and `CHAR(n)`, sent as a CAST to STRING, which cuts nothing. A
+    compare sent your query the same way, so a wrong table passed it.
+  - brackets round a piece kept as Hive, as in `60 * (x DIV 60)`, sent as `60 * x DIV 60`;
+  - `NULLS FIRST` and `NULLS LAST`, left out, so another row could be kept;
+  - `LAST_VALUE(x) OVER (... ORDER BY y)` with no ROWS, which gave the whole group's last value;
+  - a number worked out in the script, such as `amount * (1 - 0.07)`, a cent off now and then, and
+    a decimal of more than 15 digits, rounded;
+  - a CASE that names one value twice, which gave what its last WHEN says, where Hive takes the
+    first;
+  - `EXCEPT ALL` and `INTERSECT ALL`, sent without their ALL.
+- **Write brackets round an Unchecked piece with an operator in it.** Hive reads its text with
+  whatever stands beside it: `60 * unchecked_column("{x} DIV 60", x=...)` multiplies first, and an
+  `unchecked_condition` with an OR lets rows past the rest of its WHERE. Your tables keep the Hive they
+  give today. `project.check()` names each one that needs the brackets, shows the Hive it sends and
+  says where they go: `"({x} DIV 60)"`.
 - **`convert` carries over what you recorded in a file it replaces.** Your `key=`,
   `does_not_add_up=`, `compression=` and the table's other settings, and your answers to its
   Decisions, are copied into the new file where they still apply. It prints what it copied, what it
@@ -336,8 +354,10 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
 - **`CURRENT_DATE` follows the Run day.** In a Loop cell, `CURRENT_DATE` and
   `CURRENT_TIMESTAMP` in a table's Hive give the day being run, as `today()` does.
 - **Conversions say what they did.** Each names every write it left out, every calculation that
-  may give other rows, and the columns that look like the Key. Hive the Toolbox can't write is
-  kept as it was, for you to read and answer `REVIEWED = True`, and the tables beside it convert.
+  may give other rows, and the columns that look like the Key. Hive the Toolbox can't write, such
+  as a NAMED_STRUCT or `grouping__id`, is kept in your script's own words, for you to read and answer
+  `REVIEWED = True`, and the tables beside it convert. Where it can't be kept, its table is left out
+  and named, with its file and line.
 - **convert fills a table by position, not by name, as Hive does.** Where an INSERT's SELECT
   names its columns in another order than the table's, each value goes where your script put it,
   and convert says which went where. Several INSERTs into one table become one write only where it
@@ -353,7 +373,13 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   held when it read them, where convert can put them in that query's `WITH`. Where it can't, as
   when the first fill adds to rows already there, convert stops and names the lines. In a copy of
   the script, put the first fill's SELECT, in brackets, where the query reads the table, or, if
-  the query should read every row, move it below the last fill. Then convert the copy.
+  the query should read every row, move it below the last fill. Then convert the copy. For a script
+  that adds rows and then takes out the repeats, convert prints what to read in the table's place:
+  its own rows and the new ones, joined with UNION ALL.
+- **A Scheduled run no longer empties a table for a variable nothing sets.** A `write()` you import
+  from a table's file is checked as `table.logic.write()` is: a `${hivevar:d}` with no value stops
+  the build. A run made before 9 prints a warning. `project.check()` also names each run that needs
+  a table whose file is gone.
 - **convert takes more of a script as it is.** A DELETE of whole Partitions, a table built under
   another name and then renamed, a Database named by a variable, as in `${hivevar:src}.orders`,
   and a view made before its table is filled all convert. It reads past ADD JAR, CREATE DATABASE

@@ -110,8 +110,9 @@ Upgrade changes only imports in those files. So does a file nothing uses: its bo
 was left, and where it is. Delete the file if you don't need it, or do what the box says.
 
 A box can also name a table you converted with an older Toolbox. Some scripts came out wrong:
-the table adds rows where its script replaces them, say, so each run doubles them. The Upgrade
-to 9 reads each script again, beside the table's file, and says what goes wrong:
+the table adds rows where its script replaces them, say, so each run doubles them, or a CAST to
+VARCHAR(10) became a CAST to STRING, which cuts nothing. The Upgrade to 9 reads each script
+again, beside the table's file, and says what goes wrong:
 
 - If the table is wrong, run the call to convert that the line gives, in the Convert Hive cell
   of admin/onboarding.ipynb. It stops before it writes over a file, and shows the answers to
@@ -119,7 +120,7 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
   where they still apply, and prints what it couldn't and where the old file is. It never
   carries over a change you made to the logic: copy that yourself.
 - Then write the table again. Making it again mends its code alone: the rows it saved stay as
-  they are until they are written again. Once `convert` has made the table again, it prints the
+  they are until they are written again. Once convert has made the table again, it prints the
   code that writes its rows again. Run that in admin/workbench.ipynb. Fill in its connection
   first:
   - If it is a Rebuilt table, one write makes it right, and any extra rows go with it.
@@ -133,6 +134,9 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
   `project.check(query)` in admin/workbench.ipynb, once its connection is filled in. It
   asks your warehouse for that order and checks them for you: a table that is right is named
   no more, and one that is wrong gets a line of its own.
+- If the line says the script isn't where it was, put the script back there, or a copy of it in
+  the scripts/ folder the line names, and run `project.check()` again. It then checks the table.
+  `RIGHT_AS_IT_IS = True` would end the line too, but for a wrong table as for a right one.
 - If the line says the table wasn't checked for another reason, compare it with its script
   yourself, then do one of the first two.
 
