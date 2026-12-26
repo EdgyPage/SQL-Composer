@@ -128,6 +128,23 @@ def test_from_admin_a_saved_table_uses_the_projects_edited_template_leaving_logi
     _check_action(project, "mart_dev.x")
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1252"])
+def test_a_template_in_another_encoding_gives_a_file_python_reads(
+        project: Path, encoding: str) -> None:
+    from sqlglot_composer.onboarding import add_table
+
+    template = project / TEMPLATE
+    names_it = "# -*- coding: cp1252 -*-\n" if encoding == "cp1252" else ""
+    text = f"{names_it}{template.read_text(encoding='utf-8')}\n# Ask Zo\u00e9.\n"
+    template.write_bytes(text.encode(encoding))
+
+    add_table("mart_dev.x")
+
+    written = (project / SAVED_FILE).read_bytes().decode("utf-8")
+    assert "# Ask Zo\u00e9." in written
+    assert "coding:" not in written and not written.startswith("\ufeff")
+
+
 def test_the_waiting_decision_lines_are_printed_with_the_file_to_edit(
         project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from sqlglot_composer.onboarding import add_table

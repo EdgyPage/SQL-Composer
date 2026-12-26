@@ -59,6 +59,21 @@ def test_a_file_you_recorded_nothing_in_is_made_again_with_no_word(
     assert "carried over" not in printed and "the file before" not in printed
 
 
+def test_a_file_in_another_encoding_is_carried_over_from_as_any_other(
+        project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture) -> None:
+    hive = "SELECT job_id, minutes FROM ops.job_events"
+    onboarding.convert("slow", hive, query=warehouse)
+    path = project / SLOW
+    text = path.read_text(encoding="utf-8").replace('"minutes": "int"', '"minutes": "bigint"')
+    path.write_bytes(f"# -*- coding: cp1252 -*-\n{text}\n# Ask Zo\u00e9.\n".encode("cp1252"))
+    capsys.readouterr()
+
+    onboarding.convert("slow", hive, query=warehouse, overwrite=dict.fromkeys(
+        [SLOW, *(SLOW.replace(".py", end) for end in (".hql", ".original.hql"))], "overwrite"))
+
+    assert "job_id" in path.read_text(encoding="utf-8")
+
+
 def test_the_logic_an_upgrade_kept_is_the_same_however_its_set_lines_are_written(
         project: Path, warehouse: StandIn, capsys: pytest.CaptureFixture) -> None:
     settings = "SET hivevar:low=10;\nSET hivevar:least=${hivevar:low};\n"

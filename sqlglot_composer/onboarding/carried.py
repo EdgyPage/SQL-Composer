@@ -19,7 +19,7 @@ from . import converting
 from .. import project, saved_tables
 from ..core.run_values import stand_ins
 from ..decision_types import TableKind, TableWrite
-from ..project_files import table_stem
+from ..project_files import python_text, table_stem
 from ..project_shared import one_line_message
 from ..running import to_hive
 from ..sql_builder.core.shared import escaped_literal, in_words, python_literal
@@ -158,7 +158,7 @@ class FileBefore:
 
 def file_before(opened: project.Project, name: str) -> FileBefore:
     """Read a table's file before it moves to admin/removed/."""
-    text = (opened.root / project.table_file_path(name)).read_text(encoding="utf-8-sig")
+    text = python_text(opened.root / project.table_file_path(name))
     try:
         table = opened.table(name)
         logic = LogicToday("", why_not="it doesn't define a Saved table")

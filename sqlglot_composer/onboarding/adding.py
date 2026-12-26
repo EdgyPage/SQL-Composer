@@ -17,7 +17,8 @@ from ..sql_builder.core.shared import (
 from ..core.tables import TABLE_NAME
 from ..decision_types import location_under
 from ..project_databases import database_name, file_format_of, location_root
-from ..project_files import is_importable, view_to_make
+from ..project_files import (is_importable, python_text, view_to_make,
+                             without_encoding_comment)
 from .files import (
     archive_replaced, files_answered_overwrite, files_to_write, project_file, project_folder,
     put_back_written_files, record_lineage, table_path, write_file,
@@ -109,7 +110,7 @@ def _saved_table_text(root: Path, name: str) -> str:
                fix="Run Project.start() in the Project's top folder to add what's missing.",
                error=FileNotFoundError)
     database, table = split_table_name(name)
-    text = template.read_text(encoding="utf-8")
+    text = without_encoding_comment(python_text(template))
     if table in project.template_names(text):
         refuse(what=f"The Saved table {name} would use the name {table} twice.",
                why=f"Your Template already uses {table}. Python needs a separate name "

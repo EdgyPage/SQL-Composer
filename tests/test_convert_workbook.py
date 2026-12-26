@@ -354,6 +354,21 @@ def test_tables_makes_a_table_per_team_using_the_values_in_the_workbook(project:
         check_preview(table, expected)
 
 
+def test_a_table_left_from_an_earlier_answer_is_named_whatever_its_files_encoding(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workbook = ROOT / "example_projects/intermediate/admin/job_hours.xlsx"
+    onboarding.convert_workbook(workbook, database="ops",
+                                filters={"PivotTable1": {"team": "tables"}})
+    left = project / DEV / "teams_pivot_data.py"
+    left.write_bytes(b"\xef\xbb\xbf" + left.read_bytes())
+    capsys.readouterr()
+
+    onboarding.convert_workbook(workbook, database="ops",
+                                filters={"PivotTable1": {"team": "fold"}})
+
+    assert "teams_pivot_data holds one value of" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("bottom, answer, table, expected", [
     # The saved TEST selection would rank job 1 first either way.
     (False, "tables", "pivot_failed", "SELECT 3 AS job_id, 30 AS sum_of_duration_mins"),

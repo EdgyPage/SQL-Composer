@@ -15,6 +15,7 @@ from ..core.refusals import refuse
 from ..sql_builder.core.shared import (escaped_literal, in_words, python_literal,
                                        split_table_name)
 from ..project import in_small_letters
+from ..project_files import python_text
 from .workbook_conversion import WorkbookFinal
 from ..sql_builder.workbooks import check
 from ..sql_builder.workbooks.pivot_hive import ConvertedPivotFilter
@@ -120,7 +121,7 @@ def _leftover_table_lines(root: Path, dev: str, finals: list[WorkbookFinal],
     lines = []
     for path in sorted((root / table_path(f"{dev}.x")).parent.glob("*.py")):
         name = f"{dev}.{path.stem}"
-        text = path.read_text(encoding="utf-8")
+        text = python_text(path)
         made_from = [final.final for final in finals
                      if text.startswith(converted_from_line(name, final_script(final)))]
         if made_from and _HOLDS_ONE_VALUE in text and name not in names:
