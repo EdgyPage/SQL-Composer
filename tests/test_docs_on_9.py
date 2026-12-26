@@ -347,7 +347,7 @@ def test_the_upgrade_pages_say_a_scheduler_finds_no_table_notebook(doc: str) -> 
 @pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
 @pytest.mark.parametrize("said", [
     "gets one box a file",
-    "each call of project in a run stops and names project.upgrade()",
+    "each call of project in a run that needs your tables stops and names project.upgrade()",
     "stops where it finds no table to write",
 ])
 def test_the_upgrade_pages_say_where_code_would_find_no_table(doc: str, said: str) -> None:

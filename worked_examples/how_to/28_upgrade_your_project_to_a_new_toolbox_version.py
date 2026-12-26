@@ -59,9 +59,8 @@ Goal: the new Toolbox in place of the old.
 - If a scheduler runs your Scheduled runs or a table's `.hql`, pause it before you delete the
   old folder. Start it again only when each box is ticked, each run has run once by hand, and
   the upgraded Project is committed. A run fails without the folder, and a box can name a line
-  that stops one. With the new folder and no Upgrade yet, each call of `project` in a run stops
-  and names `project.upgrade()`, as it would find no table there. Only `project.check()` goes
-  on.
+  that stops one. With the new folder and no Upgrade yet, each call of `project` in a run that
+  needs your tables stops and names `project.upgrade()`, as it would find no table there.
 - In the Project's folder, delete the old `sqlglot_composer` folder, copy the new one in, whole,
   and restart the kernel of each open notebook.
 

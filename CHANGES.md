@@ -156,8 +156,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   table's file, and of each table it reads, so it needs the libraries, settings and rights those
   lines use.
 - **A run stops where it would write nothing.** In a Project that has 9.0's folder and no Upgrade
-  yet, each call of `project` in a run stops and names `project.upgrade()`, but
-  `project.check()`, which says so and goes on.
+  yet, each call of `project` in a run that needs your tables stops and names
+  `project.upgrade()`.
   `project.run_tables(execute=execute)` stops where it finds no table to write.
 - **To add the loop to a run made before 8.13, follow how-to 31**, "A run made before 8.13". Your own
   `project.build_run(...)` line goes inside the loop, with its `leave_out=`, and its `run_values=`
