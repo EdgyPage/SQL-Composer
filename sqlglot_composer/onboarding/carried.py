@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from . import converting
 from .. import project, saved_tables
+from ..column_changes import SETTLED_BY
 from ..core.run_values import stand_ins
 from ..decision_types import TableKind, TableWrite
 from ..project_files import python_text, table_stem
@@ -27,8 +28,6 @@ from .scripts import MOST_OPT_OUTS
 from ..table_files import DecisionsRead, saved_table_call, values_named
 from ..upgrade_files import CONVERSION, IN_DEV
 
-# The Decision line you add to a table's file to say that it is right as it is.
-SETTLED_BY = "RIGHT_AS_IT_IS"
 # The SavedTable arguments that come from the script, so a change of yours isn't carried.
 _FROM_THE_SCRIPT = ("name", "columns", "partitioned_by")
 # The arguments that name columns: each is carried while the table still has them.

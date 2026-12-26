@@ -1315,9 +1315,9 @@ def _put_back(root: Path, change: TableChange, archive: Path) -> list[str]:
 
 # --- A Saved table's columns, beside the warehouse's ------------------------------------------
 
-# The line of yours that says a converted table is right as it is, as onboarding/carried.py
-# names it: only upgrade_driver.py may import onboarding/.
-_SETTLED_BY = "RIGHT_AS_IT_IS"
+# The Decision line you add to a table's file to say that it is right as it is. It is here, as
+# onboarding/ may import this file and only upgrade_driver.py may import onboarding/.
+SETTLED_BY = "RIGHT_AS_IT_IS"
 _WHERE = "in admin/workbench.ipynb, once its connect(...) is filled in"
 PAST_DAYS = 'the how-to "Load a table\'s past days"'
 # What drops a table and makes it as its file has it, once its Hive is seen to be built.
@@ -1386,7 +1386,7 @@ def line_of_warehouse_columns(table: saved_tables.SavedTable, held: describe.Des
     if not differences:
         return ""
     to_run = alters_to_run(table, held, differences)
-    if table._logic._file_names.get(_SETTLED_BY) is True:
+    if table._logic._file_names.get(SETTLED_BY) is True:
         has_every_name = {name.lower() for name in table._columns} <= {
             name.lower() for name in held.columns}
         if to_run is None or has_every_name:
