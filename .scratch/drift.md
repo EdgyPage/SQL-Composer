@@ -558,6 +558,10 @@ any item is open.
 - [x] D547 | 090d6b1 | docstring | Project.check's docstring (sqlglot_composer/project.py, the "each table a Toolbox before 9 converted" bullet) says the line of a table made again stays until admin/log.csv holds a write of it, "for a History table, the copy of its original that the line prints". A History table whose script names no original has no copy: its line stays until the log holds the emptying the line prints and then a write (older_rows._are_rows_mended and _what_ends_it). Say both. The same omission is in CHANGES.md's 9.0 upgrade bullet ("A History table is started afresh from the original's rows ... for a History table the copy of the original the line gives") and in the upgrade how-to's sentence under step 5 (docs/main/how_to.html and its source in worked_examples/). - fixed by 8179ff3
 - [x] D548 | 8179ff3 | standing-docs | docs/clean-branch-readme.md line 676 says project.check() names "each `.hql` older" than its table's file; it now names one only where it is also not the Hive export() would write now. Say so. The same old words are in convert's docstring (sqlglot_composer/onboarding/conversion.py line 166, "each .hql older than its .py") and in the how-to worked_examples/how_to/32_find_what_changed_a_column.py line 181 (with docs/main/how_to.html, built from it). - fixed by c053495
 - [x] D549 | 8179ff3 | docstring | sqlglot_composer/sql_builder/README.md, "An Excel workbook you already have", says Read SQL shows each result as steps and to save one press Save SQL beside it or Put it in my drawing. A workbook whose own steps SQL Builder opens (hive_panel._open_workbook, the first branch) has no Save SQL button (_show hides it with no result number), and a result with bins, a Top 10, a calculated or base item is shown as SQL alone, with no Put it in my drawing. Say both. - fixed by c053495
+- [x] D550 | 7e5c643 | change-notes | `CHANGES.md` line 470-472 (9.0, "`convert` asks for a type it can't tell") says one decimal divided by another is now a Decision line, but `convert` now works that quotient out by Hive's rules (`price / price` gives `decimal(23,13)`), asking for no type; drop the quotient from the line, or say it gets Hive's own decimal - fixed by 633760c
+- [x] D551 | ed25604 | change-notes | `CHANGES.md` line 595-598 (9.0) says `convert` no longer guesses `COALESCE(total, 0.0)` and that it "is now a Decision line", but `convert` now gives it Hive's own decimal (`tests/test_convert_values_and_types.py`, `test_a_number_typed_with_a_point_beside_a_decimal_gives_hives_decimal`); keep the Decision line for the `TRUNC` of a number alone, and say the `COALESCE` gets the decimal - fixed by 633760c
+- [x] D552 | ed25604 | docstring | `SavedTable.remove`'s docstring (`sqlglot_composer/saved_tables.py` line 816-818) says it refuses a table another table's file, a Building block or a Scheduled run imports, "or that a Scheduled run loads by name", but `files_loading` now also refuses one that another table's file or a Building block loads by name, as `CHANGES.md` says; say "imports or loads by name" for all three - fixed by 633760c
+- [x] D553 | 633760c | change-notes | `CHANGES.md` line 158-160 and how-to 28 (step 2, with `docs/main/how_to.html`) now say that before the Upgrade each call of `project` in a run stops and only `project.check()` goes on, but `project.database_settings(...)` goes on too: it reads `admin/databases.py` and checks no version (`project_databases.database_settings`); name it beside `check()`, or say each call that needs your tables stops - fixed by 60d9e1d
 
 ## Reviewed commits
 
@@ -1485,3 +1489,39 @@ any item is open.
 - 090d6b1: D547
 - 8179ff3: D548, D549
 - c053495: clean
+- 1828923: clean
+- efd686d: clean
+- 10733d3: clean
+- 536ec03: clean
+- b77edbd: clean
+- 0c08845: clean
+- bfdfb79: clean
+- 1a06902: clean
+- 0b1f4fa: clean
+- 6a2329e: clean
+- d0e291b: clean
+- 59ab0a8: clean
+- f0161ce: clean
+- ace3beb: clean
+- 9606341: clean
+- 1df9dc2: clean
+- 2c0b2cf: clean
+- e9e115e: clean
+- bc4ba69: clean
+- 31b5c60: clean
+- 64c8932: clean
+- eff4096: clean
+- f639336: clean
+- 1afab4d: clean
+- f8daa4c: clean
+- 1fb9662: clean
+- 8ec19ef: clean
+- 468b893: clean
+- ed25604: D551, D552
+- c533e6e: clean
+- 7e5c643: D550
+- 9d6451c: clean
+- d3e54ce: clean
+- 633760c: D553
+- 5dbabfb: clean
+- 60d9e1d: clean
