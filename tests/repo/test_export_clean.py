@@ -534,12 +534,78 @@ def test_how_tos_out_of_number_order_are_refused(tmp_path: Path) -> None:
 
 
 def test_the_export_ships_what_dev_committed_not_ignored_leftovers(repo: Path) -> None:
+    # In copilot/, as the Toolbox's folder has a .gitignore of its own, which ignores no .log.
     (repo / ".gitignore").write_text("*.log\n")
     git(repo, "add", ".gitignore")
     git(repo, "commit", "-q", "-m", "ignore logs")
-    (repo / "sqlglot_composer" / "run.log").write_text("left behind\n")
+    (repo / "copilot" / "run.log").write_text("left behind\n")
     export_clean.export(repo, WHEN)
-    assert "sqlglot_composer/run.log" not in git(repo, "ls-tree", "-r", "--name-only", "main")
+    assert "copilot/run.log" not in git(repo, "ls-tree", "-r", "--name-only", "main")
+
+
+# --- The Toolbox's folder in a Project's repository (toolbox-9-build ticket 91) ---------------
+
+
+@pytest.fixture
+def project_repo(clean: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A Project's repository that holds the exported Toolbox folder and a compiled file of
+    it, with nothing committed yet."""
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+    folder = tmp_path / "project"
+    shutil.copytree(clean / "sqlglot_composer", folder / "sqlglot_composer")
+    compiled = folder / "sqlglot_composer" / "__pycache__" / "admin.cpython-313.pyc"
+    compiled.parent.mkdir()
+    compiled.write_bytes(b"")
+    git(folder, "init", "-q")
+    return folder
+
+
+def clone_of(folder: Path, *add: str) -> Path:
+    """What a scheduler gets once `git add` with `add` is committed: a fresh clone."""
+    git(folder, "add", *add)
+    git(folder, "commit", "-q", "-m", "the upgraded Project")
+    clone = folder.with_name("clone_" + git(folder, "rev-list", "--count", "HEAD"))
+    git(folder.parent, "clone", "-q", str(folder), str(clone))
+    return clone
+
+
+# Lines of a data team's .gitignore, each of which leaves out a file or a folder of 9.0's.
+IGNORED = {"workbooks": "*.xlsx\n", "a folder's name": "lineage/\n",
+           "many": "*.xlsx\nlineage/\n*.md\nschedule/\ncore/\n*.txt\nLICENSE\n*.pyc\n"}
+
+
+@pytest.mark.parametrize("ignored", IGNORED.values(), ids=IGNORED)
+def test_a_line_of_a_projects_gitignore_leaves_no_file_of_the_toolbox_out_of_a_clone(
+        project_repo: Path, clean: Path, ignored: str) -> None:
+    (project_repo / ".gitignore").write_text(ignored)
+
+    clone = clone_of(project_repo, "-A")
+
+    assert export_clean.files_in(clone / "sqlglot_composer") == (
+        export_clean.files_in(clean / "sqlglot_composer"))
+    imported = export_clean.fresh_python(clone, "import sqlglot_composer")
+    assert (imported.returncode, imported.stderr) == (0, "")
+
+
+def test_a_clone_a_gitignore_left_a_file_out_of_says_how_to_commit_it(
+        project_repo: Path) -> None:
+    # Someone copied the folder without its hidden file, so the Project's own lines hold in it.
+    (project_repo / "sqlglot_composer" / ".gitignore").unlink(missing_ok=True)
+    (project_repo / ".gitignore").write_text("*.xlsx\n__pycache__/\n")
+    clone = clone_of(project_repo, "-A")
+
+    stopped = export_clean.fresh_python(clone, "import sqlglot_composer")
+
+    assert stopped.returncode != 0
+    said = " ".join(stopped.stderr.split())
+    assert "a line of your .gitignore may leave it out" in said
+    left_out = "sqlglot_composer/sql_builder/empty.xlsx"
+    assert f"git add -f {left_out}" in said
+    clone = clone_of(project_repo, "-f", left_out)
+    imported = export_clean.fresh_python(clone, "import sqlglot_composer")
+    assert (imported.returncode, imported.stderr) == (0, "")
 
 
 def test_the_export_refuses_while_main_is_checked_out_in_a_worktree(repo: Path) -> None:

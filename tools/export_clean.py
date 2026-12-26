@@ -10,7 +10,8 @@ It builds the Clean tree in a temporary folder, from what `dev` has committed:
   `version.txt` when it was exported, from which dev commit, and each file's git hash, for the
   import self-check (ADR 0013); no other file of the folder changes, so an export changes only
   the files whose content changed. `sql_builder/version.txt`, by which a copy of that folder
-  alone checks itself, lists its own files' hashes, with no time in it (ADR 0021);
+  alone checks itself, lists its own files' hashes, with no time in it (ADR 0021). The folder's
+  `.gitignore` goes too, which keeps a user's own from leaving a file of it out of their commit;
 - it copies the pages, which dev writes into `docs/main/`, into main's `docs/`, as dev holds
   them: the how-tos, the Example gallery, the Workflows overview and the Example projects page
   (Toolbox 8.7, ticket 13); and beside them, in `docs/example_projects/`, each Example

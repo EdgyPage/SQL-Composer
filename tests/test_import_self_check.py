@@ -98,8 +98,19 @@ def test_a_missing_refusals_file_still_says_what_is_missing(tmp_path: Path) -> N
         why=f"Every file of {PRODUCT} {VERSION} is needed: a missing .py file would make a "
         "part of it fail later, far from the cause.",
         fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
-        f"{VERSION} download.",
+        f"{VERSION} download. If this is a clone, a line of your .gitignore may leave it out: "
+        f"git add -f {FOLDER}/core/refusals.py",
     ) + "\n")
+
+
+def test_a_copy_without_the_folders_hidden_file_imports(tmp_path: Path) -> None:
+    """A file browser may hide .gitignore, so a copy made there can lack it: nothing in the
+    folder needs it but a commit."""
+    def without_it(copy: Path) -> None:
+        exported(copy)
+        (copy / ".gitignore").unlink(missing_ok=True)
+
+    assert import_copy(tmp_path, without_it) == ""
 
 
 def test_the_folder_holds_no_page() -> None:
