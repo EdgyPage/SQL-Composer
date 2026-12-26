@@ -1993,6 +1993,7 @@ def test_a_table_that_reads_a_file_by_the_folder_it_runs_in_is_not_said_to_be_br
     if is_run:
         run = _add_run(old, "totals", SETUP,
                        'run_execute(project.load("mart.totals").write(), execute)')
+    monkeypatch.chdir(old)
     checklist = _upgrade(old)
 
     [said] = [box for box in _boxes(checklist) if box.startswith("mart.totals ")]

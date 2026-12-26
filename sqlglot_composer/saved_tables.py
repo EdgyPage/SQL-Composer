@@ -815,7 +815,7 @@ class SavedTable(Table):
         Lineage state and say what it moved. The table in the warehouse stays as it is: drop
         it first with job_days.change(execute, drop_table=True). To bring the table back, move
         its files back. It refuses a table that another table's file, a Building block or a
-        Scheduled run imports, or that a Scheduled run loads by name, naming each."""
+        Scheduled run imports or loads by name, naming each."""
         file = self._logic.file_path()
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()

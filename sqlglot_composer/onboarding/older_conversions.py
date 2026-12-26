@@ -5,9 +5,11 @@ adds where the script replaces, puts a value in another column, or has lost a pi
 such as the length of a CAST to VARCHAR(10). The Upgrade to 9 keeps each
 batch's record and scripts in admin/removed/. `lines_to_settle` reads each script again as
 `convert` reads one now, and names each table whose file still does what the older Conversion
-got wrong. It reads files alone, and sends nothing, but for one thing: given your `query`, as
-project.check(query) gives it, it asks for the columns of each table whose order no script says,
-with DESCRIBE, and keeps the answers beside the batches in admin/removed/, so it asks once.
+got wrong. It reads files alone, and sends nothing, unless it is given your `query`, as
+project.check(query) gives it. Then it asks, with DESCRIBE, for the columns of each original
+whose order or types no script says, and keeps those answers beside the batches in
+admin/removed/, so it asks once. It asks for those of each converted table each time, to hold
+them beside its file's.
 
 Three things are compared: what the script does (`script_events`), what the older Conversion
 made of it, which it kept as `in_dev.hql`, and what the table's file does today. Where the file

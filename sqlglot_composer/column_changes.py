@@ -1159,7 +1159,8 @@ class ColumnChange:
         if not progress.days:
             _check_days(root, progress, selected)
         # A Decision must be answered before any warehouse call. Until then only the file
-        # that needs the answer changes, so a Scheduled run still writes the old columns.
+        # that needs the answer changes: a Scheduled run that writes its table stops, and one
+        # that writes the others still writes the old columns.
         if progress.open_decisions(root):
             if not progress.days:
                 self._record_request(selected)

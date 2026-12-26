@@ -120,7 +120,8 @@ class Unconvertible(Exception):
 class CantBeWritten(Exception):
     """A statement sqlglot reads and can't write again as Hive, such as one with a
     NAMED_STRUCT; the message says what in it. A Conversion keeps it in its script's own words
-    (OwnWords), so it never reaches the user, as Unconvertible doesn't."""
+    (OwnWords) where it can. Where it can't, as for several writes stacked in one, it leaves
+    the table out or stops, and gives this message."""
 
 
 class ConversionRefused(Exception):

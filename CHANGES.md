@@ -156,7 +156,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   table's file, and of each table it reads, so it needs the libraries, settings and rights those
   lines use.
 - **A run stops where it would write nothing.** In a Project that has 9.0's folder and no Upgrade
-  yet, each call of `project` in a run stops and names `project.upgrade()`.
+  yet, each call of `project` in a run stops and names `project.upgrade()`, but
+  `project.check()`, which says so and goes on.
   `project.run_tables(execute=execute)` stops where it finds no table to write.
 - **To add the loop to a run made before 8.13, follow how-to 31**, "A run made before 8.13". Your own
   `project.build_run(...)` line goes inside the loop, with its `leave_out=`, and its `run_values=`
@@ -467,9 +468,9 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   gave `price * rate`, of two `decimal(10,2)` columns, a `decimal(10,2)`, which rounds the
   amounts. It is now a `decimal(21,4)`, and `price + rate` a `decimal(11,2)`, as Hive 3 makes
   them.
-- **Fixed: `convert` asks for a type it can't tell.** One date less another was a `date`, and
-  one decimal divided by another a `decimal` of the first one's size. Each is now a Decision
-  line. `COALESCE(SUM(price), 0)` of a decimal was an `int`, which drops the cents.
+- **Fixed: `convert` asks for a type it can't tell.** One date less another was a `date`, and is now
+  a Decision line. One decimal divided by another was a `decimal` of the first one's size, and has
+  the one Hive gives it now, such as `decimal(23,13)` for two `decimal(10,2)`. `COALESCE(SUM(price), 0)` of a decimal was an `int`, which drops the cents.
 - **Table files already written keep their types.** If a table you converted before holds a
   product, a sum or a difference of decimals, or a `COALESCE(SUM(...), 0)` of one, look at that
   column's type in its file. `table.change(execute, retype=...)` changes it; then write the
@@ -594,8 +595,9 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   beat 10. It now has a Decision line of its own, or the type DESCRIBE gives.
 - **Fixed: `convert` no longer guesses the type of a `TRUNC` of a number, or of a decimal beside
   a number typed with a point.** It gave `TRUNC(price, 1)` a `string` in a query kept whole, and
-  `COALESCE(total, 0.0)` a `double`, which cuts a large total: Hive reads 0.0 as a decimal. Each
-  is now a Decision line. `fill_null`, `if_else` and `first_match` tell no type there either. A
+  `COALESCE(total, 0.0)` a `double`, which cuts a large total: Hive reads 0.0 as a decimal. The first
+  is now a Decision line, and the second the total's own `decimal`. In code you write, `fill_null`,
+  `if_else` and `first_match` tell no type there. A
   `CAST(... AS DECIMAL)` in a query kept whole is a `decimal(10,0)`, where `convert` stopped.
 - **Fixed: `convert` reads SET lines as Hive does.** `SET hive.exec.parallel;`, which only shows
   a value, no longer empties it, and a folder such as `/data/*/part` no longer stops `convert`.

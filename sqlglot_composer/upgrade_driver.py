@@ -230,7 +230,8 @@ def older_conversion_lines(root: Path, tables: list[Table],
                            ) -> tuple[list[str], int]:
     """What to say of these tables that a Toolbox before 9 converted into something else than
     their scripts, or that can't be checked against them, until you settle each, and how many
-    they are. Given `query`, it asks for what no script says, the order of a table's columns.
+    they are. Given `query`, it asks for what no script says, such as the order and the types of
+    a table's columns.
     Only a Project this Upgrade carried to 9 holds what they were converted from, or a log
     that says one was made again. In any other, `query` still says whether each converted
     table has its file's columns."""

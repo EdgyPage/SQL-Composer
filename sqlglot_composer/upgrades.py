@@ -359,8 +359,8 @@ class Upgrade:
             lines += [f"- {said}" for said in self.about_runs]
         lines += ["", "## For you to do", ""]
         if self.boxes:
-            lines += ["No mark is in the files below: each is as it was, in its place or, "
-                      "where its line says so, in admin/removed/. Count "
+            lines += ["The Upgrade left no mark in the files below. Where a line says so, its "
+                      "file is in admin/removed/. Count "
                       "notebook cells from 1, including text cells. Do what a line says, or "
                       "nothing if it is right as it is, then tick its box by writing [x] for "
                       "[ ].", ""]

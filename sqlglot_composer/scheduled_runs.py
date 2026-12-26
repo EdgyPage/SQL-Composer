@@ -628,8 +628,9 @@ _MADE_BY_CHANGE = ("admin.add_columns(", "admin.change_column(", "admin.drop_tab
 
 def _check_changes_no_table(steps: list[RunStep], settings: dict[str, SessionSettings],
                             call: str) -> None:
-    """Refuse an Admin statement that changes a table itself, from the run, an added write or a
-    table's settings. Any other, such as drop_partitions, is a nightly step like a write."""
+    """Refuse an Admin statement that a Saved table's change() sends and records, one that adds
+    or changes a column or drops the table, from the run, an added write or a table's settings.
+    Any other, such as drop_partitions, is a nightly step like a write."""
     statements = [step.statement for step in steps]
     for statement in statements + list(settings.values()):
         admin_call = getattr(statement, "_admin_call", None) or ""
