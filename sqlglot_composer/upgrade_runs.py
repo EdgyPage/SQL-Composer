@@ -56,6 +56,8 @@ _LAYOUT_CHANGED = (
     "keep it out of any pattern. To name each table of {database}, those you only read too, "
     "with root as your Project's folder: [f\"{database}.{{path.stem}}\" for path in "
     "(root / \"tables/{database}\").glob(\"*.py\")]")
+# The calls pandas keeps an .h5 file with, through PyTables.
+_KEEPS_AN_H5_FILE = ("HDFStore", "read_hdf", "to_hdf")
 # A call to the Project's connect, before which no table's file can ask the warehouse.
 _CONNECTS = re.compile(r"^\s*(?:\w+\.)?connect\(", re.MULTILINE)
 _NOT_READ = ("the Upgrade couldn't read this as Python, so it left it as it is. Change by "
@@ -67,9 +69,9 @@ _NEVER_FILLED_IN = ("this was never filled in, as its {name} says, so the Upgrad
 class Moved(NamedTuple):
     """Where the step to 9 puts what a run may name: each table by its old file's name, such as
     mart_dev__job_days; each new table file's text, by its path, and each Building block's that
-    changes; the new path of each file that keeps its contents; each file it archives; each
-    table that already couldn't be imported; and each table, by its name, and Building block, by
-    its path, that asked the closed warehouse as it was imported."""
+    changes; the new path of each file that keeps its contents; each file it archives; the file
+    of each table that already couldn't be imported; and the file of each table and Building
+    block that asked the closed warehouse as it was imported."""
 
     tables: dict[str, str]
     table_texts: dict[str, str]
@@ -202,7 +204,7 @@ def _module_import(module: str, local: str, moved: Moved, root: Path) -> str | N
     """What gives `local` what the module references.<module> was: a table's file, or a
     Database's tables. None for a file of the user's own, which stays."""
     if module in moved.tables:
-        return f"import tables.{moved.tables[module]} as {local}"
+        return f"import {upgrade_tables.table_module(moved.tables[module])} as {local}"
     reference = root / REFERENCE.shown(module)
     if reference.is_file() and is_database_module(reference):
         # An underscore keeps the name out of what a setup file gives with a star import.
@@ -223,13 +225,14 @@ def _from_module(node: ast.ImportFrom, words: set[str], moved: Moved, root: Path
         given = ", ".join(ast.unparse(alias) for alias in node.names)
         if is_star:
             given = ", ".join(_names_given_by_star(module, moved, root))
-        return [f"from tables.{moved.tables[module]} import {given}"]
+        return [f"from {upgrade_tables.table_module(moved.tables[module])} import {given}"]
     tables = [(alias.name, ast.unparse(alias)) for alias in node.names]
     if is_star:
         tables = [(table, table) for table in _tables_named(module, words, moved)]
     if not all(f"{module}.{table}" in moved.tables.values() for table, _ in tables):
         return None
-    return [f"from tables.{module}.{table} import {given}" for table, given in tables]
+    return [f"from {upgrade_tables.table_module(f'{module}.{table}')} import {given}"
+            for table, given in tables]
 
 
 def _in_place_of(node: ast.Import | ast.ImportFrom, words: set[str], moved: Moved, root: Path
@@ -295,11 +298,15 @@ class _Boxes:
         self.file = file
         self.moved = moved
         self.root = root
-        self.tables = {name.lower() for name in moved.tables.values()}
+        # The file of each table, by its name in small letters.
+        self.tables = {project.in_small_letters(name): project.table_file_path(name)
+                       for name in moved.tables.values()}
         trees = [code.tree for code in file.code if code.tree is not None]
         self.imports = upgrade_tables.ProjectImports(trees)
         bound = [upgrade_tables.binding_name(node)
                  for node in ast.walk(ast.Module(trees, []))]
+        self.defined = {node.name for node in ast.walk(ast.Module(trees, []))
+                        if isinstance(node, ast.FunctionDef)}
         if "project" not in bound:
             # A setup file the notebook runs or imports gives it, if anything does.
             self.imports.modules.add("project")
@@ -354,7 +361,7 @@ class _Boxes:
             database = split_table_name(name)[0]
             start = re.escape(stem[:len(database)])
             if re.search(rf"(?<![\w.]){start}__(?:(?!\w)|\w*[*?\[{{%$(])", text):
-                return database
+                return _database_folder(name)
         return ""
 
     def _example_database(self) -> str:
@@ -363,7 +370,7 @@ class _Boxes:
         for path, text in self.moved.table_texts.items():
             if "\ndef write(" in text:
                 return Path(path).parent.name
-        return split_table_name(next(iter(self.moved.tables.values())))[0]
+        return _database_folder(next(iter(self.moved.tables.values())))
 
     def _moved_file_in(self, text: str, code: str) -> str | None:
         """Where a file that `text`, a piece of `code`, names is in 9; None when it names none
@@ -372,7 +379,8 @@ class _Boxes:
                                        self.root):
             return None
         for stem, name in self.moved.tables.items():
-            if re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", text):
+            if re.search(rf"(?<!\w){re.escape(stem)}(?!\w)", text) and (
+                    not self._names_a_kept_file(text, stem)):
                 file = project.table_file_path(name)
                 hive_file = Path(file).with_suffix(".hql").as_posix()
                 is_carried = hive_file in self.moved.carried.values()
@@ -390,36 +398,58 @@ class _Boxes:
                         "says what takes its place")
         return None
 
+    def _names_a_kept_file(self, text: str, stem: str) -> bool:
+        """Whether a text names a file of yours that stays in a table's old folder, such as
+        tables/mart__job_day/regions.csv, or its module, tables.mart__job_day.regions."""
+        gone = {*self.moved.archived, *self.moved.carried}
+        for path in files_under(self.root / "tables" / stem):
+            names_it = re.search(
+                rf"(?<!\w){re.escape(stem)}[/\\.]{re.escape(path.stem)}(?!\w)", text)
+            if names_it and path.relative_to(self.root).as_posix() not in gone:
+                return True
+        return False
+
     def _what_9_lacks(self, node: ast.AST) -> str | None:
         """What to do about an import, or a call on the Project, that has nothing in 9."""
         if isinstance(node, ast.Attribute):
             action = self.imports.action(node)
             if action is not None and not is_kept(action):
                 return upgrade_tables.missing_action_mark(action)
-        if isinstance(node, ast.Call) and self.imports.action(node.func) in (
-                "load", "table_reference"):
-            name = upgrade_tables.fixed_table_name(node)
-            if name is not None and name.lower() not in self.tables:
-                return (f"the Project has no table {name}, so this line stopped the run in 8.x "
-                        "too. Delete the run if you no longer need it, or take the line out")
+        name = self._table_name_called_for(node)
+        if name is not None and project.in_small_letters(name) not in self.tables:
+            return (f"the Project has no table {name}, so this line stopped the run in 8.x "
+                    "too. Delete the run if you no longer need it, or take the line out")
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             if _reads_a_module_named_tables(node):
                 return ("in 9 `tables` is the Project's own folder of tables, which hides "
                         "another module of that name. Rename yours, and this import")
             return names_9_lacks(node)
+        if isinstance(node, ast.Call) and function_called(node) in _KEEPS_AN_H5_FILE and (
+                function_called(node) not in self.defined):
+            return ("pandas keeps an .h5 file with PyTables, whose module is named tables, and "
+                    "in 9 this run finds the Project's folder of tables by that name, so this "
+                    "line stops. Move it to a script that doesn't have the Project on its path")
         return None
 
     def _imports_that_may_stop(self) -> list[tuple[int | None, int, str | None]]:
-        """Each import of a table whose file may not import where its Table reference did, as
-        its logic is in the same file in 9 and runs too."""
+        """Each import of a table, and each project.load(...) or project.table_reference(...),
+        whose file may not import where its Table reference did, as its logic is in the same
+        file in 9 and runs too. A load in a function runs when the function is called, which
+        may be below the connection, and one in a file with no connect(...) may find it open."""
         found = []
         is_connected = False
+        opens_it_here = any(_CONNECTS.search(code.text) for code in self.file.code)
         for code in self.file.code:
             connects = _CONNECTS.search(code.text)
             line_of_connect = 0
             if connects is not None:
                 line_of_connect = code.text.count("\n", 0, connects.start()) + 1
+            run_in_place = set()
+            if code.tree is not None and opens_it_here:
+                run_in_place = set(upgrade_tables.nodes_outside_functions(code.tree))
             for node in code.nodes:
+                if self._table_file_called_for(node) and node not in run_in_place:
+                    continue
                 line = node_line(node)
                 is_below = is_connected or 0 < line_of_connect < line
                 why = self._why_it_may_stop(node, is_below)
@@ -430,9 +460,11 @@ class _Boxes:
         return found
 
     def _why_it_may_stop(self, node: ast.AST, is_connected: bool) -> str | None:
-        """Why the import of a table may stop the run, and what to do about it; None for any
-        other code."""
+        """Why the import of a table, or the call for its Table reference, may stop the run, and
+        what to do about it; None for any other code."""
         file = _file_imported(node)
+        if isinstance(node, ast.Call) and self.imports.action(node.func) == "table_reference":
+            file = self._table_file_called_for(node)
         text = self.moved.table_texts.get(file, "")
         if not text:
             return None
@@ -441,35 +473,49 @@ class _Boxes:
             gone = [alias.name for alias in node.names if alias.name not in given]
             if gone:
                 return f"{file} has no {in_words(gone)} in 9. Take it out of this line"
-        name = ".".join(Path(file).with_suffix("").parts[1:])
-        asks = _asks_the_warehouse(text) or name in self.moved.asks_on_import
+        asks = _asks_the_warehouse(text) or file in self.moved.asks_on_import
         if asks and not is_connected:
             return (f"{file} may ask the warehouse as it is imported. Move this line below the "
                     "line that calls connect(...)")
-        if name not in self.moved.broken:
+        if file not in self.moved.broken:
             return None
         if asks:
             return (f"{file} holds the table's logic too, which the Upgrade couldn't import "
                     "with the warehouse closed. Run this line once, after connect(...), to see "
                     "that it works")
+        name = ".".join(Path(file).with_suffix("").parts[1:])
         return (f"{name}'s logic already couldn't be imported before the Upgrade. In 9 it is "
                 f"in the table's own file, {file}, so this line stops the run until you mend "
                 "it")
 
     def _why_what_it_reads_may_stop(self, node: ast.AST) -> str | None:
-        """What to do about an import above the connection that runs, through what the file it
-        reads imports, a file that asks the warehouse as it is imported; None for any other
-        code. A table that was broken before needs no box here: the Upgrade stops where a file
-        that worked reads one."""
-        modules = _modules_in_an_import(node)
+        """What to do about an import, or a project.load(...), above the connection that runs,
+        through what the file it reads imports, a file that asks the warehouse as it is
+        imported; None for any other code. A table that was broken before needs no box here: the
+        Upgrade stops where a file that worked reads one."""
+        modules, kind = _modules_in_an_import(node), "import"
+        table_file = self._table_file_called_for(node)
+        if table_file:  # 8.x's load ran the table's own logic too
+            modules, kind = _modules_imported(self._text_of(table_file)), "call"
         for module in modules:  # each file's own imports are added as it is read
             file = f"{module.replace('.', '/')}.py"
-            # A table is there by its name, and a Building block by its path.
-            if {module.removeprefix("tables."), file} & self.moved.asks_on_import:
-                return (f"this import runs {file} too, which asks the warehouse as it is "
+            if file in self.moved.asks_on_import:
+                return (f"this {kind} runs {file} too, which asks the warehouse as it is "
                         "imported. Move this line below the line that calls connect(...)")
             imported = _modules_imported(self._text_of(file))
             modules += [each for each in imported if each not in modules]
+        return None
+
+    def _table_file_called_for(self, node: ast.AST) -> str:
+        """The file of the table a project.load(...) or project.table_reference(...) names; ""
+        for any other code."""
+        name = self._table_name_called_for(node)
+        return "" if name is None else self.tables.get(project.in_small_letters(name), "")
+
+    def _table_name_called_for(self, node: ast.AST) -> str | None:
+        if isinstance(node, ast.Call) and self.imports.action(node.func) in (
+                "load", "table_reference"):
+            return upgrade_tables.fixed_table_name(node)
         return None
 
     def _text_of(self, file: str) -> str:
@@ -483,6 +529,11 @@ class _Boxes:
             return ""
         block = read_python(path)
         return "" if block is None else block.text
+
+
+def _database_folder(name: str) -> str:
+    """The folder of a table's Database in tables/, such as ops for OPS.jobs."""
+    return Path(project.table_file_path(name)).parent.name
 
 
 def _asks_the_warehouse(text: str) -> bool:
@@ -594,6 +645,16 @@ def _words_python_doesnt_read(code: _Code) -> Iterator[tuple[int, str]]:
             # In SQL, references.jobs is a table of a database of that name.
             if not is_other_language or "/" in word or "\\" in word:
                 yield number, word
+
+
+def names_a_table_folder(text: str, stem: str) -> bool:
+    """Whether a text of code, in a string or an import, names the Table folder 8.x kept a
+    table in, such as mart__job_day in Path("tables/mart__job_day/regions.csv"), and not the
+    table's file in references/."""
+    code = _Code(None, text, _tree_of(text))
+    named = [name for _, name in (*_texts_that_name_files(code), *_modules_with_lines(code))]
+    folder = re.compile(rf"(?<!\w)(?<!references[./\\]){re.escape(stem)}(?!\w)")
+    return any(folder.search(name) for name in named)
 
 
 def lines_on_the_old_layout(relative: str, texts: list[str], moved: Moved, root: Path
@@ -840,7 +901,8 @@ def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> N
         if given_again:
             set_in_the_file.append(
                 f" The logic of {name} no longer reads the {in_words(given_again)} a cell "
-                f"sets: in the run, write `import tables.{name} as logic` first, and "
+                f"sets: in the run, write `import {upgrade_tables.table_module(name)} as "
+                "logic` first, and "
                 f"`logic.{given_again[0]} = ...` in place of `{given_again[0]} = ...`.")
         if saving:
             python_steps.append(name)
@@ -884,7 +946,7 @@ def _import_for_cells(notebook: Path, numbers: list[int], name: str, table_text:
         imports.append(f"`from {_TOOLBOX} import project`")
     if used & names_in_its_file:
         given = ", ".join(sorted(used & names_in_its_file))
-        imports.append(f"`from tables.{name} import {given}`")
+        imports.append(f"`from {upgrade_tables.table_module(name)} import {given}`")
     return f", and needs {in_words(imports)}" if imports else ""
 
 

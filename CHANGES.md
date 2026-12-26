@@ -76,6 +76,19 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **A table of yours whose name Python can't import, such as `mart.2024_fails`, stays behind**
   where nothing that works reads it: its files go to `admin/removed/`, nothing in 9 writes it, and
   a box says how to have it in 9 under another name. The table in your warehouse is as it was.
+- **A converted table that never worked stops nothing.** Where 8.10's `convert` gave one name two
+  meanings, so that `create()` and `write()` were both refused, and nothing that works reads the
+  table, its files go to `admin/removed/`, with a box that says how to have it in 9.0.
+- **A Database's folder is in small letters**, and so is each import of it: a table you typed as
+  `OPS.jobs` is `tables/ops/jobs.py`, beside `ops`'s others. The name in `Table("OPS.jobs", ...)`
+  stays as you wrote it, and so does your Hive. Two spellings of one Database stopped the Upgrade on
+  Windows.
+- **A file of yours kept beside an old Table notebook** gets a box that names what still reads it:
+  leave it there, or change that line too.
+- **The Project's folder now takes the module name `tables`**, which is PyTables' own too. If PyTables
+  is installed, as with Anaconda, put the Project first with `sys.path.insert(0, ...)` in each run,
+  and save `.h5` files in a script that doesn't have the Project on its path. A run that saves one
+  gets a box.
 - **If a scheduler runs a table's `.hql` by its path, change the path there.** Each is beside its
   table's file now. One box in the checklist lists every old path with its new one. If it finds
   them by a pattern, such as `tables/*/*.hql`, keep each `<table>.original.hql` out of it. A
@@ -118,6 +131,15 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **A run stops where it would write nothing.** In a Project that has 9.0's folder and no Upgrade
   yet, each call of `project` in a run stops and names `project.upgrade()`.
   `project.run_tables(execute=execute)` stops where it finds no table to write.
+- **To add the loop to a run made before 8.13, follow how-to 31**, "A run made before 8.13". Your own
+  `project.build_run(...)` line goes inside the loop, with its `run_values=` and `leave_out=`. The loop
+  moves only the Toolbox's `today()`: the checklist names each table's file and Building block that
+  calls `datetime.date.today()` or `datetime.now()`, to change first.
+- **An action on a folder that isn't a Project's writes nothing there.** `Project(".")` in a notebook
+  in `admin/` made a second log in `admin/admin/`, and from then on a notebook a scheduler runs in
+  `admin/` found no table. Each action that writes a file now stops, and names `Project("..")`.
+- **`project.check()` says so where `admin/project_version.txt` gives no version**, in a Project 8.x
+  wrote. It said that there was nothing to do.
 - **A line of your `.gitignore`, such as `*.xlsx`, leaves no file of the Toolbox out of a commit.**
   `sqlglot_composer/` has a `.gitignore` of its own that sees to it, so copy the folder in whole, that
   file too.

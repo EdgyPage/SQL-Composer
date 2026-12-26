@@ -2,7 +2,8 @@
 
 Toolbox 9's ticket 36. The user runs it once, on a real Project, so nothing may go missing
 without a word: an Upgrade killed partway is put back first, each table is imported before 9.0
-is recorded, and whatever code of the user's the Upgrade can't carry over is marked.
+is recorded, and whatever code of the user's the Upgrade can't carry over is marked. Opened from
+the wrong folder, or with no version it can read, it says so (ticket 93).
 """
 
 from __future__ import annotations
@@ -658,6 +659,78 @@ def test_check_says_a_project_not_upgraded_to_9_yet_is_behind(
     assert not report.ok
     assert version in str(report)
     assert "project.upgrade()" in str(report)
+
+
+# What is left of admin/project_version.txt, after a slip or a merge in Git; None for no file.
+VERSIONS_IT_CANT_READ = {
+    "missing": None, "empty": "", "mistyped": "v8.10\n",
+    "a Git conflict": f"<<<<<<< HEAD\n8.10\n=======\n8.11\n{'>' * 7} dana\n",
+}
+
+
+@pytest.mark.parametrize("text", VERSIONS_IT_CANT_READ.values(), ids=VERSIONS_IT_CANT_READ)
+def test_check_says_a_project_of_8_with_no_version_it_can_read_needs_one(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str | None) -> None:
+    copy = shutil.copytree(upgrading.UPGRADE_FROM / "8.10" / "starter", tmp_path / "older")
+    version_file = copy / "admin/project_version.txt"
+    whole = version_file.read_bytes()
+    version_file.unlink()
+    if text is not None:
+        version_file.write_text(text, encoding="utf-8")
+
+    report = project.Project(copy).check()
+
+    assert not report.ok
+    said = str(report)
+    assert "Nothing to do" not in said
+    [line] = [line for line in report.lines if "admin/project_version.txt" in line]
+    assert "8.x" in line
+    assert "project.upgrade()" in line
+    # Where to find the version to write. A guessed one could make the Upgrade skip a step.
+    assert "admin/admin_log.md" in line
+
+    version_file.write_bytes(whole)
+    upgrading._upgrade_with_9(copy, monkeypatch)
+    assert names_of_tables_that_open(copy) == STARTER_TABLES
+
+
+def test_check_asks_no_version_of_a_project_9_made(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    project.start()
+    (tmp_path / "admin/project_version.txt").unlink()
+    assert project.Project(tmp_path).check().ok
+
+
+# --- Opened from the wrong folder (ticket 93) -------------------------------------------------
+
+
+def test_an_upgrade_of_a_folder_that_is_no_projects_says_which_to_open(
+        an_8_10_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The change notes' own cell, Project("."), in a notebook in admin/.
+    monkeypatch.chdir(an_8_10_project / "admin")
+    before = files_outside(an_8_10_project)
+    with pytest.raises(ValueError, match="isn't a Project's folder") as refused:
+        sqlglot_composer.Project(".").upgrade()
+    assert 'Project("..")' in str(refused.value)
+    assert "backup" not in str(refused.value)
+    assert files_outside(an_8_10_project) == before
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    with project_on_the_path(an_8_10_project.parent, PROJECT_MODULES):
+        sqlglot_composer.Project("..").upgrade()
+    assert upgrades.project_version(an_8_10_project) == "9.0"
+
+
+def test_a_project_with_no_saved_table_and_no_tables_folder_still_upgrades(
+        an_8_10_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Git keeps no empty folder, so a clone of a Project that only reads tables has no tables/.
+    shutil.rmtree(an_8_10_project / "tables")
+    shutil.rmtree(an_8_10_project / "scheduled_runs")
+    for reference in an_8_10_project.glob("references/mart*.py"):
+        reference.unlink()
+    upgrading._upgrade_with_9(an_8_10_project, monkeypatch)
+    assert upgrades.project_version(an_8_10_project) == "9.0"
 
 
 def test_the_upgrade_notebook_of_8_10_upgrades_its_project_to_9(

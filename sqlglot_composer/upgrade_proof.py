@@ -419,7 +419,7 @@ def _needs_the_logic_of(tables: Iterable[str], error: BaseException | None) -> b
         missing_from = error.name
     else:
         missing_from = getattr(getattr(error, "obj", None), "__name__", None)
-    return missing_from in [f"tables.{name}" for name in tables]
+    return missing_from in map(upgrade_tables.table_module, tables)
 
 
 def _given_by_new_file(root: Path, name: str, day: datetime.date,
@@ -434,7 +434,7 @@ def _given_by_new_file(root: Path, name: str, day: datetime.date,
         file = root / project.table_file_path(name)
         try:
             project.Project(root).table(name)
-            names = vars(sys.modules[f"tables.{name}"])
+            names = vars(sys.modules[upgrade_tables.table_module(name)])
         except (Exception, SystemExit) as error:  # noqa: BLE001 - the driver says it
             return TableGiven({}, {}, set(), error)
         in_scope = _PYTHONS_OWN | names
@@ -473,10 +473,13 @@ def _statement_text(given: object) -> str:
 
 def _module_in_both(name: str) -> str:
     """A module's name as both layouts share it: mart.job_day for logic of mart.job_day,
-    references.mart__job_day and tables.mart.job_day."""
+    references.mart__job_day and tables.mart.job_day, and for each with MART in place of
+    mart."""
+    from . import project
+
     for start in (project_files.LOGIC_OF, "references.", "tables."):
         if name.startswith(start):
-            return name.removeprefix(start).replace("__", ".")
+            return project.in_small_letters(name.removeprefix(start).replace("__", "."))
     return name
 
 
@@ -625,6 +628,13 @@ def was_broken(old: BaseException | None) -> bool:
     missing = old.name if isinstance(old, ImportError) else getattr(module, "__name__", "")
     is_the_toolboxs = isinstance(old, ImportError) or isinstance(module, ModuleType)
     return not (is_the_toolboxs and str(missing).split(".")[0] == __package__)
+
+
+def never_built(given: TableGiven) -> bool:
+    """Whether a table's create() and its write() both stopped in 8.x too, so it was never made
+    or written: what stopped each isn't the closed warehouse."""
+    stops = [given.hive.get(function) for function in ("create", "write")]
+    return all(isinstance(stop, BaseException) and was_broken(stop) for stop in stops)
 
 
 def _lines_apart(old: str, new: str) -> tuple[str, str]:

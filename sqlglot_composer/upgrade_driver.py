@@ -22,8 +22,10 @@ from .sql_builder.core.shared import counted, in_words, shortened, singular_or_p
 from .core.tables import Table
 from .notebooks import write_notebook
 from .project_databases import DATABASES, DATABASES_TEXT
-from .project_files import file_text, working_folder
-from .project_log import ROWS_FROM_BEFORE, logged_rows, project_on_either_layout
+from .project_files import REGISTRY, file_text, working_folder
+from .project_log import (
+    ROWS_FROM_BEFORE, check_is_a_projects_folder, logged_rows, project_on_either_layout,
+)
 from .project_shared import ProjectReport, log_call, this_toolbox_version
 from .upgrade_files import SENT_HEADER
 from .upgrade_notebooks import (
@@ -146,6 +148,8 @@ def _run_the_steps(root: Path, call: str, start_from: str, versions: list[str],
                                  if isinstance(given.stopped, NameError)}
             step.never_worked = {name for name, given in check.before.items()
                                  if upgrade_proof.was_broken(given.stopped)}
+            step.never_built = {name for name, given in check.before.items()
+                                if upgrade_proof.never_built(given)}
             step.asks_on_import = {name for name, given in check.before.items()
                                    if upgrade_proof.uses_the_warehouse(given.stopped)}
         upgrades.STEPS[version](step)
@@ -326,7 +330,9 @@ def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | N
             said += (" Its old files built without the warehouse, so its Hive is to be read "
                      f"once: {upgrade_proof.call_that_prints_hive(name)}.")
         return f"{said} {problem}"
-    return f"{name} didn't work before the Upgrade either, so it is yours to fix. {problem}"
+    return (f"{name} couldn't be imported from the Project's folder, before the Upgrade or "
+            "after, so its Hive wasn't compared. If its runs worked, they may still: run one "
+            f"once. {problem}")
 
 
 def _refuse_stopped_tables(step: upgrades.Upgrade, stopped: dict[str, BaseException]
@@ -405,6 +411,7 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
     """The recorded version, if this Toolbox can carry the Project on from there."""
     have = upgrades.project_version(root)
     if have is None:
+        check_is_a_projects_folder(root, holds="admin")
         refuse(
             what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version.",
             why=f"An Upgrade needs a recorded version from {upgrades.FIRST_UPGRADABLE} on "
@@ -512,11 +519,12 @@ def _how_to_upgrade(root: Path, have: str, toolbox: str) -> str:
 
 def other_version_line(root: Path) -> str | None:
     """What check() says of a Project another version of the Toolbox last wrote: after an
-    older one, the call that upgrades it; after a newer one, which folder to copy in. None
-    when the versions match, or the Project's can't be told."""
+    older one, the call that upgrades it; after a newer one, which folder to copy in; and in a
+    Project of 8.x whose version can't be told, where to find it. None when the versions match,
+    or 9 made the Project and its version can't be told."""
     apart = _versions_apart(root)
     if apart is None:
-        return None
+        return _no_version_line(root)
     have, toolbox = apart
     if upgrades.is_older(toolbox, than=have):
         return (f"The Project was last written by Toolbox {have}, newer than this Toolbox, "
@@ -525,6 +533,20 @@ def other_version_line(root: Path) -> str | None:
         return before_8_10_line(root)
     return (f"The Project was last written by Toolbox {have}, and this Toolbox is {toolbox}. "
             f"{_how_to_upgrade(root, have, toolbox)}")
+
+
+def _no_version_line(root: Path) -> str | None:
+    """What check() says of a Project of 8.x whose version file gives no version; None for any
+    other."""
+    have = upgrades.project_version(root)
+    if not (root / REGISTRY).is_file() or (have is not None and upgrades.is_version(have)):
+        return None
+    return (f"An 8.x Toolbox wrote this Project, and {upgrades.PROJECT_VERSION.as_posix()} "
+            "gives no Toolbox version, which project.upgrade() needs. Write on its first line "
+            "the version the last project.upgrade() entry in admin/admin_log.md names, or, "
+            "with none there, the one you started the Project with. Then run "
+            "project.upgrade(). "
+            "Don't guess: a guessed version could make the Upgrade skip a step.")
 
 
 def warn_if_another_version_wrote_it() -> None:

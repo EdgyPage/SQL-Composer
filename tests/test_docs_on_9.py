@@ -356,3 +356,28 @@ def test_the_change_notes_say_which_run_tables_notebook_stays() -> None:
     [item] = [item for item in schedulers_words("CHANGES.md")
               if "admin/run_tables.ipynb stays" in item]
     assert "run_execute" in item
+
+
+# Where the Upgrade stopped for nothing, or its words misled (ticket 93). The checklist says the
+# first of these in the same words, as tests/test_older_runs.py holds.
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+@pytest.mark.parametrize("said", [
+    "The Project's folder now takes the module name tables",
+    "sys.path.insert(0, ...)",
+])
+def test_the_upgrade_pages_say_how_a_run_works_beside_pytables(doc: str, said: str) -> None:
+    assert said in upgrade_words(doc)
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+def test_the_upgrade_pages_say_a_databases_folder_is_in_small_letters(doc: str) -> None:
+    # tables/ops/, for a table 8.x had as references/OPS__jobs.py.
+    assert "small letters" in upgrade_words(doc)
+
+
+def test_the_upgrade_how_to_says_where_to_find_a_version_that_is_gone() -> None:
+    page = how_to_page.docstring_of(UPGRADE_HOW_TO)
+    mistake = page.partition("### A version the Upgrade can't read\n")[2].partition("\n## ")[0]
+    # As project.check() says it: a guessed version could make the Upgrade skip a step.
+    assert "admin/admin_log.md" in mistake
+    assert "guessed version" in mistake

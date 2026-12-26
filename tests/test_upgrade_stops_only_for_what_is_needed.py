@@ -1,16 +1,19 @@
 """The Upgrade to 9 stops only for a file that a working table or a Scheduled run needs.
 
-Toolbox 9's ticket 86. A year of hurried work leaves an old notebook, a Template half filled in
-and a script in another encoding, and each one used to stop the Upgrade, one at a try. Nothing
-uses such a file, so the Upgrade goes on past it: the file stays, or is kept in admin/removed/
-where its folder goes, and a box says why. Where the Upgrade has to stop, it names every such
-file at once. The Project is the small one test_upgrade_keeps_each_tables_hive.py makes.
+Toolbox 9's tickets 86 and 93. A year of hurried work leaves an old notebook, a Template half
+filled in and a script in another encoding, and each one used to stop the Upgrade, one at a try.
+Nothing uses such a file, so the Upgrade goes on past it: the file stays, or is kept in
+admin/removed/ where its folder goes, and a box says why. Where the Upgrade has to stop, it
+names every such file at once, each with a step that works as printed. The Project is the small
+one test_upgrade_keeps_each_tables_hive.py makes.
 """
 
 from __future__ import annotations
 
 import csv
+import importlib
 import json
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -20,12 +23,12 @@ import pytest
 import test_upgrade_keeps_each_tables_hive as keeping
 from conftest import project_on_the_path, toolbox_module
 from test_upgrade_keeps_each_tables_hive import (
-    EVENTS_REFERENCE, FIRST_DAY, JOB_DAY, JOB_DAY_LOGIC, JOB_DAY_REFERENCE, PROJECT_MODULES,
-    TEAM_DAY, add_cell, add_to_file, change_cell, file_text, given_by, refused,
+    EVENTS_REFERENCE, FIRST_DAY, JOB_DAY, JOB_DAY_FILE, JOB_DAY_LOGIC, JOB_DAY_REFERENCE,
+    PROJECT_MODULES, TEAM_DAY, add_cell, add_to_file, change_cell, file_text, given_by, refused,
     upgrade, write_database, write_file, write_reference, write_table_notebook,
 )
 
-from sqlglot_composer import onboarding, project
+from sqlglot_composer import onboarding, project, to_hive
 from sqlglot_composer.saved_tables import SavedTable
 
 notebooks = toolbox_module("notebooks")
@@ -802,3 +805,486 @@ def test_no_mark_gives_an_overwrite_answer_9_refuses(
     assert "# UPGRADE 9.0: " in text
     assert "all_files" not in text
     assert not boxes_naming(small, "all_files")
+
+
+# --- A Database typed in capitals (ticket 93) -------------------------------------------------
+
+RUN_COLUMNS = {"job_id": "bigint", "dt": "string"}
+READS_RUNS = """from sqlglot_composer import FROM, SELECT, statement
+from references.OPS__job_runs import job_runs
+
+
+def runs():
+    return statement(SELECT(job_runs.job_id), FROM(job_runs, reads_all_partitions=True))
+"""
+
+
+def no_file_reads_the_runs(root: Path) -> str:
+    return ""
+
+
+def a_table_reads_the_runs(root: Path) -> str:
+    change_cell(root, TEAM_DAY, FIRST_DAY, f"{FIRST_DAY}{READS_RUNS}")
+    return "tables/mart/team_day.py"
+
+
+def a_building_block_reads_the_runs(root: Path) -> str:
+    write_file(root, "building_blocks/runs.py", READS_RUNS)
+    return "building_blocks/runs.py"
+
+
+def a_scheduled_run_reads_the_runs(root: Path) -> str:
+    return write_run(root, "daily", READS_RUNS)
+
+
+def your_script_reads_the_runs(root: Path) -> str:
+    write_file(root, "count_runs.py", READS_RUNS)
+    return "count_runs.py"
+
+
+def database_folders(root: Path) -> list[str]:
+    """Each Database's folder in tables/, in the letters the disk keeps it in."""
+    return sorted(path.name for path in (root / "tables").iterdir()
+                  if path.is_dir() and path.name != "__pycache__")
+
+
+@pytest.mark.parametrize("read", [
+    no_file_reads_the_runs, a_table_reads_the_runs, a_building_block_reads_the_runs,
+    a_scheduled_run_reads_the_runs, your_script_reads_the_runs])
+def test_a_database_typed_in_two_cases_has_one_folder_in_small_letters(
+        small: Path, monkeypatch: pytest.MonkeyPatch, read: Callable[[Path], str]) -> None:
+    write_reference(small, "OPS.job_runs", "run", RUN_COLUMNS, ["job_id"])
+    reader = read(small)
+    upgrade(small, monkeypatch)
+    assert database_folders(small) == ["mart", "ops"]
+    assert '"OPS.job_runs"' in file_text(small, "tables/ops/job_runs.py")
+    if reader:
+        assert "from tables.ops.job_runs import job_runs" in file_text(small, reader)
+
+
+def test_a_name_typed_in_capitals_stays_so_in_the_hive(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_reference(small, "OPS.Job_Owners", "job", RUN_COLUMNS, ["job_id"])
+    change_cell(small, TEAM_DAY, FIRST_DAY, FIRST_DAY + READS_RUNS.replace(
+        "OPS__job_runs", "OPS__Job_Owners").replace("job_runs", "Job_Owners"))
+    upgrade(small, monkeypatch)
+    assert database_folders(small) == ["mart", "ops"]
+    assert "FROM OPS.Job_Owners" in given_by(small, "mart.team_day", "runs")
+    assert SINCE in given_by(small, "mart.team_day")
+
+
+def test_a_table_named_in_capitals_is_one_of_the_projects_tables_as_any_other(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_reference(small, "OPS.job_runs", "run", RUN_COLUMNS, ["job_id"])
+    upgrade(small, monkeypatch)
+    assert checked(small)[-1] == "Nothing to do: 4 tables checked."
+    with project_on_the_path(small, PROJECT_MODULES):
+        opened = project.Project(small)
+        assert opened.table("ops.job_runs")._name == "OPS.job_runs"
+        opened.refresh_reference_sheet()
+    with (small / "tables/reference_sheet.csv").open(encoding="utf-8", newline="") as sheet:
+        named = {row["table"].lower() for row in csv.DictReader(sheet)}
+    assert "ops.job_runs" in named
+
+
+def test_one_table_in_two_files_stops_the_upgrade_with_what_to_do(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two such files are on a disk that tells capitals apart, as Linux's does.
+    other = "references/OPS__job_events.py"
+    if (small / other).is_file():
+        pytest.skip("this disk reads OPS__job_events.py and ops__job_events.py as one file")
+    write_file(small, other, file_text(small, EVENTS_REFERENCE).replace(
+        '"ops.job_events"', '"OPS.job_events"'))
+    change_cell(small, TEAM_DAY, FIRST_DAY,
+                f"{FIRST_DAY}from references.OPS__job_events import job_events\n")
+    said = refused(small, monkeypatch)
+    assert other in said
+    assert EVENTS_REFERENCE in said
+    assert "tables/ops/job_events.py" in said
+
+    # "Keep one of the two files, and write its name in each import of the other."
+    (small / other).unlink()
+    change_cell(small, TEAM_DAY, "references.OPS__job_events", "references.ops__job_events")
+    upgrade(small, monkeypatch)
+    assert database_folders(small) == ["mart", "ops"]
+
+
+KINDS_LOGIC = """# logic
+from sqlglot_composer import *
+from references.MART_DEV__kinds import kinds
+{read}
+
+def create():
+    return create_table(kinds, may_exist=True)
+
+
+def write():
+    return statement(INSERT_OVERWRITE(kinds), SELECT({table}.job_id, {table}.dt),
+                     FROM({table}, reads_all_partitions=True))
+"""
+
+
+@pytest.mark.parametrize("reads", ["mart_dev.lookup", "ops.job_events"])
+def test_a_dev_database_typed_in_capitals_upgrades_and_takes_the_next_conversion(
+        small: Path, monkeypatch: pytest.MonkeyPatch, reads: str) -> None:
+    # 8.10's convert spelled its own tables as DEV does, and each it read in small letters.
+    write_file(small, "admin/databases.py",
+               'DEV = {"database": "MART_DEV", "location_root": "/data/team"}\n'
+               'PROD = {"database": "mart_prod", "location_root": "/data/team"}\n')
+    if reads == "mart_dev.lookup":
+        write_reference(small, reads, "job", RUN_COLUMNS, ["job_id"])
+    write_reference(small, "MART_DEV.kinds", "job and day", RUN_COLUMNS, ["job_id"], HISTORY)
+    write_table_notebook(small, "tables/MART_DEV__kinds/MART_DEV__kinds.ipynb",
+                         KINDS_LOGIC.format(
+                             table=reads.split(".")[1],
+                             read=f"from references.{reads.replace('.', '__')} import "
+                                  f"{reads.split('.')[1]}\n"))
+    upgrade(small, monkeypatch)
+    assert database_folders(small) == ["mart", "mart_dev", "ops"]
+
+    monkeypatch.chdir(small / "admin")
+    with project_on_the_path(small, PROJECT_MODULES):
+        onboarding.convert("late", "SELECT k.job_id, k.dt FROM mart_dev.kinds k")
+        late = importlib.import_module("tables.mart_dev.late")
+        assert "MART_DEV.kinds" in to_hive(late.preview())
+
+
+# --- A name references/__init__.py gives (ticket 93) ------------------------------------------
+
+LONG_ONES = "LONG = 60\n"
+
+
+@pytest.mark.parametrize("reader", ["a table's logic", "a Building block"])
+def test_a_name_from_a_references_init_file_of_yours_is_refused_with_the_line_to_write(
+        small: Path, monkeypatch: pytest.MonkeyPatch, reader: str) -> None:
+    write_file(small, "references/__init__.py",
+               "from references.ops__job_events import job_events, LONG\n")
+    add_to_file(small, EVENTS_REFERENCE, LONG_ONES)
+    line, working = ("from references import job_events, LONG\n",
+                     "from references.ops__job_events import job_events, LONG\n")
+    if reader == "a table's logic":
+        change_cell(small, JOB_DAY, EVENTS_IMPORT, line)
+    else:
+        write_file(small, "building_blocks/long.py", (
+            f"from sqlglot_composer import more_than\n{line}\n"
+            "is_long = more_than(job_events.minutes, LONG)\n"))
+        change_cell(small, JOB_DAY, FIRST_DAY,
+                    f"{FIRST_DAY}from building_blocks.long import is_long\n")
+    said = refused(small, monkeypatch)
+    assert working.strip() in said
+    # job_events is a table there, so job_events.jobs names nothing.
+    assert "job_events.jobs" not in said
+    assert "without a table name" not in said
+
+    if reader == "a table's logic":
+        change_cell(small, JOB_DAY, line, working)
+    else:
+        block = file_text(small, "building_blocks/long.py")
+        write_file(small, "building_blocks/long.py", block.replace(line, working))
+    upgrade(small, monkeypatch)
+    assert SINCE in given_by(small, "mart.job_day")
+
+
+def test_a_star_import_of_a_references_init_file_of_yours_is_refused_with_the_line_to_write(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_file(small, "references/__init__.py", "from .ops__job_events import job_events\n")
+    change_cell(small, JOB_DAY, EVENTS_IMPORT, "from references import *\n")
+    working = "from references.ops__job_events import job_events"
+    assert working in refused(small, monkeypatch)
+
+    change_cell(small, JOB_DAY, "from references import *", working)
+    upgrade(small, monkeypatch)
+    assert SINCE in given_by(small, "mart.job_day")
+
+
+def test_a_name_references_never_gave_is_said_to_be_no_database(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    change_cell(small, JOB_DAY, EVENTS_IMPORT, "from references import job_events\n")
+    upgrade(small, monkeypatch)
+    [box] = boxes_naming(small, JOB_DAY)
+    assert "references/ has no" in box
+    assert "job_events" in box
+    assert "without a table name" not in box
+
+
+# --- Every loop of imports at once (ticket 93) ------------------------------------------------
+
+# As 8.10's project.new_run_value("latest_job_day", latest_partition="mart.job_day.dt") and one
+# for mart.team_day leave the one file they share.
+RUN_VALUES = """from sqlglot_composer import latest_partition
+from references.mart__job_day import job_day
+from warehouse import query
+from references.mart__team_day import team_day
+
+
+def latest_job_day():
+    return latest_partition(job_day.dt, query)
+
+
+def latest_team_day():
+    return latest_partition(team_day.dt, query)
+"""
+RUN_VALUES_FILE = "building_blocks/run_values.py"
+
+
+def import_in_the_logic(root: Path, notebook: str, line: str) -> None:
+    change_cell(root, notebook, "from sqlglot_composer import *\n",
+                f"from sqlglot_composer import *\n{line}\n")
+
+
+def test_one_refusal_names_each_table_in_a_loop_through_one_building_block(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_file(small, RUN_VALUES_FILE, RUN_VALUES)
+    import_in_the_logic(small, JOB_DAY,
+                        "from building_blocks.run_values import latest_job_day")
+    import_in_the_logic(small, TEAM_DAY,
+                        "from building_blocks.run_values import latest_team_day")
+    said = refused(small, monkeypatch)
+    assert f"{RUN_VALUES_FILE} imports mart.job_day" in said
+    assert f"{RUN_VALUES_FILE} imports mart.team_day" in said
+
+    # "Move one of these imports inside the function that uses it", for each.
+    moved = RUN_VALUES
+    for name in ("job_day", "team_day"):
+        line = f"from references.mart__{name} import {name}\n"
+        moved = moved.replace(line, "").replace(f"def latest_{name}():\n",
+                                                f"def latest_{name}():\n    {line}")
+    write_file(small, RUN_VALUES_FILE, moved)
+    upgrade(small, monkeypatch)
+    assert SINCE in given_by(small, "mart.team_day")
+
+
+def test_one_refusal_names_each_loop_that_shares_no_file(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_reference(small, "mart.costs", "day", RUN_COLUMNS, ["dt"], HISTORY)
+    write_table_notebook(small, "tables/mart__costs/mart__costs.ipynb", (
+        f"# logic\nfrom sqlglot_composer import *\n{EVENTS_IMPORT}"
+        "from references.mart__costs import costs\n\n\ndef write():\n"
+        "    return statement(INSERT_OVERWRITE(costs), SELECT(job_events.job_id,\n"
+        "                     job_events.dt), FROM(job_events, reads_all_partitions=True))\n"))
+    looped = {"team_day": TEAM_DAY, "costs": "tables/mart__costs/mart__costs.ipynb"}
+    for name, notebook in looped.items():
+        write_file(small, f"building_blocks/{name}s.py", (
+            f"from references.mart__{name} import {name}\n\nDAYS_KEPT = 30\n\n\n"
+            f"def day_column():\n    return {name}.dt\n"))
+        import_in_the_logic(small, notebook,
+                            f"from building_blocks.{name}s import DAYS_KEPT")
+    said = refused(small, monkeypatch)
+    for name in looped:
+        assert f"building_blocks/{name}s.py imports mart.{name}" in said
+
+    for name in looped:
+        write_file(small, f"building_blocks/{name}s.py", (
+            f"DAYS_KEPT = 30\n\n\ndef day_column():\n"
+            f"    from references.mart__{name} import {name}\n    return {name}.dt\n"))
+    upgrade(small, monkeypatch)
+    assert SINCE in given_by(small, "mart.team_day")
+
+
+# --- A converted table that never worked (ticket 93) ------------------------------------------
+
+ORDERS_REFERENCE = "references/mart__orders.py"
+ORDERS = "tables/mart__orders/mart__orders.ipynb"
+# What 8.10's convert wrote for a script that reads sales.orders under its own name, with
+# rename={"team_x.orders": "orders"}: the source takes the place of the table's own name, so
+# create() and write() are given sales.orders, which has no location=, and stop.
+ORDERS_LOGIC = """# logic
+from sqlglot_composer import *
+from references import sales
+from references.mart__orders import orders  # the Saved table's own Table reference
+
+orders = sales.orders
+
+
+def rows():
+    return [SELECT(orders.job_id, orders.dt), FROM(orders, reads_all_partitions=True)]
+
+
+def create():
+    return create_table(orders, may_exist=True)
+
+
+def preview():
+    return statement(*rows())
+
+
+def write():
+    return statement(INSERT_OVERWRITE(orders), *rows())
+"""
+
+
+@pytest.fixture
+def never_worked(small: Path) -> Path:
+    """The small Project with a converted table whose create() and write() never worked."""
+    write_reference(small, "sales.orders", "order", RUN_COLUMNS, ["job_id"])
+    source = file_text(small, "references/sales__orders.py")
+    write_file(small, "references/sales__orders.py", "\n".join(
+        line for line in source.split("\n") if "location=" not in line))
+    write_database(small, "sales", ["orders"])
+    write_reference(small, "mart.orders", "order", RUN_COLUMNS, ["job_id"], HISTORY)
+    write_table_notebook(small, ORDERS, ORDERS_LOGIC)
+    write_file(small, "tables/mart__orders/conversion/statement.hql", "SELECT 1\n")
+    return small
+
+
+def test_a_converted_table_that_never_worked_and_nothing_reads_is_archived_with_a_box(
+        never_worked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = {relative: (never_worked / relative).read_bytes() for relative in (
+        ORDERS_REFERENCE, ORDERS, "tables/mart__orders/conversion/statement.hql")}
+    upgrade(never_worked, monkeypatch)
+    for relative, content in files.items():
+        assert not (never_worked / relative).exists()
+        [archived] = never_worked.glob(f"admin/removed/*-upgrade_9.0/{relative}")
+        assert archived.read_bytes() == content
+    assert "mart.orders" not in table_names(never_worked)
+    assert boxes_naming(never_worked, "mart.orders", "admin/removed/")
+    assert SINCE in given_by(never_worked, "mart.job_day")
+
+
+def test_a_converted_table_that_never_worked_is_converted_again_as_its_box_says(
+        never_worked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_file(never_worked, "tables/mart__orders/conversion/statement.hql", (
+        "INSERT OVERWRITE TABLE team_x.orders\n"
+        "SELECT orders.job_id, orders.dt FROM sales.orders;\n"))
+    write_file(never_worked, "admin/databases.py",
+               'DEV = {"database": "mart", "location_root": "/data/team"}\n'
+               'PROD = {"database": "mart_prod", "location_root": "/data/team"}\n')
+    upgrade(never_worked, monkeypatch)
+    [box] = boxes_naming(never_worked, "mart.orders", "admin/removed/")
+    [(name, script)] = re.findall(
+        r'onboarding\.convert\("(\w+)", file="([^"]+)", query=query\)', box)
+    monkeypatch.chdir(never_worked / "admin")  # where admin/onboarding.ipynb runs
+    with project_on_the_path(never_worked, PROJECT_MODULES):
+        onboarding.convert(name, file=script)
+    assert "FROM sales.orders" in given_by(never_worked, "mart.orders_team_x", "preview")
+
+
+def test_a_table_that_never_worked_and_has_no_script_is_made_by_hand_as_its_box_says(
+        never_worked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (never_worked / "tables/mart__orders/conversion/statement.hql").unlink()
+    upgrade(never_worked, monkeypatch)
+    [box] = boxes_naming(never_worked, "mart.orders", "admin/removed/")
+    assert "make tables/mart/orders.py: the text of its Table reference" in box
+    [archive] = never_worked.glob("admin/removed/*-upgrade_9.0")
+    reference = file_text(archive, ORDERS_REFERENCE)
+    [(_, logic)] = [cell for cell in notebooks.read_cells(archive / ORDERS)
+                    if cell[1].startswith("# logic")]
+    for old, new in (("orders = sales.orders\n", ""),
+                     ("from references import sales",
+                      "from tables.sales.orders import orders as source"),
+                     ("from references.mart__orders import orders", ""),
+                     ("orders.job_id, orders.dt", "source.job_id, source.dt"),
+                     ("FROM(orders,", "FROM(source,")):
+        logic = logic.replace(old, new)
+    write_file(never_worked, "tables/mart/orders.py",
+               re.sub(r"\bTable\b", "SavedTable", reference) + logic)
+    hive = given_by(never_worked, "mart.orders")
+    assert "INSERT OVERWRITE TABLE mart.orders" in hive
+    assert "FROM sales.orders" in hive
+
+
+def a_run_loads_the_orders(root: Path) -> None:
+    write_run(root, "daily", "# scheduled\ndef statements():\n"
+              '    return [project.load("mart.orders").preview()]')
+
+
+def a_working_table_reads_the_orders(root: Path) -> None:
+    change_cell(root, TEAM_DAY, FIRST_DAY, f"{FIRST_DAY}"
+                "from references.mart__orders import orders\n\n\ndef late():\n"
+                "    return statement(SELECT(orders.job_id), FROM(orders))\n\n\n")
+
+
+def its_create_works(root: Path) -> None:
+    change_cell(root, ORDERS, "\norders = sales.orders\n",
+                "\nto_create = orders\norders = sales.orders\n")
+    change_cell(root, ORDERS, "create_table(orders,", "create_table(to_create,")
+
+
+def its_write_asks_the_warehouse(root: Path) -> None:
+    # An Upgrade keeps the warehouse closed, so that write() stops here and works in 8.x.
+    change_cell(root, ORDERS, "\norders = sales.orders\n",
+                "\nfrom warehouse import query\nto_write = orders\norders = sales.orders\n")
+    change_cell(root, ORDERS, "    return statement(INSERT_OVERWRITE(orders), *rows())",
+                '    query("SHOW PARTITIONS sales.orders")\n'
+                "    return statement(INSERT_OVERWRITE(to_write), *rows())")
+
+
+@pytest.mark.parametrize("needed", [
+    a_run_loads_the_orders, a_working_table_reads_the_orders, its_create_works,
+    its_write_asks_the_warehouse])
+def test_a_converted_table_that_something_needs_still_stops_the_upgrade(
+        never_worked: Path, monkeypatch: pytest.MonkeyPatch, needed: Callable[[Path], None]
+        ) -> None:
+    needed(never_worked)
+    said = refused(never_worked, monkeypatch)
+    assert ORDERS in said
+    assert "two meanings" in said
+
+
+# --- A file of yours kept beside an old Table notebook (ticket 93) ----------------------------
+
+REGION_MAP = "tables/mart__job_day/region_map.csv"
+READS_THE_MAP = f'REGIONS = Path("{REGION_MAP}").read_text(encoding="utf-8")'
+IMPORTS_PATH = "from pathlib import Path\n"
+
+
+def a_table_reads_the_map(root: Path) -> str:
+    change_cell(root, JOB_DAY, FIRST_DAY, f"{FIRST_DAY}{IMPORTS_PATH}{READS_THE_MAP}\n")
+    return JOB_DAY_FILE
+
+
+def a_building_block_reads_the_map(root: Path) -> str:
+    write_file(root, "building_blocks/regions.py", f"{IMPORTS_PATH}\n{READS_THE_MAP}\n")
+    return "building_blocks/regions.py"
+
+
+def a_scheduled_run_reads_the_map(root: Path) -> str:
+    return write_run(root, "daily", f"{IMPORTS_PATH}{READS_THE_MAP}")
+
+
+def your_script_reads_the_map(root: Path) -> str:
+    write_file(root, "regions.py", f"{IMPORTS_PATH}\n{READS_THE_MAP}\n")
+    return "regions.py"
+
+
+@pytest.mark.parametrize("read", [
+    a_table_reads_the_map, a_building_block_reads_the_map, a_scheduled_run_reads_the_map,
+    your_script_reads_the_map])
+def test_a_file_kept_in_an_old_table_folder_that_something_reads_is_to_be_left_there(
+        small: Path, monkeypatch: pytest.MonkeyPatch, read: Callable[[Path], str]) -> None:
+    write_file(small, REGION_MAP, "region,zone\n")
+    reader = read(small)
+    upgrade(small, monkeypatch)
+    [box] = boxes_naming(small, f"kept {REGION_MAP}")
+    assert f"{reader} reads tables/mart__job_day/" in box
+    assert "leave this file there, or change that line too" in box
+    assert "wherever you like" not in box
+    # No other box has that line name the table's new file, which isn't the one it reads.
+    assert boxes_naming(small, "mart__job_day") == [box]
+
+
+def test_a_file_moved_with_the_line_that_reads_it_changed_too_is_still_read(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The other half of what that box says, on the module's name a dynamic import gives.
+    write_file(small, "tables/mart__job_day/helpers.py", 'SINCE = "2026-09-20"\n')
+    change_cell(small, JOB_DAY, FIRST_DAY, "import importlib\nFIRST_DAY = importlib."
+                'import_module("tables.mart__job_day.helpers").SINCE\n')
+    upgrade(small, monkeypatch)
+    [box] = boxes_naming(small, "kept tables/mart__job_day/helpers.py")
+    assert f"{JOB_DAY_FILE} reads tables/mart__job_day/" in box
+    assert SINCE in given_by(small, "mart.job_day")
+
+    write_file(small, "building_blocks/helpers.py",
+               file_text(small, "tables/mart__job_day/helpers.py"))
+    (small / "tables/mart__job_day/helpers.py").unlink()
+    write_file(small, JOB_DAY_FILE, file_text(small, JOB_DAY_FILE).replace(
+        "tables.mart__job_day.helpers", "building_blocks.helpers"))
+    assert SINCE in given_by(small, "mart.job_day")
+
+
+def test_a_file_kept_in_an_old_table_folder_that_nothing_reads_may_go_anywhere(
+        small: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_file(small, REGION_MAP, "region,zone\n")
+    upgrade(small, monkeypatch)
+    [box] = boxes_naming(small, f"kept {REGION_MAP}")
+    assert "move the file wherever you like" in box

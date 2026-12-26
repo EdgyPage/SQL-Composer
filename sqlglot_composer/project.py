@@ -53,8 +53,9 @@ from .project_files import (
     text_to_edit, working_folder,
 )
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
-    ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
-    logged_rows, logged_sends, project_on_either_layout,
+    ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, WHERE_A_PROJECT_IS, LoggedSend,
+    check_is_a_projects_folder, enclosing_project_folder, log_action, logged_rows, logged_sends,
+    project_on_either_layout,
 )
 from .project_templates import ONBOARDING_CELLS, TEMPLATES, WORKBENCH_CELLS
 from .schedule import logs
@@ -298,6 +299,7 @@ class Project:
         tables' columns and logic in admin/lineage/lineage_state.csv. The report names
         files left out and tables whose Lineage state could not be recorded.
         """
+        check_is_a_projects_folder(self.root)
         report = run_for_each_name(name, "project.refresh_reference_sheet",
                                    self._refresh_sheet_rows)
         call = "project.refresh_reference_sheet()"
@@ -341,6 +343,7 @@ class Project:
         Give a list of names to make several files. A name Python can't import or a file
         already there stops the list. The files already made stay as they are.
         """
+        check_is_a_projects_folder(self.root)
         return run_for_each_name(name, "project.new_block", self._make_block)
 
     def _make_block(self, name: str) -> ProjectReport:
@@ -361,6 +364,7 @@ class Project:
         If a table, Scheduled run or other Building block still imports it, the action
         stops and names those files. Any earlier moves in the list stay done.
         """
+        check_is_a_projects_folder(self.root)
         return run_for_each_name(name, "project.remove_block", self._archive_block)
 
     def _archive_block(self, name: str) -> ProjectReport:
@@ -385,6 +389,7 @@ class Project:
         fill in your connection, import the tables you read and choose the days to run.
         Give a list of names to make several notebooks. Each gets its own new folder.
         """
+        check_is_a_projects_folder(self.root)
         return run_for_each_name(name, "project.new_scheduled_run",
                                  self._make_run_notebook)
 
@@ -437,6 +442,7 @@ class Project:
         and start time. Print every failed attempt, even after a successful retry.
         Check the latest run_started for that Run day and Scheduled run in the CSV.
         """
+        check_is_a_projects_folder(self.root)
         logs.collate_run_logs(self.root)
         log_action(self.root, "collate_run_logs", "", f"wrote {logs.COLLATED_RUN_LOG}")
 
@@ -493,6 +499,7 @@ class Project:
 
         To give up a change that waits, run project.cancel_column_change().
         """
+        check_is_a_projects_folder(self.root)
         return column_changes.preview_change(self.root, column, column_type, from_table, to,
                                              remove, leave_out)
 
@@ -508,6 +515,7 @@ class Project:
         The change's record moves to admin/removed/, with a copy of each file it put back.
         It sends nothing to the warehouse. The Project logs it in admin/log.csv.
         """
+        check_is_a_projects_folder(self.root)
         return column_changes.cancel_change(self.root)
 
     def export_project_lineage(self) -> ProjectReport:
@@ -519,6 +527,7 @@ class Project:
         file is read as you last saved it, and nothing is sent to the warehouse. A file that
         doesn't import, or whose write() is refused, is shown on the page with why.
         """
+        check_is_a_projects_folder(self.root)
         return ProjectReport(lineage.export_project_lineage(self.root))
 
     def export_lineage_difference(self, since: str | None = None,
@@ -538,6 +547,7 @@ class Project:
         It writes an HTML page and its Markdown twin into admin/lineage/, and says where.
         Nothing is sent to the warehouse.
         """
+        check_is_a_projects_folder(self.root)
         return ProjectReport(
             lineage.export_lineage_difference(self.root, since, tables))
 
@@ -613,8 +623,7 @@ class Project:
             return Verdict(False, [
                 *upgrade_lines,
                 f"{self.root.name}/ isn't a Project's folder, as it has no {TABLES}/ in it, so "
-                "nothing was checked. Give Project(...) the folder that holds admin/ and "
-                f"{TABLES}/: from a notebook in admin/, that is Project(\"..\")."])
+                f"nothing was checked. {WHERE_A_PROJECT_IS}"])
         decision_lines: list[str] = []
         changed_choices: list[_ChangedChoice] = []
         for path in self._table_files():
@@ -854,6 +863,7 @@ class Project:
         .py directly. For example, define period_end() above the Script tag's Decision
         line and write PERIOD_END = run_value(period_end) on that line. Quoting the call
         here would save it as text."""
+        check_is_a_projects_folder(self.root)
         relative = table_file_path(self._name_with_a_file(table))
         if not DECISION_NAME.fullmatch(name):
             refuse(what=f"{name} is not a Decision line's name.",
@@ -1141,14 +1151,15 @@ def _other_table_in(path: Path) -> str:
 
 def table_file_path(name: str) -> str:
     """The file a table named `name` is in, relative to the Project's root: "mart_dev.job_days"
-    gives "tables/mart_dev/job_days.py"."""
+    gives "tables/mart_dev/job_days.py". A Database's folder is in small letters, as Hive reads
+    its name, so OPS.jobs and ops.runs are in one folder on every computer."""
     database, table_name = split_table_name(name)
     if not database:
         refuse(what=f"{name} names no Database.",
                why="Each table is in its Database's folder, so its name says which, as "
                "mart_dev.job_days does.",
                fix=f"Write the name as <database>.{name}.", error=ValueError)
-    return f"{TABLES}/{database}/{table_name}.py"
+    return f"{TABLES}/{in_small_letters(database)}/{table_name}.py"
 
 
 def script_tag_decision(name: str, number: int, taken: set[str]) -> str:

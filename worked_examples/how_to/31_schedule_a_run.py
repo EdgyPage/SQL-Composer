@@ -287,8 +287,20 @@ Done when your scheduler has run it once. Then check it worked, below.
 Goal: the loop in a Scheduled run made before 8.13. Such a run has no Days or Loop cell. Its
 Build cell, `built = project.build_run(statements, ...)`, builds once, as of today, and its Run
 cell, `results = built.run(query, execute)`, sends, stopping at the first Statement that fails.
-An Upgrade leaves it as it is, and it runs as before. To add the loop to it, by hand, open its
-notebook in Jupyter, then:
+An Upgrade leaves it as it is, and it runs as before.
+
+First look for these three, which the loop would get wrong without a word:
+
+- If a function of yours is called `first_day`, `last_day` or `days`, rename it, there and
+  wherever it is used: the Days cell gives each of those names a day.
+- If the `# scheduled` cell loads a table with `project.load` above `statements()`, move that line
+  inside `statements()`. Then each Run day loads the table as of its day.
+- If a table, a Building block or the run calls `datetime.date.today()` or `datetime.now()`,
+  change it to `today()` from sqlglot_composer. The loop moves only the Toolbox's `today()`, so
+  the others would write the same day on every Run day. The checklist an Upgrade to 9 writes,
+  admin/upgrade_9.0.md, names each table's file and Building block that calls one.
+
+Then add the loop, by hand. Open the notebook in Jupyter:
 
 1. In its setup cell, import `days_between`, `earliest_partition`, `run_log` and `today_in`
    from sqlglot_composer, beside what it imports. To catch up, import in its `# scheduled`
@@ -302,10 +314,13 @@ notebook in Jupyter, then:
        days = days_between(first_day, last_day)
 
    If your tables use `today()`, write `last_day = today()`, and import `today` too: it keeps
-   the days you had, where a zone of your own can be a day apart for part of the night.
+   the days you had, where a zone of your own can be a day apart for part of the night. If your
+   scheduler passes the day in, such as RUN_DATE, write that name in place of `today_in(...)`:
+   with another day there, the loop would take no notice of the one passed in.
 
 3. In place of its Run cell, write a Loop cell, its `project.build_run(...)` line as the Build
-   cell had it. Then 4.
+   cell had it, with your own `run_values=` and `leave_out=`. The empty ones below are the
+   Template's: with `leave_out=[]` the run writes a table yours leaves alone. Then 4.
 
        # Loop: each Run day built and sent
        results = {}
@@ -316,7 +331,8 @@ notebook in Jupyter, then:
                results[day] = built.run(query, execute)
        log.done()  # the failed days, as days = [...], to paste into the Days cell
 
-4. Wherever the notebook reads `results["team_day"]`, read `results[day]["team_day"]`.
+4. Wherever the notebook reads `results["team_day"]`, read `results[day]["team_day"]`, inside
+   the loop, below the line that fills it: a failed day has no `results[day]`.
 
 What changes with the loop:
 
