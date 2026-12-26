@@ -113,7 +113,7 @@ class _TableFile:
             return {}
         found = {}
         for column, kind in zip(node.keys, node.values, strict=True):
-            decision = _decision_read(kind)
+            decision = decision_read(kind)
             if decision and not self.is_open(decision) and column is not None:
                 found[str(self.value_of(column))] = str(self.value_of(kind))
         return found
@@ -137,7 +137,7 @@ def _table_file(text: str, short: str) -> _TableFile:
     return _TableFile(text, tree, call, decisions)
 
 
-def _decision_read(node: ast.expr) -> str:
+def decision_read(node: ast.expr) -> str:
     """The Decision a value such as COLUMN_2_TYPE or "string" reads; "" for none."""
     if isinstance(node, ast.BoolOp) and isinstance(node.values[0], ast.Name):
         return node.values[0].id
@@ -328,7 +328,7 @@ class _Carrier:
         except ValueError:
             return
         for column, kind in zip(node.keys, node.values) if isinstance(node, ast.Dict) else ():
-            decision = _decision_read(kind)
+            decision = decision_read(kind)
             if not decision or column is None or not self.new.is_open(decision):
                 continue
             name = str(self.new.value_of(column))
@@ -353,7 +353,7 @@ class _Carrier:
     def _copy_answers(self) -> None:
         """Each other Decision: a Script tag's answer, a Pivot filter's, and those of a query
         kept as Hive, which are of that very Hive."""
-        by_type = {_decision_read(each) for each in _types_of(self.old)}
+        by_type = {decision_read(each) for each in _types_of(self.old)}
         # Those of a query kept as Hive come last, as its Hive holds the answers of the others.
         in_order = sorted(self.old.decisions.items(), key=_is_of_kept_hive)
         for name, value in in_order:

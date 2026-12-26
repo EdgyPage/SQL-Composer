@@ -33,7 +33,7 @@ from ..running import to_hive
 from ..table_files import saved_table_call
 from .adding import check_sources_import, source_from_warehouse, source_text
 from .carried import (
-    Carried, FileBefore, LogicToday, _decision_read, carry_over, file_before, lines_of,
+    Carried, FileBefore, LogicToday, carry_over, decision_read, file_before, lines_of,
     logic_today,
 )
 from .older_rows import (
@@ -751,7 +751,7 @@ def _types_told(opened: project.Project, name: str) -> dict[str, str]:
         if argument.arg != "columns" or not isinstance(argument.value, ast.Dict):
             continue
         for column, kind in zip(types, argument.value.values):
-            decision = _decision_read(kind)
+            decision = decision_read(kind)
             if decision and project.is_decision_open(tree, decision, text):
                 types[column] = ""
     return types

@@ -1,7 +1,7 @@
 # Values and types a Conversion loses
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 84, 85, 86, 87
 Size: L
 
