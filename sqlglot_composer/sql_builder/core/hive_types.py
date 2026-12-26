@@ -89,6 +89,18 @@ def calculated_type(symbol: str, left: str | None, right: str | None) -> str | N
     return wider
 
 
+def type_beside_a_typed_decimal(symbol: str, left: str | None, right: str | None) -> str | None:
+    """calculated_type, where one side is a number typed into the Hive with a point, whose
+    decimal type is known by its digits: beside a whole number that isn't typed, such as a
+    column's, Hive makes a decimal of its type's digits (GenericUDFBaseNumeric), and a / of the
+    two is worked out too."""
+    first, second = hive_type_name(left), hive_type_name(right)
+    kind = calculated_type(symbol, first, second)
+    if kind is None and {_type_group(first), _type_group(second)} == {"number"}:
+        return _calculated_decimal(symbol, first, second)
+    return kind
+
+
 def aggregate_type(kind: str, read: str | None) -> str | None:
     """The Hive type an aggregate of `kind` gives, by the type of the column it reads: a count a
     bigint whatever it reads; a sum a bigint of whole numbers, a double of fractions or of text,
@@ -236,16 +248,21 @@ def _decimal_for_both(first: str, second: str) -> str:
 
 
 def _calculated_decimal(symbol: str, first: str, second: str) -> str:
-    """The decimal Hive 3.1.3 gives two decimals multiplied, or added or taken away, one rule
-    for both (GenericUDFOPMultiply, GenericUDFOPNumericPlus, GenericUDFOPNumericMinus): a
-    product has the fraction digits of both, and a sum those of the longer, each with room for
-    one more whole digit. Past 38 digits it keeps the whole digits and cuts the fraction's to
-    what is left, but to no fewer than 6 (adjustPrecScale)."""
+    """The decimal Hive 3.1.3 gives two decimals multiplied, added or taken away, or divided
+    (GenericUDFOPMultiply, GenericUDFOPNumericPlus, GenericUDFOPNumericMinus,
+    GenericUDFOPDivide): a product has the fraction digits of both, and a sum those of the
+    longer, each with room for one more whole digit; a quotient has the first's, one for each
+    digit of the second, and one more, and at least 6. Past 38 digits it keeps the whole digits
+    and cuts the fraction's to what is left, but to no fewer than 6 (adjustPrecScale)."""
     first_whole, first_fraction = _decimal_digits(first)
     second_whole, second_fraction = _decimal_digits(second)
     if symbol == "*":
         whole = first_whole + second_whole + 1
         fraction = first_fraction + second_fraction
+    elif symbol == "/":
+        whole = first_whole + second_fraction
+        fraction = max(_FEWEST_FRACTION_DIGITS,
+                       first_fraction + second_whole + second_fraction + 1)
     else:
         whole = max(first_whole, second_whole) + 1
         fraction = max(first_fraction, second_fraction)

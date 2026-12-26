@@ -15,7 +15,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from . import project, project_files, unchecked
+from . import notebooks, project, project_files, unchecked
 from .sql_builder.checks import git_hash
 from .sql_builder.core.shared import (
     counted, in_words, shortened, split_table_name, without_comments,
@@ -154,7 +154,10 @@ def prod_copies(root: Path) -> list[ProdCopy]:
         for relative, recorded in _hashes_of(entry, "files").items():
             path = root / relative
             written[path] = recorded
-            hashes[path] = content_hash(path.read_bytes()) if path.is_file() else ""
+            hashes[path] = _hash_as_promoted(path)
+            if hashes[path] != recorded and path.suffix == ".ipynb":
+                hashes[path] = _hash_as_promoted(path, root / project_files.table_notebook(
+                    project_files.table_stem(str(entry["dev"]))))
         edited = [str(written[path]) for path in written if hashes[path] != written[path]]
         files = {project.table_file_path(prod): edited[0] if edited else ""}
         for relative, recorded in _hashes_of(entry, "blocks").items():
@@ -164,6 +167,33 @@ def prod_copies(root: Path) -> list[ProdCopy]:
                 files[relative] = "" if is_as_written else str(recorded)
         copies.append(ProdCopy(prod, str(entry["dev"]), files))
     return copies
+
+
+def _hash_as_promoted(path: Path, setup_from: Path | None = None) -> str:
+    """The hash promote would record for a prod copy's file as it is now, "" for none. It wrote
+    a notebook from its cells' text alone, so one only run and saved since has the same; and,
+    given its dev table's notebook, `setup_from`, so has one whose connect(...) you filled in,
+    as its first code cell is taken from there."""
+    if not path.is_file():
+        return ""
+    cells = notebooks.read_cells_if_readable(path) if path.suffix == ".ipynb" else None
+    if cells is None:
+        return content_hash(path.read_bytes())
+    if setup_from is not None:
+        first = _first_code_cell(cells)
+        its_own = (notebooks.read_cells_if_readable(setup_from) or []
+                   if setup_from.is_file() else [])
+        dev_first = _first_code_cell(its_own)
+        if first is not None and dev_first is not None:
+            cells[first] = its_own[dev_first]
+    return content_hash(notebooks.notebook_bytes(cells))
+
+
+def _first_code_cell(cells: list[tuple[str, str]]) -> int | None:
+    for place, (kind, _) in enumerate(cells):
+        if kind == "code":
+            return place
+    return None
 
 
 def _hashes_of(entry: dict[str, object], key: str) -> dict[str, object]:

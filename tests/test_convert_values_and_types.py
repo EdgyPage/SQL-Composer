@@ -272,11 +272,12 @@ def test_a_decimal_with_no_sizes_gets_hives_in_a_query_kept_whole(project: Path)
 
 
 @pytest.mark.parametrize("where", [KEPT_WHOLE, ""], ids=["kept_whole", "built"])
-def test_a_number_typed_with_a_point_beside_a_decimal_is_asked_for(project: Path, where: str
-                                                                   ) -> None:
-    """Hive reads 0.0 as a decimal, and a double cuts a large total."""
+def test_a_number_typed_with_a_point_beside_a_decimal_gives_hives_decimal(
+        project: Path, where: str) -> None:
+    """Hive reads 0.0 as a decimal(1,0), and a double cuts a large total."""
     assert _types_of(project, (
         "COALESCE(p.total, 0.0) AS a, COALESCE(SUM(p.total), 0.0) AS b, "
         "CASE WHEN p.id > 1 THEN p.total ELSE 0.0 END AS c, IF(p.id > 1, p.total, 0.0) AS d, "
         "COALESCE(p.total, p.weight) AS a_double"), where) == {
-        "a": None, "b": None, "c": None, "d": None, "a_double": "double"}
+        "a": "decimal(24,2)", "b": "decimal(34,2)", "c": "decimal(24,2)",
+        "d": "decimal(24,2)", "a_double": "double"}

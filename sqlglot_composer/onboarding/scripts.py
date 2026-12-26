@@ -229,6 +229,11 @@ def _columns_of_a_statement(statement: Statement, first: converting.BatchStateme
     for name, kind in converting.types_of_untold_reads(first, types).items():
         if name in columns:
             columns[name] = kind
+    if "double" in columns.values():
+        # A Statement takes a number typed with a point for a float, which Hive doesn't.
+        told = converting.typed_selected_columns(first, types)
+        columns.update({name: told.get(name, "") for name, kind in columns.items()
+                        if kind == "double"})
     return columns
 
 
@@ -265,6 +270,11 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
         for column, kind in described_columns(table, query).items():
             if column in columns or not names_given:
                 columns[column] = columns.get(column) or kind
+    if isinstance(statement, Statement) and "" in columns.values():
+        # Python can't type a number typed with a point beside a decimal; Hive's rules can.
+        told = converting.typed_selected_columns(first, types)
+        for column in set(columns) - set(partitions):
+            columns[column] = columns[column] or told.get(column, "")
     own = {name: kind for name, kind in columns.items() if name not in partitions}
     return {**own, **{name: columns[name] for name in partitions}}, partitions
 

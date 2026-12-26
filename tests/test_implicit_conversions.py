@@ -63,7 +63,7 @@ SELECTS = {
         "SELECT c.dt, COALESCE(MAX(c.job_id), 'x') AS filled, NVL(MAX(c.job_id), 2.5) AS "
         "halved,\n  MAX(c.dt) + 1 AS next_day, SUM(c.dt) AS added, AVG(c.dt) AS averaged\n"
         "FROM ops.region_costs c WHERE c.dt = '20260911' GROUP BY c.dt",
-        {"filled": "string", "halved": "double", "next_day": "double", "added": "double",
+        {"filled": "string", "halved": "decimal(20,1)", "next_day": "double", "added": "double",
          "averaged": "double"}),
     "an int stacked on a bigint": (
         "SELECT r.duration_mins AS n FROM ops.job_runs r WHERE r.dt = '2026-09-24'\n"

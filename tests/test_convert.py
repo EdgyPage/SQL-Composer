@@ -16,6 +16,7 @@ from sqlglot_composer import (
     AS, FROM, SELECT, Project, Statement, UncheckedStatement, compare_hive, onboarding,
     run_log, statement, to_hive,
 )
+from sqlglot_composer import project as older_project
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.saved_tables import (
     SavedTable, Table, script_tag_answers, script_tag_function,
@@ -1023,6 +1024,24 @@ def test_a_scheduled_run_with_an_unanswered_tag_fails_naming_its_line_and_sends_
         [day] = csv.DictReader(rows)
     assert day["result"] == "failed"
     assert "DAY = None" in day["error"] and "slow.py" in day["error"]
+
+
+@pytest.mark.parametrize("function", ["write", "create"])
+def test_a_run_made_before_9_never_sends_an_unanswered_tag(
+        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch, function: str
+        ) -> None:
+    """A table made again waits for its answers: that night's run would have read the tag as
+    text, matched no row and left the table with none."""
+    table_waiting_for_its_day(project, dated_warehouse,
+                              PARTITION_TAG if function == "create" else QUOTED_TAG)
+    monkeypatch.chdir(project)
+    slow = older_project.load("mart_dev.slow")
+
+    with pytest.raises(ValueError) as stopped:
+        getattr(slow, function)()
+
+    assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
+    assert '<PARM="DAY"/>' in Project(project).table("mart_dev.slow").hive()
 
 
 # --- A refusal loses nothing but what the action itself wrote (ONB-2) -------------------------

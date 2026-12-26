@@ -314,3 +314,24 @@ The ticket stays open for these:
 - **`promote()`'s line for a run that takes `table_reference(...)`** has no test that runs it as printed. Ticket 92 wrote the line, and isn't on this branch.
 - **No beginner reader has run,** though `convert`, `check()`, three docstrings and two how-tos have new words.
 - **Two edits outside Files,** in the Review fixes above: `_without_quoted` in `shared.py`, and "table" beside "load" in `upgrade_tables.tables_loaded`.
+
+### After the merge (2026-12-26)
+
+- **Its leftovers are done:** `_without_quoted` is `shared.without_quoted`; `tables_loaded` reads
+  `project.table(...)`; `promote()`'s line for a run that takes `table_reference(...)` is run as printed in
+  `tests/test_after_the_upgrade.py`; and the type of a cast is read by `writing.py` alone.
+- **The conversions tester's scripts, replayed on 8ec19efb:** of 18 cases 14 gone, 3 told, 1 left in other
+  shapes. 25 new finance and ops scripts, all right; 69 of 72 small ones, the other 3 one fault. Of 27 right
+  tables in the main Project none was named. Five findings, all fixed, each with a table frozen by 8.10
+  or a test:
+  - **A cent off, unsaid:** `CREATE TABLE ... AS SELECT CASE ... THEN 0.015 ... END AS rate` was made with a
+    double, where Hive has a decimal(3,3). convert now gives a number typed with a point Hive's decimal,
+    by its digits, and what is worked out with it Hive's too, a `/` among them. A column that asked for
+    its type for that reason alone, such as `COALESCE(price, 0.0)`, asks no more. `check(query)` names
+    such a table of 8.10's.
+  - **False alarms:** a cast to VARCHAR(n) whose value is never longer; a constant with a sign or a
+    calculation called a double; a prod notebook that was only run and saved, said to be edited; and a
+    `%` in a function, said to be sent without the brackets sqlglot writes.
+  The one who tried to refute them caught two faults in these fixes: a cast that a VARCHAR(n) column cuts
+  too was passed over even where DISTINCT or a UNION compares the rows first, and a list of rates by
+  UNION ALL wasn't named. Both are frozen by 8.10 in `tests/converted_by_8_10/misread.json`.

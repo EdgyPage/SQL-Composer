@@ -11,8 +11,10 @@ from its file, as in from tables.mart_dev.job_days import job_days.
 
 from __future__ import annotations
 
+import functools
 import inspect
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -26,6 +28,7 @@ from .core import (
     script_tags, stacking, tables as core_tables, windows,
 )
 from .core.refusals import callers_frame, refuse
+from .core.run_values import is_only_shown
 from .core.tables import Verdict
 from .lineage.graph import (
     caller_folder, calling_file, in_order, kept_order_note, names_in_a_loop,
@@ -106,13 +109,14 @@ def load(name: str) -> TableLogic:
     a loop that loads a table for each day gets each day's. An import of a Building block after
     the call gives the one the functions read, so a day the run sets in it is the day they
     write. Each SELECT a function gives is named for the function, as a run whose statements()
-    gives a list needs.
+    gives a list needs. create() and write() are refused while the file leaves a Script tag to
+    answer: a table made again waits for its answers, and the run would send the tag as text.
     """
     call = f"project.load({python_literal(name)})"
     this_project = _project_here(call)
     table_name = this_project._name_with_a_file(name)
-    with project.files_read_afresh(this_project.root) as put_back_after:
-        this_project.table(table_name)
+    with _ONE_LOAD_AT_A_TIME, project.files_read_afresh(this_project.root) as put_back_after:
+        table = this_project.table(table_name)
         module = sys.modules[f"{project.TABLES}.{table_name}"]
         # As in 8.x, what this load imported stays, and what was there before it doesn't.
         modules_being_imported = _modules_being_imported(put_back_after)
@@ -129,7 +133,28 @@ def load(name: str) -> TableLogic:
             functions[key] = value
         if key in functions and inspect.isfunction(value):
             functions[key] = marking_what_it_gives(key, value)
+        if key in ("create", "write") and key in functions:
+            functions[key] = _refusing_an_unanswered_tag(functions[key], table._logic)
     return TableLogic(table_name, functions)
+
+
+# A load empties Python's list of the Project's modules and fills it again, so two threads of a
+# run that writes its tables side by side take turns.
+_ONE_LOAD_AT_A_TIME = threading.RLock()
+
+
+def _refusing_an_unanswered_tag(function: Callable[..., object], logic: saved_tables.Logic
+                                ) -> Callable[..., object]:
+    """`function`, refused while the table's file leaves a Script tag to answer, but where its
+    Hive is only shown, as on a lineage page."""
+
+    @functools.wraps(function)
+    def refusing(*arguments: object, **keywords: object) -> object:
+        if not is_only_shown():
+            logic.check_tags_answered()
+        return function(*arguments, **keywords)
+
+    return refusing
 
 
 def _modules_being_imported(modules: dict[str, ModuleType]) -> dict[str, ModuleType]:

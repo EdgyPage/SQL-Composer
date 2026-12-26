@@ -951,6 +951,29 @@ def test_promoting_a_table_before_the_dev_table_it_reads_writes_it_and_says_so(
     assert "mart_prod.job_days" in said and "promote that table's dev file first" in said
 
 
+def test_promoting_a_table_that_loads_a_dev_table_by_name_says_to_promote_that_one_too(
+        project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # A load in a function stays through the Upgrade, and stops only once the copy is written.
+    _job_days(project)
+    text = JOB_DAYS_FILE.replace("job_days", "job_kinds")
+    _write(project, "tables/mart_dev/job_kinds.py", (
+        f"{text}\n\ndef days():\n    from sqlglot_composer import project\n"
+        '    return project.load("mart_dev.job_days").write()\n'))
+    job_kinds = _table("mart_dev.job_kinds")
+    capsys.readouterr()
+
+    job_kinds.promote()
+
+    said = capsys.readouterr().out
+    line = ("tables/mart_prod/job_kinds.py loads mart_prod.job_days, which has no file yet, so "
+            "its write() would stop there: promote that table's dev file")
+    assert line in said
+    _table("mart_dev.job_days").promote()
+    capsys.readouterr()
+    job_kinds.promote()
+    assert "has no file yet" not in capsys.readouterr().out
+
+
 def test_check_never_says_a_prod_copy_taken_out_with_remove_was_edited_by_hand(
         project: Path) -> None:
     _start_the_log(project)

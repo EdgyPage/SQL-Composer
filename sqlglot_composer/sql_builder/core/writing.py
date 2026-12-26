@@ -760,7 +760,8 @@ def pieces_without_their_brackets(node: Node) -> list[tuple[Node, str]]:
     found = []
     for place, piece in enumerate(node.find_all("Unchecked")):
         text = filled_text(piece)
-        if not is_an_operator(_parsed_statements("SELECT " + text)[0].expressions[0]):
+        as_read = _parsed_statements("SELECT " + text)[0].expressions[0]
+        if not is_an_operator(as_read):
             continue
         marked = node.copy()
         in_marked = list(marked.find_all("Unchecked"))[place]
@@ -773,8 +774,11 @@ def pieces_without_their_brackets(node: Node) -> list[tuple[Node, str]]:
         around = stands_at[0]
         while is_an_operator(around.parent):
             around = around.parent
-        hive = sql_text(around)
-        sent, meant = hive.replace(_THE_PIECE, text), hive.replace(_THE_PIECE, f"({text})")
+        if around is stands_at[0]:
+            continue  # Nothing beside it to be read with.
+        meant = sql_text(around).replace(_THE_PIECE, f"({text})")
+        stands_at[0].replace(as_read)  # As it is sent: sqlglot writes a %'s brackets itself.
+        sent = sql_text(around)
         if _how_hive_groups(sent) != _how_hive_groups(meant):
             found.append((piece, sent))
     return found

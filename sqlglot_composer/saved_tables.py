@@ -52,7 +52,8 @@ from . import project
 from .project_files import (
     PROD_BLOCKS_PACKAGE, SCHEDULED_RUN, TABLE_FILE_ENDS, blocks_read, bytes_to_write,
     code_texts, files_importing, modules_in_code, new_archive_path, put_back_if_refused,
-    quoted_name_pattern, replace_file, runs_loading, text_to_edit, without_encoding_comment,
+    files_loading, quoted_name_pattern, replace_file, runs_loading, text_to_edit,
+    without_encoding_comment,
 )
 from .python_steps import PythonStep, step_where
 from .running import (
@@ -728,6 +729,7 @@ class SavedTable(Table):
                                  "them.")
         lines_printed += _lines_on_its_compare(root, file, self._name)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
+        lines_printed += _loads_of_no_prod_table(root, copies)
         # First, as it has the prod copy imported as it is written now.
         recorded = _record_the_prod_copys_lineage_state(this_project, prod_name, copies)
         lines_printed += _line_of_its_older_hql(this_project, prod_name)
@@ -1466,6 +1468,22 @@ def forget_written_modules(paths: Iterable[Path]) -> None:
     importlib.invalidate_caches()
 
 
+def _loads_of_no_prod_table(root: Path, copies: dict[Path, str]) -> list[str]:
+    """A line for each table a prod copy loads by name that has no file, as its dev table isn't
+    promoted yet: the copy imports, and its write() would stop at that load."""
+    from .upgrade_tables import tables_loaded  # it imports the Project, which imports this file
+
+    lines = []
+    for path, text in copies.items():
+        for name in dict.fromkeys(name for name, _ in tables_loaded(ast.parse(text))):
+            if not (root / project.table_file_path(name)).is_file():
+                lines.append(
+                    f"{path.relative_to(root).as_posix()} loads {name}, which has no file yet, "
+                    "so its write() would stop there: promote that table's dev file, then "
+                    "promote this one again.")
+    return lines
+
+
 def _record_the_prod_copys_lineage_state(project: project.Project, prod_name: str,
                                          copies: dict[Path, str]) -> list[str]:
     """Import the prod copy `prod_name` as written now, then record the Lineage state of the
@@ -1778,10 +1796,11 @@ def table_columns_call(text: str, t: Table, shown: str) -> tuple[ast.Call, ast.D
 
 def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
     """Refuse removing the table in `file` while another table's file, a Building block or a
-    Scheduled run imports it, or a Scheduled run loads it by name, naming each."""
+    Scheduled run imports it or loads it by name, naming each."""
     module = f"{project.TABLES}.{table_name_from_file(file)}"
     importing = [path.relative_to(root).as_posix() for path in files_importing(root, module)]
-    loading = [path.relative_to(root).as_posix() for path in runs_loading(root, name)]
+    loading = [path.relative_to(root).as_posix() for path in files_loading(root, name)
+               if path != file]
     loading = [run for run in loading if run not in importing]
     reasons = []
     if importing:

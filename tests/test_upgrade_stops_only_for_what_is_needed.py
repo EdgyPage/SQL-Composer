@@ -662,6 +662,43 @@ def test_a_prod_copy_edited_by_hand_on_8_10_is_still_named_by_check(
     assert lines_on_hand_edits(promoted) == ["tables/gold/job_day.py"]
 
 
+def test_a_prod_copy_whose_notebook_was_only_run_and_saved_is_not_said_to_be_edited(
+        promoted: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # As Jupyter saves one: its outputs, its counts, its own metadata and an order of its own.
+    path = promoted / "tables/gold__job_day/gold__job_day.ipynb"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for number, cell in enumerate(saved["cells"], start=1):
+        if cell["cell_type"] == "code":
+            cell["execution_count"] = number
+            cell["outputs"] = [{"name": "stdout", "output_type": "stream", "text": ["Ran.\n"]}]
+    saved["metadata"]["language_info"]["version"] = "3.13.1"
+    path.write_text(json.dumps(saved, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    upgrade(promoted, monkeypatch)
+    assert lines_on_hand_edits(promoted) == []
+
+
+@pytest.mark.parametrize("edits_the_logic", [False, True], ids=["connect", "connect_and_logic"])
+def test_a_prod_copy_whose_connection_alone_was_filled_in_is_not_said_to_be_edited(
+        promoted: Path, monkeypatch: pytest.MonkeyPatch, edits_the_logic: bool) -> None:
+    notebook = "tables/gold__job_day/gold__job_day.ipynb"
+    connects = "from warehouse import connect\nconnect(...)  # your connection"
+    for each in ("tables/mart__job_day/mart__job_day.ipynb", notebook):
+        cells = notebooks.read_cells(promoted / each)
+        notebooks.write_notebook(promoted / each, [("code", connects), *cells])
+    path = promoted / upgrade_files.PROMOTED
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["gold.job_day"]["files"][notebook] = upgrade_files.content_hash(
+        (promoted / notebook).read_bytes())
+    write_file(promoted, upgrade_files.PROMOTED.as_posix(), json.dumps(record))
+    change_cell(promoted, notebook, "connect(...)", "connect(my_connection)")
+    if edits_the_logic:
+        change_cell(promoted, notebook, "FIRST_DAY))",
+                    "FIRST_DAY), at_least(job_events.minutes, 1))")
+    upgrade(promoted, monkeypatch)
+    assert lines_on_hand_edits(promoted) == (
+        ["tables/gold/job_day.py"] if edits_the_logic else [])
+
+
 def test_a_prod_copy_edited_by_hand_after_the_upgrade_is_named_by_check(
         promoted: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     upgrade(promoted, monkeypatch)

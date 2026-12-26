@@ -36,8 +36,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
   scripts into a `write()` that did something else: it added rows where the script replaces them, put a
   value in another column, kept Partitions the script empties, read the original table for good,
-  changed a SET value, or misread a piece of the Hive, as the next point lists. The Upgrade reads each script again, from `admin/removed/`, and names each table that
-  still does so, with what goes wrong and the call that makes it again. It also names each table it
+  changed a SET value, or misread a piece of the Hive, as the next point lists. The Upgrade reads
+  each script again, from `admin/removed/`, and names each table that still does so, with what goes wrong and the call that makes it again. It also names each table it
   couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
   for their order: one line names all of these, and `project.check(query)`, with your query, sends
   DESCRIBE for each and settles it, with nothing for you to run or compare. Making a table again mends its
@@ -54,12 +54,18 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **Hive that `convert` misread, with nothing said, through 8.13.** Each of these now gives the
   script's rows, and a table an older Toolbox made of one is named, with the call that makes it again:
   - `CAST(x AS VARCHAR(10))` and `CHAR(n)`, sent as a CAST to STRING, which cuts nothing. A
-    compare sent your query the same way, so a wrong table passed it.
+    compare sent your query the same way, so a wrong table passed it. A cast that can't cut, such as a
+    bigint's to VARCHAR(20), isn't named.
   - brackets round a piece kept as Hive, as in `60 * (x DIV 60)`, sent as `60 * x DIV 60`;
   - `NULLS FIRST` and `NULLS LAST`, left out, so another row could be kept;
   - `LAST_VALUE(x) OVER (... ORDER BY y)` with no ROWS, which gave the whole group's last value;
   - a number worked out in the script, such as `amount * (1 - 0.07)`, a cent off now and then, and
     a decimal of more than 15 digits, rounded;
+  - a column a `CREATE TABLE ... AS` works out from decimals you typed, such as `CASE region WHEN 'N'
+    THEN 0.015 ...`, saved as a double, so a table that multiplied by it was a cent off. It has Hive's
+    own decimal now, such as `decimal(3,3)`, worked out from the digits you typed. So does a column
+    such as `minutes / 60.0`, whose type a Decision asked for beside a decimal. For a table made
+    earlier, `project.check(query)` asks your warehouse and names it only if it is wrong;
   - a CASE that names one value twice, which gave what its last WHEN says, where Hive takes the
     first;
   - `EXCEPT ALL` and `INTERSECT ALL`, sent without their ALL.
@@ -427,6 +433,8 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   convert names the value to write there. If a table reads an original your script writes later,
   as a backup does, convert shows the import that reads yours, and says which of the two to write
   first.
+- **`remove()` refuses a table that another table's file or a Building block loads by name**, in
+  `project.load(...)`, as it does one they import.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
   `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`

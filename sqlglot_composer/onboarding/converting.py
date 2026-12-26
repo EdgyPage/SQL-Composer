@@ -34,7 +34,7 @@ from ..core.describe import Description
 from ..sql_builder.core.engine import sort_array_class
 from ..sql_builder.core.hive_types import (
     NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name, is_ordered,
-    is_text_or_day, type_with_its_sizes,
+    is_text_or_day, type_beside_a_typed_decimal, type_with_its_sizes,
 )
 from ..core.script_tags import (
     TAG,
@@ -4675,14 +4675,7 @@ class _HiveTyper:
 
     def _type_of_the_one_picked(self, value: exp.Expression, scope: Scope) -> str | None:
         """The type of a value picked from several, as a CASE picks one."""
-        if isinstance(value, exp.Case):
-            picked = [each.args["true"] for each in value.args["ifs"]]
-            picked.append(value.args.get("default"))
-        elif isinstance(value, (exp.If, exp.Nvl2)):
-            picked = [value.args["true"], value.args.get("false")]
-        else:
-            picked = [value.this, *value.expressions]
-        picked = [each for each in picked if each is not None]
+        picked = _values_picked_from(value)
         types = [self.type_of(each, scope) for each in picked]
         decimals = [kind for kind in types if (kind or "").startswith("decimal")]
         for each, kind in zip(picked, types, strict=True):
@@ -4702,9 +4695,16 @@ class _HiveTyper:
         if (self._may_be_a_typed_fraction(sides[0], left, scope, right)
                 or self._may_be_a_typed_fraction(sides[1], right, scope, left)):
             return None
-        kind = calculated_type(_CALCULATIONS[type(value)], left, right)
+        symbol = _CALCULATIONS[type(value)]
+        if any(map(_is_a_number_typed_with_a_point, sides)):
+            kind = type_beside_a_typed_decimal(symbol, left, right)
+        else:
+            kind = calculated_type(symbol, left, right)
         if isinstance(value, exp.Mod) and (kind or "").startswith("decimal"):
             return None  # Its digits follow a rule of their own.
+        # Hive counts the digits of a whole number typed in, not those of its type.
+        if (kind or "").startswith("decimal") and any(map(_is_a_whole_number_typed, sides)):
+            return None
         return kind
 
     def _type_of_a_function(self, value: exp.Expression, scope: Scope) -> str | None:
@@ -4726,14 +4726,84 @@ class _HiveTyper:
     def _may_be_a_typed_fraction(self, side: exp.Expression, kind: str | None, scope: Scope,
                                  beside: str | None) -> bool:
         """Whether a side of a calculation, or one of the values a CASE picks from, of type
-        `kind`, is told as a double beside a decimal, and may be a fraction typed in, such as
-        1.5, which Hive reads as a decimal. A table's own column and a CAST are doubles."""
+        `kind`, is told as a double beside a decimal, and may be worked out from a fraction
+        typed in, which Hive reads as a decimal. A table's own column and a CAST are doubles."""
         side = side.unnest()
         if (not (beside or "").startswith("decimal") or isinstance(side, exp.Cast)
                 or kind != "double"):
             return False
         return not (isinstance(side, exp.Column)
                     and isinstance(scope.sources.get(side.table), exp.Table))
+
+    def longest_text(self, value: exp.Expression, scope: Scope) -> int | None:
+        """How many letters the longest text a value of the SELECT `scope` is of can have, as a
+        bigint has 20 at most; None where nothing says."""
+        value = value.unnest()
+        length = value.args.get("length") if isinstance(value, exp.Substring) else None
+        if isinstance(value, _PICKS_ONE):
+            lengths = [self.longest_text(each, scope) for each in _values_picked_from(value)]
+            longest = None if None in lengths else max(lengths, default=0)
+        elif isinstance(value, exp.Null):
+            longest = 0
+        elif isinstance(value, exp.Literal) and value.is_string:
+            longest = len(value.this)
+        elif isinstance(length, exp.Literal) and length.is_int:
+            longest = int(length.this)
+        else:
+            longest = _longest_text_of(self.type_of(value, scope) or "")
+        return longest
+
+
+# The letters of each type's longest value, as a bigint's -9223372036854775808.
+_LONGEST_TEXTS = {"tinyint": 4, "smallint": 6, "int": 11, "bigint": 20, "boolean": 5,
+                  "date": 10}
+
+
+def _longest_text_of(kind: str) -> int | None:
+    """How many letters Hive writes the longest value of a type with; None for one with no
+    longest, as a string."""
+    word = kind.partition("(")[0]
+    sizes = [int(each) for each in re.findall(r"\d+", kind)]
+    if word == "decimal" and len(sizes) == 2:
+        return sizes[0] + 3  # Its digits, a sign, a point and the 0 before it.
+    if word in ("varchar", "char") and sizes:
+        return sizes[0]
+    return _LONGEST_TEXTS.get(word)
+
+
+def _values_picked_from(value: exp.Expression) -> list[exp.Expression]:
+    """The values one of `_PICKS_ONE` picks from: a CASE's after each THEN and ELSE."""
+    if isinstance(value, exp.Case):
+        picked = [each.args["true"] for each in value.args["ifs"]]
+        picked.append(value.args.get("default"))
+    elif isinstance(value, (exp.If, exp.Nvl2)):
+        picked = [value.args["true"], value.args.get("false")]
+    else:
+        picked = [value.this, *value.expressions]
+    return [each for each in picked if each is not None]
+
+
+def casts_that_may_cut(statement: BatchStatement, types: dict[str, dict[str, str]]
+                       ) -> list[tuple[exp.Cast, bool]]:
+    """Each CAST of a write's query to VARCHAR(n) or CHAR(n), and whether a value it is given
+    may have more than n letters, by the tables' `types`; none where sqlglot can't type the
+    query."""
+    typed = _typed_query(statement, types, names_proposed=True)
+    if typed is None:
+        return []
+    typer, found = _HiveTyper(typed, types), []
+    for cast in typed.find_all(exp.Cast):
+        scope = typer.scopes.get(id(cast.find_ancestor(exp.Select)))
+        if cuts_text(cast) and scope is not None:
+            longest = typer.longest_text(cast.this, scope)
+            found.append((cast, longest is None or longest > letters_kept(cast)))
+    return found
+
+
+def letters_kept(cast: exp.Cast) -> int:
+    """The n of a CAST to VARCHAR(n) or CHAR(n)."""
+    return int(cast.to.expressions[0].name)
+
 
 def _type_of_one_number(value: exp.Expression, read: str) -> str | None:
     """The type of a number of type `read` rounded, or with its sign changed. Hive reads a text
@@ -4756,10 +4826,32 @@ def _type_alone(value: exp.Expression) -> str | None:
         return type_with_its_sizes(sql_text(value.to))
     if isinstance(value, exp.Literal) and value.is_int:
         return _type_of_a_whole_number(int(value.this))
+    if is_typed_decimal(value):
+        return _type_of_a_typed_decimal(value.this)
     if isinstance(value, (exp.Quantile, exp.ApproxQuantile)):
         # One percentile of whole numbers may fall between two of them; several are an array.
         return "double" if isinstance(value.args.get("quantile"), exp.Literal) else None
     return _TYPES_WHATEVER_READ.get(type(value)) or _type_sqlglot_tells(value)
+
+
+def _type_of_a_typed_decimal(number: str) -> str | None:
+    """The type Hive 3.1.3 gives a number typed with a point, by its digits, the zeros it ends
+    in left out: 1.50 is a decimal(2,1), and 0.015 a decimal(3,3). None past 38 digits."""
+    whole, _, fraction = number.partition(".")
+    whole, fraction = whole.lstrip("0"), fraction.rstrip("0")
+    digits = max(len(whole) + len(fraction), 1)
+    return f"decimal({digits},{len(fraction)})" if digits <= 38 else None
+
+
+def _is_a_number_typed_with_a_point(side: exp.Expression) -> bool:
+    """is_typed_decimal of a side of a calculation, in brackets or with a sign as it is."""
+    side = side.unnest()
+    return is_typed_decimal(side.this.unnest() if isinstance(side, exp.Neg) else side)
+
+
+def _is_a_whole_number_typed(side: exp.Expression) -> bool:
+    side = side.unnest()
+    return isinstance(side, exp.Literal) and side.is_int
 
 
 def _type_of_a_whole_number(number: int) -> str | None:

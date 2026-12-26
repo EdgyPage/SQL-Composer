@@ -727,6 +727,29 @@ def test_remove_refuses_while_a_run_made_before_9_loads_the_table_by_name(
     assert (project / FILE).is_file()
 
 
+@pytest.mark.parametrize("relative", [BLOCK, "tables/mart_dev/job_totals.py"])
+def test_remove_refuses_while_a_function_of_another_file_loads_the_table_by_name(
+        project: Path, relative: str) -> None:
+    # The Upgrade leaves a load in a function as it is, so no import names the table.
+    _write(project, relative, (
+        "from sqlglot_composer import project\n\n\ndef days() -> object:\n"
+        '    return project.load("mart_dev.job_days").preview()\n'))
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert f"{relative} loads it by name" in str(refused.value)
+    assert (project / FILE).is_file()
+
+
+def test_remove_passes_over_a_file_that_only_speaks_of_the_table(project: Path) -> None:
+    _write(project, BLOCK, 'NAME = "mart_dev.job_days"\n')
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
+
+
 def test_remove_passes_over_a_run_that_loads_a_table_of_a_longer_name(project: Path) -> None:
     _write_run(project, "from sqlglot_composer import project",
                'days = project.load("mart_dev.job_days_by_team")')

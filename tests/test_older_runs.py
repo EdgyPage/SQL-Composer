@@ -1743,6 +1743,33 @@ def test_a_table_that_loads_another_in_a_function_has_its_day_afresh_at_each_wri
     assert _writes(_sent_by(run, old, monkeypatch)) == before
 
 
+def test_tables_that_load_another_in_a_function_can_be_written_side_by_side(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each load empties Python's list of the Project's modules, so two at once stopped a run.
+    daily = old / "tables/mart__daily/mart__daily.ipynb"
+    logic = notebooks.read_cells(daily)[0][1]
+    notebooks.write_cell_text(daily, 1, logic.replace(  # A file slow to read, so they overlap.
+        "import os\n", "import os\nimport time\ntime.sleep(0.05)\n"))
+    names = [f"mart.part_{number}" for number in range(6)]
+    for name in names:
+        _add_table(old, name, "raw.orders", '""')
+        notebook = old / f"tables/{name.replace('.', '__')}/{name.replace('.', '__')}.ipynb"
+        logic = notebooks.read_cells(notebook)[0][1]
+        notebooks.write_cell_text(notebook, 1, logic.replace(
+            "import os\n", "import os\nfrom sqlglot_composer import project\n").replace(
+            "*rows(DAY)", '*rows(project.load("mart.daily").write_days("x") and "2026-09-20")',
+            1))
+    run = _add_run(old, "all", SETUP, (
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        f"tables = [project.load(name) for name in {names!r}]\n"
+        "def written(table: object) -> object:\n    return table.write()\n"
+        "with ThreadPoolExecutor(4) as workers:\n"
+        "    for hive in list(workers.map(written, tables * 2)):\n"
+        "        run_execute(hive, execute)\n"))
+    _upgrade(old)
+    assert len(_writes(_sent_by(run, old, monkeypatch))) == 12
+
+
 # --- The loop, added by hand to a run made before 8.13 (ticket 93) ----------------------------
 
 LOOP_HOW_TO = "A run made before 8.13"

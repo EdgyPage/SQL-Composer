@@ -19,6 +19,7 @@ says so: no table is passed over as right that wasn't read.
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import re
@@ -744,12 +745,14 @@ class _Misread:
     """What one write of a script says that an older convert lost, `script` and `file` the
     trees of the script's write and of what the file's write() sends. A loss is said only where
     the file has the older convert's reading, and nowhere the script's: where you put it right,
-    it isn't said."""
+    it isn't said. `cuts_nothing` tells a cast of the script that can cut none of its values."""
 
-    def __init__(self, script: exp.Expression, file: exp.Expression, where: str) -> None:
+    def __init__(self, script: exp.Expression, file: exp.Expression, where: str,
+                 cuts_nothing: Callable[[exp.Cast], bool]) -> None:
         self.script = script
         self.file = file
         self.where = f"your script, at {where},"
+        self.cuts_nothing = cuts_nothing
 
     def faults(self) -> list[str]:
         """Each as a sentence's middle."""
@@ -762,14 +765,14 @@ class _Misread:
         found = []
         sent = {_tree_to_compare(each) for each in self.file.find_all(exp.Cast)}
         for cast in self.script.find_all(exp.Cast):
-            if not converting.cuts_text(cast):
+            if not converting.cuts_text(cast) or self.cuts_nothing(cast):
                 continue
             uncut = cast.copy()
             uncut.set("to", exp.DataType.build("text"))
             if _tree_to_compare(uncut) in sent and _tree_to_compare(cast) not in sent:
                 found.append(f"it casts {sql_text(cast.this)} to a STRING, which cuts nothing, "
                              f"where {self.where} casts it to {sql_text(cast.to)}, which cuts "
-                             "it")
+                             f"one longer than {converting.letters_kept(cast)} letters")
         return found
 
     def _brackets(self) -> list[str]:
@@ -938,8 +941,48 @@ class _Compared:
         found = []
         for piece in self.effect.pieces():
             if piece.tree is not None:
-                found += _Misread(piece.tree, self.file, piece.where()).faults()
+                found += _Misread(piece.tree, self.file, piece.where(),
+                                  self._tells_casts_that_cut_nothing(piece)).faults()
         return list(dict.fromkeys(found))
+
+    def _tells_casts_that_cut_nothing(self, piece: BatchStatement
+                                      ) -> Callable[[exp.Cast], bool]:
+        """Whether a cast to VARCHAR(n) of one of the script's writes can cut none of its
+        values: each is as short by its type, or its column in the file cuts it as much."""
+        cut_by_the_column = self._casts_its_columns_cut(piece)
+
+        @functools.cache
+        def may_cut() -> dict[exp.Expression, bool]:
+            found: dict[exp.Expression, bool] = {}
+            for cast, may in converting.casts_that_may_cut(piece, self._types_known()):
+                key = _tree_to_compare(cast)
+                found[key] = found.get(key, False) or may
+            return found
+
+        def cuts_nothing(cast: exp.Cast) -> bool:
+            return id(cast) in cut_by_the_column or not may_cut().get(
+                _tree_to_compare(cast), True)
+
+        return cuts_nothing
+
+    def _casts_its_columns_cut(self, piece: BatchStatement) -> set[int]:
+        """The casts to VARCHAR(n), by their ids, that are a whole column of the script's write
+        whose column in the file is a VARCHAR(n) too, or a shorter one: Hive cuts what is saved
+        there. None where the write takes repeats out, as it compares its rows before that."""
+        query = converting.query_of(piece)
+        if any(each.args.get("distinct") for each in query.find_all(exp.Select,
+                                                                    exp.SetOperation)):
+            return set()
+        kinds = list(_own_columns(columns_given_by(self.reading.tables[self.name])).values())
+        found = set()
+        for select in converting.selects_stacked(query):
+            for item, kind in zip(select.expressions, kinds, strict=False):
+                cast = item.unalias().unnest()
+                sizes = re.fullmatch(r"(?:var)?char\((\d+)\)", hive_type_name(kind))
+                if (isinstance(cast, exp.Cast) and converting.cuts_text(cast) and sizes
+                        and int(sizes[1]) <= converting.letters_kept(cast)):
+                    found.add(id(cast))
+        return found
 
     def _first_emptying(self) -> script_events.Emptying | None:
         """What empties the Partitions the first write fills, or the table."""
@@ -1082,6 +1125,7 @@ class _Compared:
         held = {} if described is None else _own_columns(described)
         kind_of_write = self.effect.pieces()[0].kind
         in_script, numbers_typed = self._types_in_the_script(), self._numbers_typed()
+        works_with_one = self._columns_that_work_with_a_number_typed()
         found = []
         for (name, kind), its_name, name_there in zip(
                 given.items(), _names_beside(given, in_script), _names_beside(given, held),
@@ -1090,19 +1134,26 @@ class _Compared:
                 continue  # A type the file leaves out.
             saved, original = in_script.get(its_name, ""), held.get(name_there, "")
             typed = numbers_typed.get(its_name, ())
+            # An older Conversion took a number typed for a double, and what it is worked out
+            # with. Hive has a decimal there, whose sizes only the original settles.
+            is_of_one = its_name in works_with_one
+            is_taken_for_a_double = (is_of_one and _word_of(kind) in _FLOATS
+                                     and _word_of(saved) not in _FLOATS)
+            is_less_exact = is_taken_for_a_double and _word_of(original) == "decimal"
             are_held = bool(typed) and _holds_numbers(kind, typed)
-            if are_held and (not original or _holds_numbers(original, typed)):
+            if are_held and not is_less_exact and (_holds_numbers(original, typed) if original
+                                                   else not is_taken_for_a_double):
                 continue  # Each row holds the number typed, here and there.
-            # The type `saved` gives a number typed is a guess, which only the original settles.
-            is_guessed = bool(typed) and kind_of_write not in (converting.INSERT,
-                                                               converting.QUERY)
-            if not original and kind_of_write != converting.INSERT and not is_guessed:
+            is_guessed = (bool(typed) or is_taken_for_a_double) and kind_of_write not in (
+                converting.INSERT, converting.QUERY)
+            if not original and kind_of_write != converting.INSERT and not (
+                    is_guessed or is_of_one):
                 original = saved  # The table a CREATE ... AS makes has its query's types.
-            if original and (are_held or _saves_other_values(
+            if original and (are_held or is_less_exact or _saves_other_values(
                     kind, original, saved, rows_matched=self.rows_matched)):
                 found.append(f"{name} is {with_article(kind)} here and "
                              f"{with_article(original)} there")
-            is_told = original or saved and _holds(kind, saved)
+            is_told = original or saved and _holds(kind, saved) and not is_taken_for_a_double
             if not is_told and (is_guessed or hive_type_name(kind) in WHOLE_NUMBERS):
                 self._note_type_not_told(name, kind, is_described=described is not None)
         if not found:
@@ -1116,19 +1167,48 @@ class _Compared:
     def _types_in_the_script(self) -> dict[str, str]:
         """The type Hive gives each column of the rows the script writes, "" for one nothing
         tells, worked out from the Project's tables."""
-        types = {name: dict(columns_given_by(table).columns)
-                 for name, table in self.reading.tables.items()}
-        for original, dev in self.reading.names.items():
-            types.setdefault(original, types.get(dev, {}))
+        types = self._types_known()
         pieces = self.reading.reads.pieces_of(self.original) or self.effect.pieces()
         written = converting.read_as_one(pieces)
         partitions = converting.insert_partitions(written)
         return {name: kind for name, kind in converting.types_by_place(written, types)
                 if name not in partitions}
 
+    def _types_known(self) -> dict[str, dict[str, str]]:
+        """The columns of each of the Project's tables and their types, by its name and by its
+        original's."""
+        types = {name: dict(columns_given_by(table).columns)
+                 for name, table in self.reading.tables.items()}
+        for original, dev in self.reading.names.items():
+            types.setdefault(original, types.get(dev, {}))
+        return types
+
     def _numbers_typed(self) -> dict[str, tuple[str, ...]]:
         """The numbers typed with a point that each column of the rows the script writes is
         given, as in 1.5 AS fee; none for one a SELECT gives anything else."""
+        typed = {}
+        for name, items in self._items_given().items():
+            typed[name] = ()
+            if all(map(converting.is_typed_decimal, items)):
+                typed[name] = tuple([item.this for item in items])
+        return typed
+
+    def _columns_that_work_with_a_number_typed(self) -> set[str]:
+        """The columns of the rows the script writes that a number typed with a point is part
+        of, as in amount * 0.015, itself or through a query of a WITH or in its FROM."""
+        inner: set[str] = set()
+        for piece in self.effect.pieces():
+            if piece.tree is not None:
+                inner |= _names_worked_out_from_one(piece.tree)
+        found = set()
+        for name, items in self._items_given().items():
+            if any(_works_with_one(item, inner) for item in items):
+                found.add(name)
+        return found
+
+    def _items_given(self) -> dict[str, list[exp.Expression]]:
+        """What each SELECT of the rows the script writes gives a column, by the column's name;
+        none at all where one gives a `*`."""
         given: dict[str, list[exp.Expression]] = {}
         for piece in self.effect.pieces():
             if piece.tree is None:
@@ -1141,12 +1221,7 @@ class _Compared:
                     return {}  # A SELECT * gives more columns than it has items.
                 for name, item in zip(names, items, strict=True):
                     given.setdefault(name.lower(), []).append(item.unalias())
-        typed = {}
-        for name, items in given.items():
-            typed[name] = ()
-            if all(map(converting.is_typed_decimal, items)):
-                typed[name] = tuple([item.this for item in items])
-        return typed
+        return given
 
     def _note_type_not_told(self, name: str, kind: str, *, is_described: bool) -> None:
         """Keep that a column of whole numbers may be given a fraction: DESCRIBE of the original
@@ -1485,6 +1560,29 @@ def _saves_other_values(kind: str, original: str, saved: str, *, rows_matched: b
     is_a_fraction = _word_of(saved) in NUMBER_RANKS[4:]
     rounds = _word_of(original) in NUMBER_RANKS[:5]
     return is_a_fraction and rounds and not _holds(original, saved)
+
+
+def _names_worked_out_from_one(query: exp.Expression) -> set[str]:
+    """The columns, by their names, that a query or one in it works out from a number typed with
+    a point, itself or from another of these."""
+    found: set[str] = set()
+    aliases = list(query.find_all(exp.Alias))
+    is_growing = True
+    while is_growing:
+        more = {each.alias.lower() for each in aliases if _works_with_one(each.this, found)}
+        is_growing = not more <= found
+        found |= more
+    return found
+
+
+def _works_with_one(value: exp.Expression, names: set[str]) -> bool:
+    """Whether a value holds a number typed with a point, or a column of one of `names`."""
+    return (any(map(converting.is_typed_decimal, value.find_all(exp.Literal)))
+            or any(each.name.lower() in names for each in value.find_all(exp.Column)))
+
+
+# The types that hold a fraction only nearly.
+_FLOATS = NUMBER_RANKS[5:]
 
 
 def _word_of(kind: str) -> str:

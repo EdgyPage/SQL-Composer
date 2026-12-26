@@ -499,6 +499,26 @@ def runs_loading(root: Path, table: str) -> list[Path]:
             if quoted_name.search("\n".join(code_texts(path)))]
 
 
+def files_loading(root: Path, table: str) -> list[Path]:
+    """Each file of the Project at `root` that loads a table by its name: a run's, as
+    runs_loading finds them, and each other table's file and Building block that names it in
+    project.load(...) or project.table(...)."""
+    from .upgrade_tables import tables_loaded  # it imports this file
+
+    quoted_name = quoted_name_pattern(table)
+    found = []
+    for folder in (TABLE_FOLDER.folder, BUILDING_BLOCK.folder):
+        for path in files_under(root / folder, "*.py"):
+            text = python_text(path)
+            loaded: list[tuple[str, int]] = []
+            if quoted_name.search(text):
+                with contextlib.suppress(SyntaxError):
+                    loaded = tables_loaded(ast.parse(text))
+            if table.lower() in [name.lower() for name, _ in loaded]:
+                found.append(path)
+    return [*found, *runs_loading(root, table)]
+
+
 def quoted_name_pattern(table: str) -> re.Pattern[str]:
     """What finds a table's whole name in quotes, whatever its capitals, but not after a #."""
     return re.compile(rf"^[^#\n]*[\"']{re.escape(table)}[\"']", re.IGNORECASE | re.MULTILINE)

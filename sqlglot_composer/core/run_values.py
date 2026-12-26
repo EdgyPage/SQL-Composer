@@ -125,6 +125,11 @@ def stand_ins() -> Iterator[None]:
         _STANDING_IN = before
 
 
+def is_only_shown() -> bool:
+    """Whether what is built now is only read or shown, as stand_ins() runs, and never sent."""
+    return _STANDING_IN
+
+
 def stand_in_value(function: Callable[..., object]) -> object:
     """What a Run value gives while stand_ins() runs, by the type its function says it gives
     back, written as text when `from __future__ import annotations` keeps it so."""

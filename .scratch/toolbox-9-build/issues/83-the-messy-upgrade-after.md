@@ -57,3 +57,18 @@ the new words and one upgraded Project's checklist. Another then ran each findin
     box; the box for a pattern of `.hql` files; and a run a box names isn't said to run as it is.
 - Conversions were replayed on ticket 94's tree, below.
 
+### The last fixes, replayed (2026-12-26, on 8ec19efb and 468b8933)
+
+About 110 runs over 30 small 8.10 Projects, made to break the load that stays: every one sends 8.10's Hive
+but for a load in a lambda, fixed since. Eight findings, 6 real, all fixed, each with a test:
+
+- **A run made before 9 sent an unanswered Script tag.** A converted table made again waits for its
+  answers, and that night's `project.load(...).write()` matched no row and left it empty, with exit 0. The
+  load's create() and write() now refuse, as a run made in 9 does.
+- `remove()` refuses a table that another table's function loads by name.
+- Two threads of a run no longer load tables at the same moment, which stopped it.
+- `promote()` names a table the copy loads by name that has no prod copy yet.
+- Left as they are: a table that never worked that another's function loads, as the Upgrade can't tell that
+  the function is never called; and two tables that load each other as their files are read. Both stop
+  the Upgrade with nothing changed, and name the line.
+

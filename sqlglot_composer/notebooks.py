@@ -118,6 +118,11 @@ def write_notebook(path: Path, cells: list[tuple[str, str]]) -> None:
     _write_json(path, _notebook_of(cells))
 
 
+def notebook_bytes(cells: list[tuple[str, str]]) -> bytes:
+    """What write_notebook writes, as bytes, its lines ending in a newline alone."""
+    return (json.dumps(_notebook_of(cells), indent=1) + "\n").encode("utf-8")
+
+
 def _notebook_of(cells: list[tuple[str, str]]) -> dict[str, object]:
     """A notebook's JSON, its cells not yet run."""
     return {

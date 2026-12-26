@@ -51,9 +51,19 @@ CREATES = {
     "right_case": "(order_id BIGINT, region_name STRING)",
     "right_except": "(region STRING)",
     "right_brackets": "(order_id BIGINT, tens BIGINT)",
+    "right_cast": "(order_text STRING, day STRING, team STRING, region VARCHAR(2))",
+    "right_modulo": "(order_id BIGINT, due BIGINT)",
+    "cut_id": "(order_text STRING)",
+    "cut_distinct": "(day VARCHAR(10))",
+    "cut_union": "(day VARCHAR(10))",
 }
 # What DESCRIBE gives of the table a CREATE ... AS made: 1.5 is a decimal(2,1) in Hive 3.
-MADE = {"right_fee": "(order_id BIGINT, fee DECIMAL(2,1), amount BIGINT)"}
+MADE = {
+    "right_fee": "(order_id BIGINT, fee DECIMAL(2,1), amount BIGINT)",
+    "right_sums": "(order_id BIGINT, off DECIMAL(2,1), kept DECIMAL(3,2), share DECIMAL(5,2))",
+    "rates": "(order_id BIGINT, rate DECIMAL(3,3))",
+    "rates_listed": "(team_id INT, rate DECIMAL(3,3))",
+}
 # Each table 8.10 got wrong, and the piece of its script its line must name.
 FAULTS = {
     "cut_day": r"VARCHAR\(10\)",
@@ -67,10 +77,19 @@ FAULTS = {
     "version_twice": r"1\.0",
     "missing": "EXCEPT ALL",
     "in_both": "INTERSECT ALL",
+    # Repeats are taken out before the VARCHAR(10) column cuts what is saved in it.
+    "cut_distinct": r"VARCHAR\(10\)",
+    "cut_union": r"VARCHAR\(10\)",
 }
 # Wrong too, though the oracle can't show it: a float holds neither number, and a query alone
-# writes no original to hold beside its table.
-NAMED_ALONE = {"long_number": r"90000000000000000\.25", "query_cut": r"VARCHAR\(10\)"}
+# writes no original to hold beside its table. No order here has an id of 20 characters, a
+# bigint's longest, but one may.
+NAMED_ALONE = {"long_number": r"90000000000000000\.25", "query_cut": r"VARCHAR\(10\)",
+               "cut_id": r"VARCHAR\(19\), which cuts one longer than 19 letters"}
+# Wrong where DESCRIBE says so: a rate picked from numbers typed with a point is a decimal in
+# Hive, and 8.10 saved it as a double, so 11.00 * 0.015 rounds to 0.16 in place of 0.17.
+A_DOUBLE_HERE = r"rate is a double here and a decimal\(3,3\) there"
+NAMED_WITH_QUERY = {"rates": A_DOUBLE_HERE, "rates_listed": A_DOUBLE_HERE}
 RIGHT = [name for name in CREATES if name.startswith("right_")]
 
 
@@ -126,7 +145,33 @@ def test_check_names_each_table_made_of_hive_an_older_convert_misread(
 
 
 def test_check_with_your_query_names_no_right_table(misread: Path) -> None:
-    assert set(_lines(misread, _warehouse().query)) == {*FAULTS, *NAMED_ALONE}
+    lines = _lines(misread, _warehouse().query)
+    assert set(lines) == {*FAULTS, *NAMED_ALONE, *NAMED_WITH_QUERY}
+    for name, said in NAMED_WITH_QUERY.items():
+        assert re.search(said, lines[name])
+
+
+def test_a_rate_whose_type_no_script_tells_is_named_as_one_to_ask_your_query_for(
+        misread: Path) -> None:
+    lines = _checked(misread)
+    for name in NAMED_WITH_QUERY:
+        assert name not in _lines(misread)
+        assert any(f"/{name}_team_x" in line and "DESCRIBE" in line for line in lines)
+    assert not any("right_sums" in line for line in lines)
+
+
+@pytest.mark.parametrize("name", NAMED_WITH_QUERY)
+def test_a_rate_made_again_has_the_type_its_original_has(misread: Path, name: str) -> None:
+    printed = older._run_the_call(_lines(misread, _warehouse().query)[name], _warehouse())
+    assert "COLUMN_" not in printed  # No Decision on a type.
+    text = (misread / older._file_of(older._dev(name))).read_text(encoding="utf-8")
+    assert '"rate": "decimal(3,3)"' in text
+
+
+def test_check_quotes_a_modulo_with_the_brackets_it_is_sent_with(misread: Path) -> None:
+    """sqlglot writes brackets round a % itself, so none are missing."""
+    assert not [line for line in _checked(misread)
+                if "right_modulo" in line and "has no brackets round its text" in line]
 
 
 def test_the_checklist_holds_each_of_those_lines(misread: Path) -> None:
