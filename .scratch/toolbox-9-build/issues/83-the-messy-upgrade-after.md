@@ -28,5 +28,7 @@ after. Each finding was run again by one who tried to refute it.
   findings 11 gone and the rest told; no wrong rows came back.
 - **The new testers.** 31 findings in all, 29 of them real and 12 more found while refuting: tickets
   91, 92 and 93.
-- A fourth new tester, on conversions, waits for ticket 90.
+- A fourth new tester, on conversions (on 31b5c60e): the Upgrade came through whole, 83 warehouse tables
+  the same over four nights. 12 findings, all real, and 6 more found while refuting, nearly all in what
+  convert has misread since 8.10: ticket 94.
 - What is fixed is checked by replaying these scripts, not by a third round.
