@@ -334,7 +334,7 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
 - **`project.check()` finds more**: an open Decision line, a blank left in a file, a file that
   doesn't import, a `.hql` older than its `.py`, a prod copy edited by hand, tables that read
   each other in a loop, and a column change left half done. `project.check(query)` also
-  compares each source table with the warehouse.
+  compares each source table and each Saved table with the warehouse.
 - **An older Toolbox in a newer Project warns.** Import a Toolbox older than the one that last wrote
   the Project, and it names both versions and which `sqlglot_composer` folder to copy in.
   `project.check()` says so too.
@@ -494,6 +494,20 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
 - **`project.check(query)` compares each converted table in the warehouse with its file**, in a
   Project an older Toolbox made, and says what to run where the columns, their order, their
   types or the Partitions differ.
+- **It compares every other Saved table's columns too.** `table.promote()` writes files alone, so
+  a column you added, renamed or gave a wider type in dev is still missing from the prod table, and
+  its next write can fail. The check gives the lines to run, such as
+  `run_execute(admin.add_columns(...), execute)`, and says to drop a table only where no ALTER
+  would do.
+- **`admin.add_columns` reads the table's file again**, so a column you saved in it since you
+  imported the table counts. It compares names whatever their capitals, as Hive does.
+- **A `.hql` left behind is named.** After you edit a Building block, `project.check()` names the
+  `.hql` of each table that reads it. `table.promote()` says when the prod copy's `.hql` still
+  holds the Hive from before. Both give the `export()` to run.
+- **`table.promote()` reads your Scheduled runs more closely.** It passes over a table a run names
+  in `leave_out=`, and says of one it takes with `table_reference(...)` that the run still reads it.
+- **Fixed: `convert` reads a table whose file has capitals**, such as `tables/ops/Job_Runs.py`. It
+  stopped with a `ModuleNotFoundError`.
 - **The check says where a day with no rows keeps its old ones.** For a script that fills
   several fixed days, it gives the lines to run before each `write()`. It also says where a
   `SUM(CASE WHEN ... THEN 1 END)` became a count, which gives 0 in place of NULL.

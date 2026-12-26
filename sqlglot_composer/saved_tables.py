@@ -66,7 +66,7 @@ from .decision_types import location_under
 from .project_shared import (
     NOT_RECORDED, PLACEHOLDER, one_line_message, table_name_from_file,
 )
-from .table_files import column_constants
+from .table_files import column_constants, function_called
 from .table_logic import writes_of
 
 
@@ -683,7 +683,9 @@ class SavedTable(Table):
 
         A Scheduled run that imports the dev file, or loads it by name, as one made before 9
         does, still writes the dev table: promote() names each one and the line to change in
-        it, and edits none.
+        it, and edits none. It says of one that takes the table by table_reference(...) that it
+        still reads it, and names none for its leave_out=. When the prod copy's .hql is there
+        and isn't its Hive any more, promote() gives the export() that writes it again.
 
         Before any file is written, it refuses a PROD whose "location_root" is missing or
         still to fill in, and one whose "location_root" gives the prod copy the dev table's
@@ -726,8 +728,10 @@ class SavedTable(Table):
                                  "them.")
         lines_printed += _lines_on_its_compare(root, file, self._name)
         lines_printed += _scheduled_runs_to_change(root, self._name, prod_name)
-        lines_printed += _record_the_prod_copys_lineage_state(this_project, prod_name, copies)
-        print("\n".join(lines_printed))
+        # First, as it has the prod copy imported as it is written now.
+        recorded = _record_the_prod_copys_lineage_state(this_project, prod_name, copies)
+        lines_printed += _line_of_its_older_hql(this_project, prod_name)
+        print("\n".join([*lines_printed, *recorded]))
 
     def change(self, execute: Callable[[str], None], *,
                add_columns: dict[str, str] | None = None,
@@ -1349,12 +1353,34 @@ def edited_prod_copy_lines(root: Path) -> list[str]:
     return lines
 
 
+def _line_of_its_older_hql(this_project: project.Project, prod_name: str) -> list[str]:
+    """A line when the prod copy's `.hql` isn't the Hive of the copy just written: what runs
+    that file, such as a scheduler, would go on with the logic from before."""
+    hql = (this_project.root / project.table_file_path(prod_name)).with_suffix(_HIVE_FILE_END)
+    if not hql.is_file():
+        return []
+    try:
+        table = this_project.table(prod_name)
+    # Whatever stops its import, the recording of the Lineage state has said so.
+    except Exception:  # noqa: BLE001
+        return []
+    if project.is_its_hive(hql, table):
+        return []
+    return [f"{hql.relative_to(this_project.root).as_posix()} still holds the Hive from "
+            f"before: run {export_call(prod_name)}."]
+
+
+def export_call(name: str) -> str:
+    """The call that writes a table's `.hql` again, wherever the notebook imports it from."""
+    return f"project.table({python_literal(name)}).export()"
+
+
 def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
     """For each Scheduled run's notebook, or .py file beside it, that imports the table
     `dev_name`'s file, or loads it by name, its path and each line to change, with the line for
-    `prod_name` in its place. Where one would still import that file with those lines changed,
-    as one holding from tables.mart_dev import job_days would, its path and the import to
-    write."""
+    `prod_name` in its place: one that only reads the table says so, and its name in leave_out=
+    stays. Where one would still import that file with those lines changed, as one holding from
+    tables.mart_dev import job_days would, its path and the import to write."""
     dev_module = f"tables.{dev_name}"
     dev_table = re.compile(rf"\b{re.escape(dev_name)}\b", re.IGNORECASE)
     import_line = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
@@ -1364,15 +1390,23 @@ def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list
     dev_file, prod_file = project.table_file_path(dev_name), project.table_file_path(prod_name)
     found = []
     for path in sorted({*runs, *runs_loading(root, dev_name)}):
-        still_writes = f"{path.relative_to(root).as_posix()} still writes {dev_name}"
+        run = path.relative_to(root).as_posix()
+        still_writes = f"{run} still writes {dev_name}"
         still_imports = False
         for code in code_texts(path):
             lines = code.splitlines()
+            left_out, only_read = _lines_left_out_and_read(code, dev_name)
             for place, line in enumerate(lines):
-                if import_line.search(line) or quoted_name.search(line):
-                    lines[place] = dev_table.sub(prod_name, line)
-                    found.append(f"{still_writes}: change its line\n    {line.strip()}\nto\n"
-                                 f"    {lines[place].strip()}")
+                if place in left_out or not (import_line.search(line)
+                                             or quoted_name.search(line)):
+                    continue
+                lines[place] = dev_table.sub(prod_name, line)
+                what_to_do = f"{still_writes}: change its line"
+                if place in only_read:
+                    what_to_do = (f"{run} still reads {dev_name}. If it should read "
+                                  f"{prod_name}, change its line")
+                found.append(f"{what_to_do}\n    {line.strip()}\nto\n"
+                             f"    {lines[place].strip()}")
             if dev_module in modules_in_code("\n".join(lines)):
                 still_imports = True
         if still_imports:
@@ -1380,6 +1414,33 @@ def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list
                          f"its place, as in\n    from tables.{prod_name} import "
                          f"{split_table_name(prod_name)[1]}")
     return found or [f"No Scheduled run imports {dev_file}."]
+
+
+def _lines_left_out_and_read(code: str, name: str) -> tuple[set[int], set[int]]:
+    """The lines of a run's code, each by its place from 0, that hold the table `name` in quotes
+    for leave_out= alone, as the run builds no write of it, and those that hold it for
+    table_reference(...) alone. None of code Python can't read, such as a cell with a %magic."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return set(), set()
+    left_out, read = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "leave_out":
+            left_out |= _places_of(name, node.value)
+        elif isinstance(node, ast.Call) and function_called(node) == "table_reference":
+            read |= _places_of(name, node)
+    in_use = _places_of(name, tree) - left_out
+    lines_in_use = {line for line, _ in in_use}
+    lines_with_another_use = {line for line, _ in in_use - read}
+    return ({line for line, _ in left_out} - lines_in_use,
+            lines_in_use - lines_with_another_use)
+
+
+def _places_of(name: str, code: ast.AST) -> set[tuple[int, int]]:
+    """The line, from 0, and the column of each text in `code` that is the table's name."""
+    return {(node.lineno - 1, node.col_offset) for node in ast.walk(code)
+            if isinstance(node, ast.Constant) and str(node.value).lower() == name.lower()}
 
 
 def forget_written_modules(paths: Iterable[Path]) -> None:
@@ -1582,11 +1643,12 @@ def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
     one given no type."""
     for column, column_type in added.items():
         if column in t._columns:
-            refuse(what=f"{call}: {t._name} has a column {column} already.",
-                   why="add_columns= adds columns the table hasn't got.",
-                   fix=f"Give the new column a name no other column has, or change {column} "
-                   "with rename= or retype=. If a change() that stopped added it, leave it "
-                   "out of this call.",
+            refuse(what=f"{call}: {t._name} has a column {column} already, in its file.",
+                   why="add_columns= adds a column to the file and to the warehouse's table.",
+                   fix="If only the warehouse's table hasn't got it, as after a promote(), run "
+                   f"run_execute({add_columns_call(t._name)}, execute). Otherwise give the new "
+                   f"column a name no other column has, or change {column} with rename= or "
+                   "retype=. If a change() that stopped added it, leave it out of this call.",
                    error=ValueError)
         if not isinstance(column_type, str) or not column_type:
             refuse(what=f"{call}: {column} has no type.",
@@ -1599,6 +1661,12 @@ def _add_columns_step(t: Table, added: dict[str, str], call: str) -> Statement:
         about.append("CASCADE adds them to each Partition already in the table too, so a "
                      "Partition written again keeps their values.")
     return admin.add_columns_statement(_with_columns(t, added), list(added), call, about)
+
+
+def add_columns_call(name: str) -> str:
+    """The Admin statement that adds each column a table's file has and the warehouse's table
+    hasn't, as Python."""
+    return f"admin.add_columns(project.table({python_literal(name)}), query=query)"
 
 
 def column_alter(t: Table, column: str, column_type: str | None) -> Statement:

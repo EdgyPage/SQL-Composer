@@ -674,8 +674,8 @@ Goal: files that are true, and a finished table where others read it.
 
 1. **Ask what waits.** Goal: the next thing to do. Action: run `project.check()`, at any time.
    It names each open Decision line, each table's file that doesn't import, each `.hql`
-   that isn't what its table's `export()` writes now, and more, a line each. `project.check(query)` compares each source
-   table with the warehouse too. Done when it says `Nothing to do`; then step 2.
+   that isn't what its table's `export()` writes now, and more, a line each. `project.check(query)` compares each
+   table's columns with the warehouse's too. Done when it says `Nothing to do`; then step 2.
 2. **Write the Reference sheet.** Goal: every column of every table in one CSV file. Action: run
    `project.refresh_reference_sheet()`, then open `tables/reference_sheet.csv`. Done when it says how
    many rows it wrote; then step 3.
@@ -689,7 +689,9 @@ Wrote tables/reference_sheet.csv: 12 rows, 3 tables.
 
 3. **Promote a finished table.** Goal: its file, for your Prod Database. Action: run its `promote()`,
    which copies its file to `tables/mart_prod/`, the Prod Database's name in it, with each Building
-   block it uses. To change the table later, edit the dev file, never the copy, and promote again.
+   block it uses. To change the table later, edit the dev file, never the copy, and promote again;
+   then, if the copy has a `.hql`, run `project.table("mart_prod.job_teams").export()`, as that file
+   holds the Hive from before until you do.
    Done when it says it wrote the prod copy; then step 4.
 
 ```python

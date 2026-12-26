@@ -86,7 +86,7 @@ a column the table has, and `project.check()` says so:
 
 >>> project.check()
 tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the
-    table's Hive now: run job_notes.export() to write it again.
+    table's Hive now: run project.table("mart_dev.job_notes").export() to write it again.
 tables/mart_dev/job_notes.py: its write() doesn't build: GuardRefused:
     INSERT_OVERWRITE(job_notes): it leaves out owned_on. Fix the file, then check again.
 
@@ -103,7 +103,7 @@ import:
 >>> character_count = file.write_text(code, encoding="utf-8")
 >>> project.check()
 tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the
-    table's Hive now: run job_notes.export() to write it again.
+    table's Hive now: run project.table("mart_dev.job_notes").export() to write it again.
 
 Then export and write the table, as [Save a table](#save_a_table) does: a table's own calls read
 its file as you last saved it. The new column works in this notebook too, as
@@ -198,6 +198,7 @@ Column priority still waits. Next, open tables/mart_dev/job_day_facts.py and edi
 change = project.change_column("priority", "string", from_table="ops.job_events",
     to="mart_dev.team_days")
 change.run(query, execute, days=["2026-09-23", "2026-09-24"])
+Until this is finished or cancelled, a Scheduled run that writes these tables stops.
 To give up the change, run project.cancel_column_change().
 
 Only you know how priority should reach a table of totals. So open the file it names, add the

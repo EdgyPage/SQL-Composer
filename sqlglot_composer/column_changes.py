@@ -1,7 +1,11 @@
-"""One Project action to change a column from a table through its readers.
+"""One Project action to change a column from a table through its readers, and what a Saved
+table needs whose columns in the warehouse aren't its file's.
 
 Plan from the writes, not the imports. Only run() can install a plan. Keep the outstanding
 steps beside the Run log so that another session can finish the same request.
+
+project.check(query) and a Conversion compare a table's columns with the warehouse's here, so
+both say the same: the ALTERs to run, or to drop the table only where no ALTER would do.
 """
 from __future__ import annotations
 
@@ -19,7 +23,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
 import pandas as pd
 
@@ -28,8 +32,9 @@ from .core import conditions, describe, kinds
 from .core.clauses import Statement, derived_tables
 from .core.refusals import refuse
 from .core.run_values import as_day, stand_ins
+from .sql_builder.core.hive_types import hive_type_name, is_type_change_allowed
 from .sql_builder.core.shared import (escaped_literal, in_words, items_of, possessive,
-                                      python_literal, singular_or_plural)
+                                      python_literal, singular_or_plural, split_table_name)
 from .core.tables import TABLE_NAME, Table, _same_type, is_unchecked
 from .sql_builder.core.trees import SIMPLE_NAME, is_hive_type
 from .lineage import graph, project_lineage
@@ -38,6 +43,7 @@ from .project_files import (
     REMOVED, SCHEDULED_RUN, blocks_read, bytes_to_write, modules_imported, new_archive_path,
     python_text, replace_file, text_to_edit,
 )
+from .project_log import what_it_does
 from .python_steps import PythonStep
 from .running import statements_within, to_hive
 from .schedule import backfill
@@ -256,6 +262,8 @@ class Progress:
         return [f"Column {self.request.column} still waits. Next, {self.waiting(root)}.",
                 self.request.cell(),
                 f"change.run(query, execute, days={escaped_literal(days)})",
+                "Until this is finished or cancelled, a Scheduled run that writes these tables "
+                "stops.",
                 f"To give up the change, run {_CANCEL}."]
 
 
@@ -296,12 +304,13 @@ def pending_lines(root: Path) -> list[str]:
                 f"{one_line_message(error)}"]
 
 
-def tables_waiting(root: Path) -> list[str]:
+def tables_waiting(root: Path, *, edited_too: bool = False) -> list[str]:
     """The tables of a change that still waits for an answer or an edit. Their files don't
-    agree with each other until change.run() finishes the edits."""
+    agree with each other until change.run() finishes the edits. With `edited_too`, those of a
+    change that waits for no more than its ALTERs or its writes as well."""
     with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError):
         pending = _read_progress(root)
-        if pending and not pending.ready:
+        if pending and (edited_too or not pending.ready):
             return [change.name for change in pending.changes]
     return []
 
@@ -438,7 +447,12 @@ def source_suggestions(root: Path, table: Table, answer: pd.DataFrame) -> list[s
              if name not in table._columns and name not in described.partitioned_by]
     if not added:
         return []
-    finals = _TableReads(root).finals(table._name)
+    tables = _TableReads(root)
+    readers = tables.downstream(table._name, [])
+    finals = tables.finals(table._name)
+    # A prod copy whose dev table changes here gets the column when you promote that again.
+    finals = [name for name in finals
+              if project.dev_table_of(root, name) not in readers] or finals
     lines = ["Optional. To use the two cells, leave the local file alone. "
              "Skip the edit suggested above."]
     if finals != [table._name]:
@@ -1297,3 +1311,321 @@ def _put_back(root: Path, change: TableChange, archive: Path) -> list[str]:
     replace_file(path, bytes_to_write(change.original_text))
     return [f"Put {change.file} back as it was before the change. A copy of what it held is "
             f"in {archived_file.relative_to(root).as_posix()}."]
+
+
+# --- A Saved table's columns, beside the warehouse's ------------------------------------------
+
+# The line of yours that says a converted table is right as it is, as onboarding/carried.py
+# names it: only upgrade_driver.py may import onboarding/.
+_SETTLED_BY = "RIGHT_AS_IT_IS"
+_WHERE = "in admin/workbench.ipynb, once its connect(...) is filled in"
+PAST_DAYS = 'the how-to "Load a table\'s past days"'
+# What drops a table and makes it as its file has it, once its Hive is seen to be built.
+DROP_AND_CREATE = [
+    "table.hive()  # This stops here, with nothing dropped, if its Hive can't be built.",
+    "table.change(execute, drop_table=True)", "table.create(execute)"]
+
+
+class ToRun(NamedTuple):
+    """What puts a table in the warehouse right: why, in sentences, and the lines to copy."""
+
+    why: str
+    code: list[str]
+
+    def in_words(self) -> str:
+        """The sentences, then the lines to copy, if there are any yet, and where to run
+        them."""
+        if not self.code:
+            return self.why
+        lines = "\n".join(f"    {line}" for line in self.code)
+        return f"{self.why} Run this {_WHERE}:\n{lines}"
+
+
+class _Altered(NamedTuple):
+    """A column of a table in the warehouse, `column`, and what its file gives in its place:
+    its `name` and its type, `kind`, each "" where it stays as it is."""
+
+    column: str
+    name: str
+    kind: str
+
+    def in_words(self) -> str:
+        if not self.name:
+            return f"make {self.column} {self.kind}"
+        renamed = f"rename {self.column} to {self.name}"
+        return f"{renamed} and make it {self.kind}" if self.kind else renamed
+
+    def call(self) -> str:
+        """The Admin statement that changes it, of `in_warehouse`, the table as it is there."""
+        given = [python_literal(self.column)]
+        if self.name:
+            given.append(f"name={python_literal(self.name)}")
+        if self.kind:
+            given.append(f"type={python_literal(self.kind)}")
+        return f"admin.change_column(in_warehouse, {', '.join(given)})"
+
+
+def is_in_a_column_change(table: saved_tables.SavedTable) -> bool:
+    """Whether a project.change_column() left half done changes the table: it sends the table's
+    ALTER itself, and project.check() says how to go on with it."""
+    root = table._logic.file_path().parents[2]  # tables/<db>/<table>.py is in the Project
+    return table._name in tables_waiting(root, edited_too=True)
+
+
+def line_of_warehouse_columns(table: saved_tables.SavedTable, held: describe.Description
+                              ) -> str:
+    """What to do about a Saved table the warehouse holds with the columns `held`, which aren't
+    its file's: the ALTERs to run, or, where none would do, how to make it again. "" for a table
+    with the same, one whose file waits for its columns, and one of a column change left half
+    done, which sends its own ALTERs. A file that says RIGHT_AS_IT_IS = True has one only for a
+    column whose name the warehouse's table hasn't got, as a read or a write then fails."""
+    if (not held.columns or saved_tables.needs_columns(table)
+            or is_in_a_column_change(table)):
+        return ""
+    differences = how_they_differ(held, table)
+    if not differences:
+        return ""
+    to_run = alters_to_run(table, held, differences)
+    if table._logic._file_names.get(_SETTLED_BY) is True:
+        has_every_name = {name.lower() for name in table._columns} <= {
+            name.lower() for name in held.columns}
+        if to_run is None or has_every_name:
+            return ""
+    return (to_run or _refill_to_run(table, differences)).in_words()
+
+
+def how_they_differ(held: describe.Description, table: Table) -> list[str]:
+    """How the columns `held`, those a table has in the warehouse, differ from those its file
+    gives, each as a clause; none where a write() by position fills them the same."""
+    theirs = {name.lower(): kind for name, kind in held.columns.items()}
+    ours = {name.lower(): kind or "" for name, kind in table._columns.items()}
+    their_partitions = [name.lower() for name in held.partitioned_by]
+    our_partitions = [name.lower() for name in table._partitioned_by]
+    found = []
+    missing = [name for name in ours if name not in theirs]
+    if missing:
+        found.append(f"it has no {in_words(missing)}")
+    not_ours = [name for name in theirs if name not in ours]
+    if not_ours:
+        found.append(f"it has {in_words(not_ours)}, which the file doesn't give")
+    if not found:
+        partitions = {*their_partitions, *our_partitions}
+        their_order = [name for name in theirs if name not in partitions]
+        our_order = [name for name in ours if name not in partitions]
+        if their_order != our_order:
+            found.append(f"its columns are in the order {in_words(their_order)}, and the "
+                         f"file's {in_words(our_order)}")
+    for name, kind in ours.items():
+        held_as = theirs.get(name)
+        if _is_another_type(held_as, kind):
+            found.append(f"{name} is {held_as} there and {kind} in the file")
+    if their_partitions != our_partitions:
+        found.append(f"its Partitions are by {in_words(their_partitions) or 'no column'}, and "
+                     f"the file's by {in_words(our_partitions) or 'no column'}")
+    return found
+
+
+def _is_another_type(held_as: str | None, kind: str) -> bool:
+    """Whether a column's type in the warehouse, `held_as`, isn't the `kind` its file gives,
+    where both are known."""
+    if not held_as or not kind:
+        return False
+    return "".join(hive_type_name(kind).split()) != "".join(hive_type_name(held_as).split())
+
+
+def still_has_its_columns(held: describe.Description, had: describe.Description) -> bool:
+    """Whether a table with the columns `held` still has those it `had`, each in its place and
+    of its type, whatever was added after them since."""
+    now, partitions_now = _data_and_partitions(held.columns, held.partitioned_by)
+    then, partitions_then = _data_and_partitions(had.columns, had.partitioned_by)
+    return (list(now)[:len(then)] == list(then)
+            and list(partitions_now) == list(partitions_then)
+            and not any(_is_another_type(now[name], kind) for name, kind in then.items()))
+
+
+def alters_to_run(table: saved_tables.SavedTable, held: describe.Description,
+                  differences: list[str], *, only_adds: bool = False) -> ToRun | None:
+    """The ALTERs that give a table in the warehouse, its columns `held`, those of its file,
+    which keep its rows; None where no ALTER would do, or, with `only_adds`, where it takes more
+    than adding columns."""
+    found = _altered_and_added(table, held)
+    if found is None or only_adds and found[0]:
+        return None
+    altered, added = found
+    relative = project.table_file_path(table._name)
+    why = f"The table in the warehouse isn't as {relative} has it: {'; '.join(differences)}."
+    waiting = _decisions_waiting(table)
+    if waiting:
+        return ToRun(f"{why} Don't change it yet: {waiting}. Settle that first. "
+                     "project.check(query) then gives what to run.", [])
+    done = [each.in_words() for each in altered]
+    if added:
+        done.append(f"add {in_words(added)}")
+    why += (" Until the two match, a write or a read of it can fail. The lines below keep "
+            f"every row: they {', then '.join(done)}.")
+    renamed = [each.name for each in altered if each.name]
+    if renamed:
+        why += (f" After them, look at {in_words(renamed)} in a few rows written before. If "
+                "they hold NULL, or the old column held something else, write those rows "
+                "again.")
+    if any(each.kind for each in altered):
+        why += " Hive can't make a new type the old one again."
+    if added:
+        why += (f" The rows already there read NULL in {in_words(added)} until they are "
+                "written again.")
+    return ToRun(f"{why} If the warehouse has the right columns, correct that file instead.",
+                 _alter_lines(table, held, altered, added))
+
+
+def _altered_and_added(table: saved_tables.SavedTable, held: describe.Description
+                       ) -> tuple[list[_Altered], list[str]] | None:
+    """Each column to rename or retype, and each to add, so that a table with the columns `held`
+    has its file's, in the same order. None where Hive can't: for another order or Partition, a
+    column fewer, and a type its rows can't take."""
+    theirs, their_partitions = _data_and_partitions(held.columns, held.partitioned_by)
+    ours, our_partitions = _data_and_partitions(table._columns, table._partitioned_by)
+    if (list(their_partitions) != list(our_partitions) or len(ours) < len(theirs)
+            or any(_is_another_type(their_partitions[name], kind)
+                   for name, kind in our_partitions.items())):
+        return None
+    altered = []
+    for (column, held_as), (name, kind) in zip(theirs.items(), ours.items()):
+        # One of the two names elsewhere in the other list says the order isn't the same.
+        if name != column and (name in theirs or column in ours):
+            return None
+        new_name = "" if name == column else name
+        new_kind = kind if _is_another_type(held_as, kind) else ""
+        if new_kind and not is_type_change_allowed(held_as, new_kind):
+            return None
+        if new_name or new_kind:
+            altered.append(_Altered(column, new_name, new_kind))
+    added = list(ours)[len(theirs):]
+    if not all(ours[name] for name in added):  # Hive adds no column without its type.
+        return None
+    return altered, added
+
+
+def _data_and_partitions(columns: dict[str, str | None], partitioned_by: list[str]
+                         ) -> tuple[dict[str, str], dict[str, str]]:
+    """A table's own columns with their types, and its partition columns with theirs, the names
+    as Hive reads them, whatever their capitals."""
+    own = {name.lower(): kind or "" for name, kind in columns.items()}
+    partitions = {}
+    for name in partitioned_by:
+        partitions[name.lower()] = own.pop(name.lower(), "")
+    return own, partitions
+
+
+def _alter_lines(table: saved_tables.SavedTable, held: describe.Description,
+                 altered: list[_Altered], added: list[str]) -> list[str]:
+    """The lines to copy for those ALTERs. Each new name comes before any new column, as
+    admin.add_columns adds every column the warehouse has by no such name."""
+    adds = [f"run_execute({saved_tables.add_columns_call(table._name)}, execute)"]
+    if not altered:
+        return ["from sqlglot_composer import admin, run_execute",
+                "from warehouse import execute", *adds]
+    columns = ", ".join(f"{python_literal(name)}: {python_literal(kind)}"
+                        for name, kind in held.columns.items())
+    given = [python_literal(table._name), f"columns={{{columns}}}"]
+    if held.partitioned_by:
+        given.append(f"partitioned_by={escaped_literal(held.partitioned_by)}")
+    given.append(f"location={python_literal(table._location or held.location)}")
+    return ["from sqlglot_composer import Table, admin, run_execute",
+            "from warehouse import execute",
+            "# The table as the warehouse has it now.",
+            f"in_warehouse = Table({', '.join(given)})",
+            *[f"run_execute({each.call()}, execute)" for each in altered],
+            *(adds if added else [])]
+
+
+def drop_and_create_to_run(table: saved_tables.SavedTable, differences: list[str]) -> ToRun:
+    """Why a table that no ALTER gives its file's columns is dropped and made again, with the
+    lines that do that; with none while what comes after the drop would stop."""
+    why = (f"The table in the warehouse isn't as {project.table_file_path(table._name)} has "
+           f"it: {'; '.join(differences)}. Hive fills a table by position, so it has to be "
+           "dropped and made again.")
+    why_not = _why_not_ready(table)
+    if why_not:
+        return ToRun(f"{why} Don't drop it yet: {why_not}. Settle that first. "
+                     "project.check(query) then gives what to run.", [])
+    return ToRun(why, DROP_AND_CREATE)
+
+
+def _why_not_ready(table: saved_tables.SavedTable) -> str:
+    """What would stop a table's create() or write() once it is dropped, as a clause; "" for
+    nothing."""
+    waiting = _decisions_waiting(table)
+    if waiting:
+        return waiting
+    logic = table._logic
+    try:
+        with stand_ins(), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            logic.check_tags_answered()
+            settings = logic.session_settings
+            logic.check_hivevars_set([logic.create(), *table._writes("write(execute)")],
+                                     settings() if settings is not None else None)
+    # Whatever stops the file's create() or write(), the table stays as it is.
+    except Exception as error:  # noqa: BLE001
+        return f"its Hive can't be built: {one_line_message(error).rstrip('.')}"
+    return ""
+
+
+def _decisions_waiting(table: saved_tables.SavedTable) -> str:
+    """The Decision lines of a table's file that wait on you, as a clause; "" for none. A KIND
+    or a WRITE changes neither its columns nor what a write() sends, so neither counts."""
+    text = python_text(table._logic.file_path())
+    tree = ast.parse(text)
+    waiting = [name for name, _, _ in project.decision_lines(tree)
+               if name not in ("KIND", "WRITE") and project.is_decision_open(tree, name, text)]
+    return f"{in_words(waiting)} in that file still waits on you" if waiting else ""
+
+
+def _refill_to_run(table: saved_tables.SavedTable, differences: list[str]) -> ToRun:
+    """How to drop a table no ALTER mends, make it as its file has it and fill it again."""
+    to_drop = drop_and_create_to_run(table, differences)
+    if not to_drop.code:
+        return to_drop
+    code = ["from warehouse import execute",
+            f"table = project.table({python_literal(table._name)})", *to_drop.code]
+    if one_write_gives_every_row(table, is_empty=True):
+        return ToRun(f"{to_drop.why} Its write() gives every row, so the lines below fill it "
+                     "again. Then write each table that reads it.",
+                     [*code, "table.write(execute)"])
+    short = python_literal(split_table_name(table._name)[1])
+    return ToRun(f"{to_drop.why} That deletes the rows of every day, and one write() doesn't "
+                 "give them all again. So first check that the tables it reads still hold each "
+                 "past day. Then make a Scheduled run that writes each past day again, drop "
+                 f"the table and make it, then run it, as {PAST_DAYS} shows.",
+                 [f"project.new_scheduled_run({short})", *code])
+
+
+def one_write_gives_every_row(table: saved_tables.SavedTable, *, is_empty: bool) -> bool:
+    """Whether one write() leaves a table with every row it should hold, and no other: one that
+    replaces the whole table, and doesn't read it. Once the table `is_empty`, as after its drop,
+    a Rebuilt table's does whatever its Partitions. Its KIND alone tells where its write()
+    doesn't build."""
+    is_rebuilt = table._logic._file_names.get("KIND") == "rebuilt"
+    try:
+        with stand_ins(), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            first, *others = table._writes("write()")
+            reads_itself = table._name.lower() in {
+                name.lower() for name in graph.tables_read(first)}
+    # Whatever stops the file's write(), project.check() names it in a line of its own.
+    except Exception:  # noqa: BLE001
+        return is_rebuilt
+    if reads_itself:
+        return False
+    if is_rebuilt and (is_empty or others):
+        return True
+    return not others and not table._partitioned_by and _replaces_what_it_fills(first)
+
+
+def _replaces_what_it_fills(write: Statement | UncheckedStatement | PythonStep) -> bool:
+    """Whether a write leaves none of the rows of the table, or the Partitions, it fills: an
+    INSERT OVERWRITE, but for a Newest-version write, which keeps some."""
+    if kinds.kind(write) == kinds.UNCHECKED:
+        return re.search(r"\bINSERT\s+OVERWRITE\b", what_it_does(write._text)) is not None
+    return (isinstance(write, Statement) and write._replaces_rows
+            and write._newest_version is None)

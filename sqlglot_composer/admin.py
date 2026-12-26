@@ -444,14 +444,17 @@ def add_columns(t: Table, *, query: Callable[[str], pd.DataFrame] | None = None,
     It refuses a table that isn't one of your Saved tables, a Table reference with no new
     column, a new column that isn't after the table's own, and a new partition column, which a
     table can't gain: create a new table with it, and copy the rows in.
+
+    It reads a Project's table file again, so a line you saved in it since you imported the
+    table counts.
     """
     refuse_removed_arguments("add_columns", removed, add_columns)
     need_warehouse_call("admin.add_columns", "query", query, "It sends DESCRIBE through your "
                         "query, to see which columns the table has.")
-    t = need_saved_table(t, "admin.add_columns(...)")
+    t = _as_its_file_has_it(need_saved_table(t, "admin.add_columns(...)"))
     call = f"admin.add_columns({t._name}, query=...)"
     described = describe.describe_table(t._name, query, "admin.add_columns(...)")
-    new = _new_columns(t, described.columns, call)
+    new = _new_columns(t, {name.lower() for name in described.columns}, call)
     named = f"{singular_or_plural(len(new), 'the column', 'the columns')} {in_words(new)}"
     them = singular_or_plural(len(new), "it", "them")
     its = singular_or_plural(len(new), "its", "their")
@@ -491,11 +494,22 @@ def _columns_statement(t: Table, verb: str, names: list[str], call: str, about: 
     return _admin_statement(call, about, table_node(t._name), hive)
 
 
-def _new_columns(t: Table, columns: dict[str, str], call: str) -> list[str]:
-    """The Table reference's columns the table doesn't have, refused where they can't be
-    added: none, a partition column, one without a type, or one before a column the table
-    has."""
-    if not columns:
+def _as_its_file_has_it(t: Table) -> Table:
+    """A Project's Saved table as its file on disk gives it now, as its own calls read it; any
+    other table as it is."""
+    from . import saved_tables  # saved_tables.py imports this file
+
+    if not isinstance(t, saved_tables.SavedTable):
+        return t
+    with saved_tables.table_read_afresh(t, "admin.add_columns(...)") as table:
+        return table
+
+
+def _new_columns(t: Table, held: set[str], call: str) -> list[str]:
+    """The Table reference's columns the table doesn't have, whose own are `held`, in small
+    letters: Hive reads a name whatever its capitals. Refused where they can't be added: none, a
+    partition column, one without a type, or one before a column the table has."""
+    if not held:
         refuse(
             what=f"{call}: DESCRIBE listed no columns for {t._name}.",
             why="It adds the Table reference's columns that the table doesn't have, and can't "
@@ -504,7 +518,7 @@ def _new_columns(t: Table, columns: dict[str, str], call: str) -> list[str]:
             error=ValueError,
         )
     partitions = t._partitioned_by
-    missing = [column for column in partitions if column not in columns]
+    missing = [column for column in partitions if column.lower() not in held]
     if missing:
         refuse(
             what=f"{call}: {missing[0]} is a partition column in the Table reference, but "
@@ -516,7 +530,7 @@ def _new_columns(t: Table, columns: dict[str, str], call: str) -> list[str]:
             error=ValueError,
         )
     body = [column for column in t._columns if column not in partitions]
-    new = [column for column in body if column not in columns]
+    new = [column for column in body if column.lower() not in held]
     if not new:
         refuse(
             what=f"{call}: {t._name} has every column of its Table reference already.",
@@ -525,7 +539,7 @@ def _new_columns(t: Table, columns: dict[str, str], call: str) -> list[str]:
             "the other columns.",
             error=ValueError,
         )
-    kept = [column for column in body if column in columns]
+    kept = [column for column in body if column.lower() in held]
     if kept and body.index(new[0]) < body.index(kept[-1]):
         refuse(
             what=f"{call}: the Table reference lists {new[0]} before {kept[-1]}, which the "

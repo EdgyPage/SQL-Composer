@@ -2346,6 +2346,7 @@ GROUP BY
 <p>Done when the result gives finance 2 failed runs and data 0. Then step 8.</p>
 <h5>8. Keep one Building block to a file</h5>
 <p>Goal: each block in its own file. Each Building block is a file of its own in building_blocks/, named as it is, made by <code>project.new_block</code>. A second block that reads this one, such as the busy jobs among its rows, is made the same way, with <code>project.new_block(&quot;busy_jobs&quot;)</code>, and takes the Derived table <code>runs_per_job</code> gives back as its argument, rather than importing building_blocks/runs_per_job.py: the file that reads both imports both, builds <code>runs_per_job</code> once and hands it in.</p>
+<p>After you edit a block, export each Saved table that reads it, such as with <code>project.table(&quot;mart_dev.job_days&quot;).export()</code>: until then the table&#x27;s <code>.hql</code>, which <a href="#save_a_table">Save a table</a> makes, holds the logic from before, and <code>project.check()</code> names it.</p>
 <p>To take a block away again, <code>project.remove_block(&quot;runs_per_job&quot;)</code> moves its file to <code>admin/removed/</code>, once nothing imports it, as <a href="#keep_the_project_in_order">Keep the Project in order</a> shows.</p>
 <p>Done when each block you need has its own file, made by <code>project.new_block</code>. Then check it worked, below.</p>
 <h4>Check it worked</h4>
@@ -5182,9 +5183,9 @@ character_count = hql.write_text(&quot;-- An earlier Hive.\n&quot;, encoding=&qu
 <pre class="python">an_hour_ago = hql.stat().st_mtime - 3600
 os.utime(hql, (an_hour_ago, an_hour_ago))
 project.check()</pre>
-<p class="label">Python shows</p><pre class="output">tables/mart_dev/alerts_per_severity.hql is older than tables/mart_dev/alerts_per_severity.py, so it may not be the table&#x27;s Hive now: run alerts_per_severity.export() to write it again.</pre>
-<p>Do what it says, and the line is gone:</p>
-<pre class="python">alerts_per_severity.export()</pre>
+<p class="label">Python shows</p><pre class="output">tables/mart_dev/alerts_per_severity.hql is older than tables/mart_dev/alerts_per_severity.py, so it may not be the table&#x27;s Hive now: run project.table(&quot;mart_dev.alerts_per_severity&quot;).export() to write it again.</pre>
+<p>After you edit a Building block, it names the <code>.hql</code> of each table that reads it. Do what it says, and the line is gone:</p>
+<pre class="python">project.table(&quot;mart_dev.alerts_per_severity&quot;).export()</pre>
 <p class="label">Python prints</p><pre class="output">Wrote alerts_per_severity.hql beside alerts_per_severity.py, the Hive of 2 steps, in the order they are sent: create() and write().
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>tables/mart_dev/alerts_per_severity.hql</code> too.</p>
@@ -5192,7 +5193,7 @@ Lineage state: no change since the last recording.</pre>
 <p class="label">Python shows</p><pre class="output">Nothing to do: 4 tables checked.</pre>
 <p>Done when <code>project.check()</code> names no <code>.hql</code>. Then step 5.</p>
 <h5>5. Check the source tables against the warehouse</h5>
-<p>Goal: files that still say what the warehouse holds. A source table goes on changing after its file is written. Given your query, <code>project.check</code> asks the warehouse for each one&#x27;s columns and compares them. Here ops.jobs has changed since its file was written:</p>
+<p>Goal: files that still say what the warehouse holds. A source table goes on changing after its file is written. Given your query, <code>project.check</code> asks the warehouse for each one&#x27;s columns and compares them, and each Saved table&#x27;s columns and file format too. Here ops.jobs has changed since its file was written:</p>
 <pre class="python">project.check(query)</pre>
 <p class="label">Python shows</p><pre class="output">ops.job_runs matches its Table reference.
 ops.jobs differs from its Table reference.
@@ -5338,6 +5339,8 @@ Next, check the table&#x27;s rows with its preview(query), then save them with i
 Lineage state: no change since the last recording.</pre>
 <p class="note">It writes <code>admin/log.csv</code> too.</p>
 <p>promote() writes files only: create(execute) and write(execute) on the prod copy make and fill it in the warehouse. Each Building block the table imports gets a prod copy too, in <code>building_blocks/prod/</code>, so a change you make in dev reaches prod only when you promote again. If the table reads another of your dev tables, promote that one first.</p>
+<p>Once you promote the table again, bring what is outside its file up to date too:</p>
+<ul><li>If you added, renamed or retyped a column, run <code>project.check(query)</code> before the prod table&#x27;s next write: promote() changes nothing in the warehouse, and the check gives the lines that change the prod table&#x27;s columns.</li><li>If the prod copy has a <code>.hql</code>, run <code>project.table(&quot;mart_prod.alerts_per_severity&quot;).export()</code>: until then it holds the Hive from before, as promote() says.</li></ul>
 <p>Edit the dev file, never the prod copy: <code>project.check()</code> names a prod copy edited by hand.</p>
 <p>Done when tables/mart_prod/alerts_per_severity.py is there. Then step 8.</p>
 <h5>8. Keep each file to its Level</h5>
@@ -14604,9 +14607,9 @@ Lineage state: no change since the last recording.</pre>
 <ul><li>Commit every file the Upgrade wrote, moved or took out, in <code>tables/</code>, <code>building_blocks/</code>, <code>scheduled_runs/</code>, <code>sqlglot_composer/</code> and <code>admin/</code>. That includes admin/log.csv, admin/project_version.txt and <code>admin/removed/</code>, which <code>project.check()</code> reads to name each table an older convert got wrong.</li><li>If your own <code>.gitignore</code> has a line such as <code>*.xlsx</code> or <code>lineage/</code>, check that sqlglot_composer/.gitignore is there and commit it too: it keeps such a line from leaving a file of the Toolbox out, which would stop every run in the clone at its first import.</li><li>If such a line leaves <code>tables/</code> out, run <code>git add -f tables</code> too. In a clone without them, a run that writes every table stops where it finds no table to write.</li><li>If Git on Windows says <code>Filename too long</code>, run <code>git config core.longpaths true</code> in the Project&#x27;s folder, then add the files again: the paths in admin/removed/ are longer than the old ones.</li></ul>
 <p>Done when <code>git status</code> lists nothing. Then check it worked, below. If something you need doesn&#x27;t work in 9, go back, as the next part says.</p>
 <h5>To go back, only if you need to</h5>
-<p>Goal: the Project as it was, on the Toolbox it had. Copy anything you wrote since the Upgrade to another folder first: going back takes it out.</p>
+<p>Goal: the Project as it was, on the Toolbox it had. Copy anything you wrote since the Upgrade to another folder first, admin/log.csv too if you want its new lines: going back takes them out.</p>
 <p>Put your files back in the one way that fits what you did in step 1 and since:</p>
-<ul><li>If you committed the Project in step 1 and nothing since, run <code>git restore .</code> in its folder. That alone leaves 9&#x27;s new files, which stop 8.x and your next Upgrade. Run <code>git clean -nd</code> to list them, read the list, then run <code>git clean -fd</code> to delete them.</li><li>If you committed the Project in step 1, and the Upgrade too, run <code>git revert</code> with the Upgrade&#x27;s commit.</li><li>If you copied the folder in step 1, put the copy in the Project&#x27;s place.</li></ul>
+<ul><li>If you committed the Project in step 1 and nothing since, run <code>git restore .</code> in its folder. That alone leaves 9&#x27;s new files, which stop 8.x and your next Upgrade. Run <code>git clean -nd</code> to list them, read the list, then run <code>git clean -fd</code> to delete them.</li><li>If you committed the Project in step 1, and the Upgrade too, make the files what they were before the Upgrade&#x27;s commit. This works whatever you ran, committed or merged since. Run these in the Project&#x27;s folder, with the commit&#x27;s letters and digits, which <code>git log --oneline</code> lists, in place of <code>&lt;commit&gt;</code>: <code>git restore --source=&lt;commit&gt;~1 --staged --worktree .</code> puts back every file Git had then. <code>git clean -nd</code> lists what Git has no copy of. Read the list, then run <code>git clean -fd</code> to delete it. <code>git commit -m &quot;Go back to the Toolbox from before the Upgrade&quot;</code> saves it all as a new commit.</li><li>If you copied the folder in step 1, put the copy in the Project&#x27;s place.</li></ul>
 <p>Then, whichever you did, delete the <code>sqlglot_composer</code> folder, copy in the older download&#x27;s, whole, and restart the kernel of each open notebook.</p>
 <p>Done when sqlglot_composer/version.txt and admin/project_version.txt hold the same older version.</p>
 <h4>Check it worked</h4>
@@ -17488,7 +17491,7 @@ def write() -&gt; Statement:
 <h5>3. Give the column its values</h5>
 <p>Goal: a write() that fills it. <code>change(...)</code> leaves your logic alone, so write() now leaves out a column the table has, and <code>project.check()</code> says so:</p>
 <pre class="python">project.check()</pre>
-<p class="label">Python shows</p><pre class="output">tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the table&#x27;s Hive now: run job_notes.export() to write it again.
+<p class="label">Python shows</p><pre class="output">tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the table&#x27;s Hive now: run project.table(&quot;mart_dev.job_notes&quot;).export() to write it again.
 tables/mart_dev/job_notes.py: its write() doesn&#x27;t build: GuardRefused: INSERT_OVERWRITE(job_notes): it leaves out owned_on. Fix the file, then check again.</pre>
 <p>Add the column to the SELECT of preview() and write(), in the file. Here owned_on is the day of the row that says which team owned the job, added to the rows() both share, with <code>AS</code> in the import:</p>
 <pre class="python">from pathlib import Path
@@ -17571,7 +17574,7 @@ def write() -&gt; Statement:
     not twice as many.&quot;&quot;&quot;
     return statement(INSERT_OVERWRITE(job_notes), *rows())</pre>
 <pre class="python">project.check()</pre>
-<p class="label">Python shows</p><pre class="output">tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the table&#x27;s Hive now: run job_notes.export() to write it again.</pre>
+<p class="label">Python shows</p><pre class="output">tables/mart_dev/job_notes.hql is older than tables/mart_dev/job_notes.py, so it may not be the table&#x27;s Hive now: run project.table(&quot;mart_dev.job_notes&quot;).export() to write it again.</pre>
 <p>Then export and write the table, as <a href="#save_a_table">Save a table</a> does: a table&#x27;s own calls read its file as you last saved it. The new column works in this notebook too, as <code>job_notes.owned_on</code>, with no restart. A History table, which keeps its days, needs each day written again to have the new column filled: <a href="#load_a_history_tables_past_days">Load a table&#x27;s past days</a>.</p>
 <p>Done when <code>project.check()</code> names no write() that doesn&#x27;t build. Then step 4.</p>
 <h5>4. Rename or retype a column</h5>
@@ -17739,6 +17742,7 @@ change.run(query, execute, days=days_between(&quot;2026-09-23&quot;, &quot;2026-
 <p class="label">Python prints</p><pre class="output">Column priority still waits. Next, open tables/mart_dev/job_day_facts.py and edit the SELECT in preview() and write(). Set ADD_PRIORITY = True to confirm both reflect your choice, then repeat the two cells below.
 change = project.change_column(&quot;priority&quot;, &quot;string&quot;, from_table=&quot;ops.job_events&quot;, to=&quot;mart_dev.team_days&quot;)
 change.run(query, execute, days=[&quot;2026-09-23&quot;, &quot;2026-09-24&quot;])
+Until this is finished or cancelled, a Scheduled run that writes these tables stops.
 To give up the change, run project.cancel_column_change().</pre>
 <p class="label">It writes tables/mart_dev/job_day_facts.py</p>
 <pre class="python">&quot;&quot;&quot;mart_dev.job_day_facts - one row per job and day: events, runs, minutes and team.

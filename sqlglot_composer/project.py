@@ -54,7 +54,7 @@ from .project_files import (
 )
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
-    logged_sends, project_on_either_layout,
+    logged_rows, logged_sends, project_on_either_layout,
 )
 from .project_templates import ONBOARDING_CELLS, TEMPLATES, WORKBENCH_CELLS
 from .schedule import logs
@@ -119,6 +119,12 @@ _TOOLBOX_FOLDER = "sqlglot_composer"
 # How many seconds a .hql may be older than its .py before check() names it. Git keeps no
 # file's time: a clone or a checkout writes both files moments apart, in any order.
 _HQL_MAY_BE_OLDER_BY = 60
+# How check() says a table's write() doesn't build, and how older_conversion_lines says a
+# converted one couldn't be read beside its script, each after the name of the table's file.
+_NOT_BUILT = ": its write() doesn't build: "
+_NOT_CHECKED = " wasn't checked against the script "
+# A change() of a table's columns, as admin/log.csv holds it.
+_COLUMNS_CHANGED = re.compile(r"change: (add|rename|make) ")
 # Where Python looks for compiled files while files_read_afresh() has it read each file itself.
 _NO_SUCH_FOLDER = "no compiled files are read here"
 # The four folders start() makes, admin/ first.
@@ -263,9 +269,9 @@ class Project:
     def _name_with_a_file(self, name: str) -> str:
         """The table's name as its file spells it, whatever its capitals; refused, naming the
         file looked for, when there is none."""
-        for known in map(table_name_from_file, self._files_in_tables()):
-            if in_small_letters(known) == in_small_letters(name):
-                return known
+        known = name_its_file_has(self, name)
+        if known:
+            return known
         relative = table_file_path(name)
         refuse(what=f"The Project has no table {name}: there is no {relative}.",
                why="Each table is the file in its Database's folder, named for it.",
@@ -557,16 +563,18 @@ class Project:
           made again, its line gives the code that writes its rows again, and stays until
           admin/log.csv holds a write of it: for a History table, the copy of its original that
           the line prints, or, with no original, the emptying it prints, then a write. Where
-          the columns changed too, the log must hold the table's drop first. A file
-          that says RIGHT_AS_IT_IS = True has none.
+          the line drops the table too, the log must hold that first. A file that says
+          RIGHT_AS_IT_IS = True has none.
           Those whose script doesn't say the order or the types of their columns are one line,
-          and your `query` settles them;
+          and your `query` settles them. One you are changing the columns of, whose write()
+          doesn't build until you edit its SELECT, has the line that says that alone;
         - open Decision lines, the settings in a table's file that wait for your answer, and a
           KIND or WRITE that isn't one of its values, with the values it takes;
         - a blank such as <LOCATION> left in a table's settings, or one such as
           <NUMBER_COLUMN> left in a Building block that a table imports;
         - a Decision line you changed after its workbook was converted;
-        - a `.hql` older than its table's `.py` that isn't the table's Hive now;
+        - a `.hql` older than its table's `.py`, or than a Building block the table reads, that
+          isn't the table's Hive now;
         - a prod copy edited by hand since `promote()` wrote it;
         - a pasted Toolbox folder that differs from its download;
         - a file that is a copy of another table's under a new name, which is no table;
@@ -583,10 +591,12 @@ class Project:
 
         Given your `query`, it also sends DESCRIBE for each source table, each Table that isn't
         a SavedTable, and compares its columns with the warehouse's, as check_table_reference
-        does. It also asks the warehouse for each Saved table's file format, by sending DESCRIBE
-        FORMATTED, and gives a line for each that differs from stored_as= in the table's .py
-        file, with what to do. One you haven't created yet is no problem. A file that doesn't
-        import is one of the lines, and the other tables are still checked.
+        does. It also sends DESCRIBE FORMATTED for each Saved table, and gives a line for each
+        whose columns or file format aren't those of its .py file, with what to do. A column you
+        added, renamed or gave a wider type in dev, then promoted, is one: the line gives the
+        ALTERs to run on the prod table. It says to drop a table only where no ALTER would do.
+        One you haven't created yet is no problem. A file that doesn't import is one of the
+        lines, and the other tables are still checked.
 
         For each converted table whose script doesn't say the order or the types of its
         columns, it sends DESCRIBE of the original, once, keeps the answer in
@@ -619,6 +629,8 @@ class Project:
             unbuilt_and_loop_lines = self._unbuilt_and_loop_lines(files)
             hql_lines = self._older_hql_lines(files)
             converted_lines, _ = older_conversion_lines(self.root, files.tables, query)
+        converted_lines = self._without_those_being_changed(converted_lines,
+                                                            unbuilt_and_loop_lines)
         # Whatever stops a table's file, the other tables are still checked.
         import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
                         f"checked: {type(error).__name__}: {one_line_message(error)}. Fix "
@@ -636,7 +648,8 @@ class Project:
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
-            matches, warehouse_lines = self._compared_with_the_warehouse(files.tables, query)
+            matches, warehouse_lines = self._compared_with_the_warehouse(
+                files.tables, query, converted_lines)
             ok = ok and matches
             lines += warehouse_lines
         if ok:
@@ -690,8 +703,7 @@ class Project:
                 except Exception as error:  # noqa: BLE001
                     # An open Decision line may be all that stops it, and has its own line.
                     if not open_decision_lines(self.root / relative, relative):
-                        lines.append(f"{relative}: its write() doesn't build: "
-                                     f"{type(error).__name__}: "
+                        lines.append(f"{relative}{_NOT_BUILT}{type(error).__name__}: "
                                      f"{one_line_message(error).rstrip('.')}. Fix the file, "
                                      "then check again.")
                 lines += [f"{relative}: {problem}." for problem in problems]
@@ -699,47 +711,81 @@ class Project:
                        for name in files.not_imported}
             return lines + _loop_lines(writes, imports)
 
+    def _without_those_being_changed(self, converted_lines: list[str],
+                                     unbuilt_lines: list[str]) -> list[str]:
+        """The lines about converted tables, but for one that says a table wasn't checked
+        against its script while you change its columns: after change(), its write() builds only
+        once you edit its SELECT, and the files of a column change that waits don't agree yet.
+        Each has a line that says so. Made again from its script, the table would lose the
+        change."""
+        changing = [table_file_path(name) for name in column_changes.tables_waiting(self.root)]
+        changed = {row["table"] for row in logged_rows(self.root)
+                   if row["kind"] == ACTION and _COLUMNS_CHANGED.match(row["what"])}
+        for line in unbuilt_lines:
+            relative, not_built, _ = line.partition(_NOT_BUILT)
+            name = table_name_from_file(Path(relative))
+            if not_built and not changed.isdisjoint({name, dev_table_of(self.root, name)}):
+                changing.append(relative)
+        unchecked_starts = tuple(f"{relative}{_NOT_CHECKED}" for relative in changing)
+        return [line for line in converted_lines if not line.startswith(unchecked_starts)]
+
     def _older_hql_lines(self, files: project_lineage.TableFiles) -> list[str]:
-        """A line naming each `.hql` that isn't its table's Hive as the file has it now: the
-        table's file was saved more than a minute after it, and export() would write something
-        else. Git keeps no file's time, so the times alone can't tell: a pull that changes the
-        `.py` alone, such as its comments, makes the `.hql` look old."""
+        """A line naming each `.hql` that isn't its table's Hive as the files have it now: the
+        table's file, or a Building block it reads, was saved more than a minute after it, and
+        export() would write something else. Git keeps no file's time, so the times alone can't
+        tell: a pull that changes the `.py` alone, such as its comments, makes the `.hql` look
+        old."""
         tables = {table_file_path(table._name): table for table in files.tables}
         lines = []
         for path in self._table_files():
-            relative = path.relative_to(self.root).as_posix()
             hql = path.with_suffix(".hql")
-            if (not hql.is_file()
-                    or path.stat().st_mtime - hql.stat().st_mtime <= _HQL_MAY_BE_OLDER_BY
-                    or _is_its_hive(hql, tables.get(relative))):
+            if not hql.is_file():
                 continue
-            lines.append(f"{hql.relative_to(self.root).as_posix()} is older than {relative}, "
-                         f"so it may not be the table's Hive now: run {path.stem}.export() to "
-                         "write it again.")
+            read = [path, *blocks_read(self.root, path, with_prod_copies=True)]
+            newest = max(read, key=lambda file: file.stat().st_mtime)
+            relative = path.relative_to(self.root).as_posix()
+            if (newest.stat().st_mtime - hql.stat().st_mtime <= _HQL_MAY_BE_OLDER_BY
+                    or is_its_hive(hql, tables.get(relative))):
+                continue
+            newer = newest.relative_to(self.root).as_posix()
+            if newest != path:
+                newer = f"{newer}, a Building block its table reads"
+            export = saved_tables.export_call(table_name_from_file(path))
+            lines.append(f"{hql.relative_to(self.root).as_posix()} is older than {newer}, so "
+                         f"it may not be the table's Hive now: run {export} to write it again.")
         return lines
 
     def _compared_with_the_warehouse(self, tables: list[Table],
-                                     query: Callable[[str], pd.DataFrame]
-                                     ) -> tuple[bool, list[str]]:
-        """Whether each source's columns and each Saved table's file format are the
-        warehouse's, and the lines saying how they differ, the sources' first."""
+                                     query: Callable[[str], pd.DataFrame],
+                                     converted_lines: list[str]) -> tuple[bool, list[str]]:
+        """Whether each source's columns, and each Saved table's columns and file format, are
+        the warehouse's, and the lines saying how they differ, the sources' first. One of
+        `converted_lines` about what a table holds stands for its columns too."""
         ok, lines = True, []
         for table in tables:
             if not isinstance(table, saved_tables.SavedTable):
                 verdict = self._source_check(table, query)
                 ok = ok and verdict.ok
                 lines += verdict.lines
-        for table in tables:
-            if isinstance(table, saved_tables.SavedTable):
-                format_lines = self._file_format_lines(table, query)
-                ok = ok and not format_lines
-                lines += format_lines
+        named = {line.partition(" ")[0].removesuffix(":") for line in converted_lines
+                 if _NOT_CHECKED not in line}
+        # A write() may import a Building block as it runs, so it is built within this.
+        with files_read_afresh(self.root):
+            for table in tables:
+                if isinstance(table, saved_tables.SavedTable):
+                    saved_lines = self._saved_table_lines(
+                        table, query,
+                        compares_columns=table_file_path(table._name) not in named)
+                    ok = ok and not saved_lines
+                    lines += saved_lines
         return ok, lines
 
-    def _file_format_lines(self, table: saved_tables.SavedTable,
-                           query: Callable[[str], pd.DataFrame]) -> list[str]:
-        """A line when the warehouse holds the Saved table `table` in another file format than
-        its file gives, or can't say; none for a table it doesn't hold yet."""
+    def _saved_table_lines(self, table: saved_tables.SavedTable,
+                           query: Callable[[str], pd.DataFrame], *, compares_columns: bool
+                           ) -> list[str]:
+        """What to do where the warehouse holds the Saved table `table` with other columns than
+        its file gives, if it `compares_columns`, or in another file format, or can't say; none
+        for a table it doesn't hold yet."""
         relative = table_file_path(table._name)
         try:
             described = describe_table(table._name, query, "project.check(query)",
@@ -748,12 +794,18 @@ class Project:
         except Exception as error:  # noqa: BLE001
             if NO_SUCH_TABLE.search(str(error)):
                 return []
-            return [f"{relative}: its file format wasn't compared with the warehouse's: "
+            return [f"{relative}: its columns and file format weren't compared with the "
+                    "warehouse's: "
                     f"{type(error).__name__}: {one_line_message(error).rstrip('.')}. Fix what "
                     "that names, then check again."]
-        if described.stored_as in (None, table._stored_as):
-            return []
-        return [saved_tables.other_format_line(table, relative, described.stored_as)]
+        lines = []
+        if compares_columns:
+            what_to_do = column_changes.line_of_warehouse_columns(table, described)
+            if what_to_do:
+                lines.append(f"{relative}: {what_to_do}")
+        if described.stored_as not in (None, table._stored_as):
+            lines.append(saved_tables.other_format_line(table, relative, described.stored_as))
+        return lines
 
     def _source_check(self, table: Table, query: Callable[[str], pd.DataFrame]) -> Verdict:
         """Keep the DESCRIBE answer for the suggested change, without sending it twice."""
@@ -1032,6 +1084,27 @@ def _with_name_in_small_letters(settings: dict[str, str]) -> dict[str, str]:
 def table_names_in(project: Project) -> list[str]:
     """The tables a run can look up without importing unrelated table files."""
     return [table_name_from_file(path) for path in project._table_files()]
+
+
+def name_its_file_has(project: Project, name: str) -> str:
+    """The table's name as its file in the Project spells it, whatever its capitals; "" with no
+    such file."""
+    for known in map(table_name_from_file, project._files_in_tables()):
+        if in_small_letters(known) == in_small_letters(name):
+            return known
+    return ""
+
+
+def dev_table_of(root: Path, name: str) -> str:
+    """The dev table that promote() makes the prod table `name` from, by its name; "" for a
+    table of another Database, or while admin/databases.py doesn't give both Databases."""
+    project = Project(root)
+    try:
+        dev, prod = project.dev["database"], project.prod["database"]
+    except (KeyError, TypeError, ValueError):
+        return ""
+    database, table = split_table_name(name)
+    return f"{dev}.{table}" if in_small_letters(database) == prod else ""
 
 
 def _is_left_in_a_table_folder(path: Path) -> bool:
@@ -1569,7 +1642,7 @@ def _answers_literal(answers: object) -> str:
     return "{" + ", ".join(items) + "}"
 
 
-def _is_its_hive(hql: Path, table: Table | None) -> bool:
+def is_its_hive(hql: Path, table: Table | None) -> bool:
     """Whether the `.hql` file `hql` holds what the table's export() would write now, so only
     the times of the two files differ. Stand-ins take each Run value's place, so nothing is
     read from the warehouse. False for a table whose Hive doesn't build."""

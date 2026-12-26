@@ -174,5 +174,73 @@ In the order to build them. Each was run by a tester and again by one who tried 
 - `sqlglot_composer/project.py` (check and what it calls), `saved_tables.py` (promote), `onboarding/older_rows.py`, `column_changes.py`
 - `sqlglot_composer/onboarding/conversion.py` (the import it writes, of a table whose file has capitals)
 - `worked_examples/how_to/28_*.py`: the step To go back alone, as ticket 91 owns the rest; `08_*.py`
+- Added by the coordinator, 2026-12-25: `worked_examples/how_to/35_*.py` and `05_*.py`,
+  `docs/clean-branch-readme.md` section 8, `sqlglot_composer/admin.py` (`_new_columns`), for the edits below
 
 ## Comments
+
+- **Tests (2026-12-25).** 26 in the new `tests/test_after_the_upgrade.py`, 2 at the end of `tests/test_older_conversions.py` and 1 in `tests/test_change_column.py`, all failing on the code before. The seam is a Project on
+  disk beside the Workflow journeys' stand-in warehouse: what `project.check()`, `check(query)`, `promote()`, `change()`, `change_column()` and `convert` say, each line of code they print run as printed after the workbench's first
+  cell; and how-to 28's git commands, read from the page and run on an upgraded 8.10 Project with the log committed, not committed, and with a merge since. For the builders:
+  - Code to copy stands indented by four spaces below its line, as `ToRun.in_words()` writes it, and runs as it stands there, so it holds its own imports.
+  - `admin.change_column(project.table(...), ...)` is refused for a column renamed or retyped in dev, as the prod file has the new name or type already: the code needs the columns the warehouse has now.
+  - A rename or a retype beside an added column needs two ALTERs, so it isn't a table to drop.
+  - **Settled against tests that hold.** "Leave out the 'wasn't checked' line for a table whose `write()` doesn't build", taken for every table, breaks `shared_from` in `tests/test_older_conversions_messy.py`: 8.10's convert gave it
+    a `write()` that never built, and that line's call mends it. The new tests ask for the line to go only where the table's columns were changed since, by `change()` or by a column change that waits.
+  - The stale `.hql` of a fresh clone has no test: `test_a_hql_is_named_only_when_its_py_is_over_a_minute_newer` and `test_a_hql_newer_than_its_py_is_not_named` hold the time rule, so naming it doesn't come free with the Building block's fix.
+  - The snapshot errors at teardown are there on the code before too, in `tests/test_older_conversions.py`. The new tests' own Hive and messages add more, for the whole-suite phase to write.
+- **Implementation (2026-12-25).** Every finding is built, the 29 tests pass but for the snapshot errors at teardown, and `docs/main/how_to.html` was written again by its tool. What the ticket left open:
+  - Only `upgrade_driver.py` may import `onboarding/`, so the one comparison, `how_they_differ`, and the ALTERs it leads to are in `column_changes.py`, and `older_rows.py` imports them.
+  - A new name in an old column's place counts as a rename only where neither name is in the other list. The line says to look at rows written before, as it may be another column.
+  - `RIGHT_AS_IT_IS = True` ends a line about types and order, never one about a column the warehouse's table hasn't got: a write or a read of it fails.
+  - No ALTER is given while a Decision of the file is open, or while a `change_column()` that sends its own waits.
+  - A prod copy is left out of `to=` when its dev table is anywhere among the readers, not in `to=` alone, as the change edits that one either way.
+  - The stale `.hql` of a fresh clone is left as it is: naming it would name every `.hql` that holds dates each day, and two tests hold the time rule.
+  - Left for the maintainer: how-to 35's shown output (two `.hql` lines, and the new sentence of a change that waits).
+- **Fix (2026-12-25).** `test_a_failed_day_speaks_of_the_column_change_and_never_of_a_days_cell` in `tests/test_change_column.py`, from ticket 28, refused any "Scheduled run" in what a failed day prints. The sentence this ticket adds to
+  `Progress.instructions` holds one, so the test now asks for that sentence once and refuses any other. A docstring in `onboarding/conversion.py` no longer names 8.10's `add_references`.
+- Coordinator, 2026-12-25, for the review-fix phase: how-to 35's shown output follows the new words;
+  how-to 5 says to export each table that reads a Building block after an edit of it, and README section
+  8 to export the prod copy after promoting, a sentence each; `admin._new_columns` compares names
+  whatever their capitals, as Hive does, with a test. Write the pages again by their tools.
+- **Review fixes (2026-12-25).** Renamed `_forget_table_modules`, `drop_and_create_to_run`, `_refill_to_run` and `_lines_left_out_and_read`, whose set differences have names now. `one_write_gives_every_row` in
+  `column_changes.py` answers for `older_rows.py` too, by the KIND and the write itself. The coordinator's edits are done: how-tos 5 and 35, README section 8, `admin._new_columns`, and the pages written again by their tools
+  (`examples.html` too, which shows the docstrings).
+  - A table made again and mended, that gained or changed a column since, gets the ALTER. One whose rows still wait gets the ALTER first, then its rows' lines from the next check.
+  - Declined in part: such a table is still dropped while it has the columns its older file gave and more than added columns differ. Its rows were cut to those types, or put in the wrong places, and all have to be
+    replaced, so an ALTER alone wouldn't do; `tests/test_older_conversions_messy.py` holds that.
+  - Left for the maintainer: `SETTLED_BY` is still written twice. One home needs an edit of `onboarding/carried.py`, outside Files: import it there from `column_changes.py`.
+  - Found by the new tests: after you edit a file by hand, the printed `admin.add_columns(project.table(...))` was refused in a notebook that had imported the table. `add_columns` now reads the file again, as the table's own calls do.
+  - Known and left: for a History table made again whose rows still wait and that gained a column since, the printed copy reads that column of the original too, so it stops at its first query, with nothing changed.
+  - `test_every_name_a_how_to_uses_exists` fails for how-to 28 since ticket 89: its line 122 says `convert` for `onboarding.convert(...)`. That part of the page is ticket 91's.
+
+## Answer
+
+What the calls of 9 say after an Upgrade is mended, for each fault found but the stale `.hql` of a fresh clone. No write sends anything new.
+
+1. `project.check(query)` compares each Saved table's columns, their names, order, types and Partitions, with the warehouse's. It gives the ALTERs where they are enough, and says to drop a table only where no ALTER would do.
+   `column_changes.how_they_differ` is the one comparison, and `older_rows.py` uses it for a converted table too. `table.change()`'s refusal of a column the file has already names `admin.add_columns`.
+2. `admin.add_columns` reads the table's file again, and compares names whatever their capitals.
+3. `project.check()` names each `.hql` older than a Building block its table reads, with the block. `promote()` says when the prod copy's `.hql` still holds the Hive from before. Both give the `project.table(...).export()` to run.
+4. `promote()` passes over a table a Scheduled run names in `leave_out=`, and says "still reads" of one it takes with `table_reference(...)`.
+5. The `project.change_column` call the check suggests leaves out a prod copy whose dev table is there, and a change that waits says that Scheduled runs over its tables stop meanwhile.
+6. The "wasn't checked against the script" line goes while a table's columns are being changed.
+7. `convert` imports a table by the name its file has, capitals and all.
+8. How-to 28's way back is `git restore` and `git clean`, in place of `git revert`. How-tos 5, 8 and 35 and README section 8 follow the new words.
+
+Done when:
+
+- **Each has a test that failed first:** holds, by the notes of the tests and review-fix phases. The stale `.hql` of a fresh clone has none, as Settled allows: naming it would name every `.hql` that holds dates each day.
+- **Each line of code a message prints is run by a test as printed:** doesn't hold yet, in two places.
+  - For a History table made again whose rows still wait and that gained a column since, the check gives the ALTER, which runs, then a copy that reads the new column of the original, which hasn't got it. The finish saw it printed so:
+    `SELECT(original.run_id, original.minutes, original.status, original.dt)`. It stops at its first query, with nothing changed. It is the third finding's fault in a narrower case, and no test holds it.
+  - The line `promote()` gives for a run that takes `table_reference(...)` is read by its test, not run.
+- **How-to 28's way back works after runs, with the log committed and not, and is run by a test:** holds, with a merge since the Upgrade too.
+
+The ticket stays open for the second line. Also waiting:
+
+- **The whole suite hasn't run,** at the pin or at the newest sqlglot. It runs once, after this wave is merged, and writes `tests/snapshot/known.txt` and `known-30.34.0.txt`. Until then each test that shows new Hive or a new message ends in
+  "doesn't know". The finish ran `tests/repo` and this ticket's four test files on sqlglot 30.23.0: 2,361 passed, none failed, and 183 ended in that error.
+- **`test_every_name_a_how_to_uses_exists` fails for how-to 28,** as it did before this ticket. Ticket 93 has it. The rest of `tests/test_how_tos.py` passes, with 4 of the same snapshot errors.
+- **The name `RIGHT_AS_IT_IS` is written twice,** as `_SETTLED_BY` in `column_changes.py` and `SETTLED_BY` in
+  `onboarding/carried.py`, which is outside Files.

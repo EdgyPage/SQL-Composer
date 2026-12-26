@@ -256,6 +256,18 @@ def test_add_columns_refuses_what_it_cant_add(lacking: tuple[str, ...], refusal:
         admin.add_columns(t, query=at_work(t, lacking=lacking))
 
 
+def test_add_columns_reads_a_name_whatever_its_capitals() -> None:
+    """Hive keeps a column's name in small letters, however the Table reference spells it."""
+    in_hive = saved(columns={"job_id": "bigint", "runs": "bigint", "dt": "string"})
+    t = saved(columns={"Job_ID": "bigint", "runs": "bigint", "Note": "string", "DT": "string"},
+              partitioned_by=["DT"])
+    assert to_hive(admin.add_columns(t, query=at_work(in_hive))) == (
+        "ALTER TABLE mart.daily_runs ADD COLUMNS (\n  Note STRING\n) CASCADE")
+    settled = saved(columns={"Job_ID": "bigint", "Runs": "bigint", "dt": "string"})
+    with pytest.raises(ValueError, match="has every column of its Table reference already"):
+        admin.add_columns(settled, query=at_work(in_hive))
+
+
 def test_add_columns_refuses_a_new_partition_and_a_column_with_no_type() -> None:
     region = saved(columns={"job_id": "bigint", "region": "string", "dt": "string"},
                    partitioned_by=["region", "dt"])

@@ -326,11 +326,13 @@ earlier Hive, an hour old, instead, which you leave out:
 >>> os.utime(hql, (an_hour_ago, an_hour_ago))
 >>> project.check()
 tables/mart_dev/alerts_per_severity.hql is older than tables/mart_dev/alerts_per_severity.py, so
-    it may not be the table's Hive now: run alerts_per_severity.export() to write it again.
+    it may not be the table's Hive now: run
+    project.table("mart_dev.alerts_per_severity").export() to write it again.
 
-Do what it says, and the line is gone:
+After you edit a Building block, it names the `.hql` of each table that reads it. Do what it
+says, and the line is gone:
 
->>> alerts_per_severity.export()
+>>> project.table("mart_dev.alerts_per_severity").export()
 Wrote alerts_per_severity.hql beside alerts_per_severity.py, the Hive of 2 steps, in the order
     they are sent: create() and write().
 Lineage state: no change since the last recording.
@@ -343,7 +345,8 @@ Done when `project.check()` names no `.hql`. Then step 5.
 
 Goal: files that still say what the warehouse holds. A source table goes on changing after its
 file is written. Given your query, `project.check` asks the warehouse for each one's columns and
-compares them. Here ops.jobs has changed since its file was written:
+compares them, and each Saved table's columns and file format too. Here ops.jobs has changed
+since its file was written:
 
 >>> project.check(query)
 ops.job_runs matches its Table reference.
@@ -439,6 +442,14 @@ promote() writes files only: create(execute) and write(execute) on the prod copy
 it in the warehouse. Each Building block the table imports gets a prod copy too, in
 `building_blocks/prod/`, so a change you make in dev reaches prod only when you promote again.
 If the table reads another of your dev tables, promote that one first.
+
+Once you promote the table again, bring what is outside its file up to date too:
+
+- If you added, renamed or retyped a column, run `project.check(query)` before the prod table's
+  next write: promote() changes nothing in the warehouse, and the check gives the lines that
+  change the prod table's columns.
+- If the prod copy has a `.hql`, run `project.table("mart_prod.alerts_per_severity").export()`:
+  until then it holds the Hive from before, as promote() says.
 
 Edit the dev file, never the prod copy: `project.check()` names a prod copy edited by hand.
 

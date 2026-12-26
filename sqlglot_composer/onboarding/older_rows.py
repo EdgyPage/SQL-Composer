@@ -9,7 +9,8 @@ alone, the copy of the original that the line prints.
 
 A file made again may give other columns than the table in the warehouse has: another order,
 type or Partition. Hive fills a table by position, so that table is dropped and made again
-first. The lines to copy stop before the drop where what comes after it can't be built.
+first. The lines to copy stop before the drop where what comes after it can't be built. A column
+added or changed since then needs no drop where an ALTER would do.
 """
 
 from __future__ import annotations
@@ -18,22 +19,22 @@ import ast
 import json
 import keyword
 import re
-import warnings
 from pathlib import Path
 from typing import NamedTuple
 
 from . import converting, script_events
 from .carried import SETTLED_BY, LogicToday, logic_today
 from .. import project, saved_tables
+from ..column_changes import (
+    DROP_AND_CREATE, PAST_DAYS, ToRun, alters_to_run, drop_and_create_to_run, how_they_differ,
+    is_in_a_column_change, one_write_gives_every_row, still_has_its_columns,
+)
 from ..core.describe import Description
-from ..core.run_values import stand_ins
 from ..core.tables import Table
 from ..project_log import (
     ACTION, ROWS_FROM_BEFORE, LoggedStatement, logged_rows, statements_that_reached_hive,
     tables_written, what_it_does,
 )
-from ..project_shared import one_line_message
-from ..sql_builder.core.hive_types import hive_type_name
 from ..sql_builder.core.shared import (
     escaped_literal, in_words, python_literal, split_table_name,
 )
@@ -45,12 +46,6 @@ _NOTED = re.compile(rf"{ROWS_FROM_BEFORE}(?: Its original is (?P<original>[\w.]+
                     r"(?: Its columns were (?P<columns>\{.*\}), and its Partitions "
                     r"(?P<partitions>\[.*\])\.)?")
 _DROPS_A_TABLE = re.compile(r"\s*DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?P<table>[\w.]+)")
-_WHERE = "in admin/workbench.ipynb, once its connect(...) is filled in"
-_HOW_TO = 'the how-to "Load a table\'s past days"'
-# What drops a table and makes it as its file has it, once its Hive is seen to be built.
-_DROP_AND_CREATE = [
-    "table.hive()  # This stops here, with nothing dropped, if its Hive can't be built.",
-    "table.change(execute, drop_table=True)", "table.create(execute)"]
 
 
 class _MadeAgain(NamedTuple):
@@ -61,21 +56,6 @@ class _MadeAgain(NamedTuple):
     since: int
     original: str
     had: Description | None
-
-
-class ToRun(NamedTuple):
-    """What puts a table's saved rows right: why, in sentences, and the lines to copy."""
-
-    why: str
-    code: list[str]
-
-    def in_words(self) -> str:
-        """The sentences, then the lines to copy, if there are any yet, and where to run
-        them."""
-        if not self.code:
-            return self.why
-        lines = "\n".join(f"    {line}" for line in self.code)
-        return f"{self.why} Run this {_WHERE}:\n{lines}"
 
 
 class FromBefore(NamedTuple):
@@ -109,55 +89,35 @@ def columns_given_by(table: Table) -> Description:
     return Description(table._name, columns, partitioned_by=table._partitioned_by)
 
 
-def how_they_differ(held: Description, table: Table) -> list[str]:
-    """How the columns `held`, those a table has in the warehouse, differ from those its file
-    gives, each as a clause; none where a write() by position fills them the same."""
-    theirs = {name.lower(): kind for name, kind in held.columns.items()}
-    ours = {name.lower(): kind or "" for name, kind in table._columns.items()}
-    their_partitions = [name.lower() for name in held.partitioned_by]
-    our_partitions = [name.lower() for name in table._partitioned_by]
-    found = []
-    missing = [name for name in ours if name not in theirs]
-    if missing:
-        found.append(f"it has no {in_words(missing)}")
-    not_ours = [name for name in theirs if name not in ours]
-    if not_ours:
-        found.append(f"it has {in_words(not_ours)}, which the file doesn't give")
-    if not found:
-        partitions = {*their_partitions, *our_partitions}
-        their_order = [name for name in theirs if name not in partitions]
-        our_order = [name for name in ours if name not in partitions]
-        if their_order != our_order:
-            found.append(f"its columns are in the order {in_words(their_order)}, and the "
-                         f"file's {in_words(our_order)}")
-    for name, kind in ours.items():
-        held_as = theirs.get(name)
-        if held_as and kind and _spelled_one_way(kind) != _spelled_one_way(held_as):
-            found.append(f"{name} is {held_as} there and {kind} in the file")
-    if their_partitions != our_partitions:
-        found.append(f"its Partitions are by {in_words(their_partitions) or 'no column'}, and "
-                     f"the file's by {in_words(our_partitions) or 'no column'}")
-    return found
-
-
-def _spelled_one_way(kind: str) -> str:
-    return "".join(hive_type_name(kind).split())
-
-
 def line_of_other_columns(table: saved_tables.SavedTable, held: Description, original: str,
                           otherwise: str = "") -> str:
-    """What to do about a table the warehouse holds with other columns than its file gives, ""
-    where it has the same. `otherwise` says what else may be right, before the lines to copy."""
+    """What to do about a table the warehouse holds with other columns than its file gives: the
+    ALTERs to run, or, where none would do, how to make it again, `otherwise` saying before the
+    lines to copy what else may be right. "" where it has the same, and for a table of a column
+    change left half done, which sends its own ALTERs."""
     differences = how_they_differ(held, table)
-    if not differences:
+    if not differences or is_in_a_column_change(table):
         return ""
-    is_whole = _replaces_every_row(table, logic_today(table))
-    to_run = _to_write_again(table, original, is_whole=is_whole, first=set(),
-                             differences=differences)
-    return to_run._replace(why=f"{to_run.why}{otherwise}").in_words()
+    to_run = alters_to_run(table, held, differences)
+    if to_run is None:
+        to_run = _to_write_again(table, original, first=set(), differences=differences,
+                                 is_whole=one_write_gives_every_row(table, is_empty=True))
+        to_run = to_run._replace(why=f"{to_run.why}{otherwise}")
+    return to_run.in_words()
 
 
 # --- The rows from before --------------------------------------------------------------------
+
+
+class _Waiting(NamedTuple):
+    """A table made again whose rows are still those from before: whether one write() replaces
+    them all, `is_whole`; how the warehouse's table isn't as the file has it, `differences`,
+    where it is to be dropped; and the ALTERs to run in the drop's place, where they do."""
+
+    table: saved_tables.SavedTable
+    is_whole: bool
+    differences: list[str]
+    alters: ToRun | None
 
 
 def lines_of_rows_from_before(root: Path, tables: list[Table],
@@ -177,41 +137,57 @@ def lines_of_rows_from_before(root: Path, tables: list[Table],
                 or is_right_as_it_is(root / project.table_file_path(table._name))
                 or table._name in described and described[table._name] is None):
             continue
-        logic = logic_today(table)
-        is_whole = _replaces_every_row(table, logic)
         made = made_again[table._name]
         after = [each for each in sent if each.number > made.since]
-        differences = _differences_left(table, made.had, after, described.get(table._name))
-        was_dropped = made.had is not None and _is_dropped(table, after)
-        if differences or not _are_rows_mended(table, made.original, after, is_whole=is_whole,
-                                               is_after_a_drop=was_dropped):
-            waiting.append((table, logic, is_whole, differences))
-    names = {table._name for table, *_ in waiting}
+        found = _what_waits(table, made, after, described.get(table._name))
+        if found is not None:
+            waiting.append(found)
+    names = {each.table._name for each in waiting}
     lines = []
-    for table, logic, is_whole, differences in waiting:
+    for table, is_whole, differences, alters in waiting:
         relative = project.table_file_path(table._name)
+        made_line = f"{relative} was made again, which mended its code alone."
+        if alters is not None:
+            lines.append(f"{made_line} The rows saved before are still to be written again: "
+                         "once the table has its file's columns, project.check(query) gives "
+                         f"what to run for them. {alters.in_words()}")
+            continue
         original = made_again[table._name].original
-        first = _tables_read(logic) & names - {table._name}
+        first = _tables_read(logic_today(table)) & names - {table._name}
         to_run = _to_write_again(table, original, is_whole=is_whole, first=first,
                                  differences=differences)
         ends = _what_ends_it(original, is_whole=is_whole, is_dropped=bool(differences))
-        lines.append(f"{relative} was made again, which mended its code alone. The rows saved "
-                     "before stay as they are until they are written again, and this line "
-                     f"stays until {ends}. If they are "
-                     f"right as they are, add the line {SETTLED_BY} = True to that file. "
+        lines.append(f"{made_line} The rows saved before stay as they are until they are "
+                     f"written again, and this line stays until {ends}. If they are right as "
+                     f"they are, add the line {SETTLED_BY} = True to that file. "
                      f"{to_run.in_words()}")
     return lines
 
 
-def _differences_left(table: saved_tables.SavedTable, had: Description | None,
-                      after: list[LoggedStatement], held: Description | None) -> list[str]:
-    """How the table in the warehouse still differs from its file: by `held`, what DESCRIBE
-    gives of it, or else by the columns it `had`, until the log holds its drop."""
-    if held is not None:
-        return how_they_differ(held, table)
-    if had is None or _is_dropped(table, after):
-        return []
-    return how_they_differ(had, table)
+def _what_waits(table: saved_tables.SavedTable, made: _MadeAgain, after: list[LoggedStatement],
+                held: Description | None) -> _Waiting | None:
+    """What a table made again waits for, by the Statements sent `after` and the columns `held`
+    that DESCRIBE gives of it, None where it wasn't asked; None once its rows are mended. A
+    column changed since then has a line of its own: line_of_other_columns."""
+    was_dropped = made.had is not None and _is_dropped(table, after)
+    if held is None and not was_dropped:
+        held = made.had
+    differences = how_they_differ(held, table) if held is not None else []
+    if differences and is_in_a_column_change(table):
+        return None  # The change's own lines say how to go on with it.
+    alters = None
+    if differences:
+        # Rows saved in the columns it had are cut to their types: ALTERs would leave them so.
+        is_as_it_was = (made.had is not None and not was_dropped
+                        and still_has_its_columns(held, made.had))
+        alters = alters_to_run(table, held, differences, only_adds=is_as_it_was)
+    is_to_drop = bool(differences) and alters is None
+    is_whole = one_write_gives_every_row(table, is_empty=is_to_drop or was_dropped)
+    if (made.had is not None and not was_dropped and is_to_drop
+            or not _are_rows_mended(table, made.original, after, is_whole=is_whole,
+                                    is_after_a_drop=was_dropped)):
+        return _Waiting(table, is_whole, differences if is_to_drop else [], alters)
+    return None
 
 
 def _is_dropped(table: saved_tables.SavedTable, after: list[LoggedStatement]) -> bool:
@@ -314,50 +290,22 @@ def _to_write_again(table: saved_tables.SavedTable, original: str, *, is_whole: 
     how the warehouse's table isn't as the file has it: it is then dropped and made again."""
     other_columns = ""
     if differences:
-        relative = project.table_file_path(table._name)
-        other_columns = (f"The table in the warehouse isn't as {relative} has it: "
-                         f"{'; '.join(differences)}. Hive fills a table by position, so it has "
-                         "to be dropped and made again. ")
-        why_not = _why_not_ready(table)
-        if why_not:
-            return ToRun(f"{other_columns}Don't drop it yet: {why_not}. Settle that first. "
-                         "project.check() then gives what to run.", [])
+        to_drop = drop_and_create_to_run(table, differences)
+        if not to_drop.code:
+            return to_drop
+        other_columns = f"{to_drop.why} "
     if is_whole:
         return _one_write(table, first, other_columns)
     history = (f"{other_columns}It is a History table, whose write() keeps rows of the writes "
                "before, so one write isn't enough.")
-    emptied = _DROP_AND_CREATE if differences else _lines_that_empty(table)
+    emptied = DROP_AND_CREATE if differences else _lines_that_empty(table)
     if not original:
         return _days_again(table, history, emptied)
     return ToRun(f"{history} Start it afresh from the original, {original}, which holds what "
                  "your script gave on each day: every row is replaced, so any extra ones go "
                  f"with it. If {original} is no longer filled, then write the days since, as "
-                 f"{_HOW_TO} shows.",
+                 f"{PAST_DAYS} shows.",
                  _copy_of_the_original(table, original, emptied))
-
-
-def _why_not_ready(table: saved_tables.SavedTable) -> str:
-    """What would stop a table's create() or write() once it is dropped, as a clause; "" for
-    nothing. A KIND or WRITE that waits on you stops neither."""
-    path = table._logic.file_path()
-    text = path.read_text(encoding="utf-8-sig")
-    tree = ast.parse(text)
-    waiting = [name for name, _, _ in project.decision_lines(tree)
-               if name not in ("KIND", "WRITE") and project.is_decision_open(tree, name, text)]
-    if waiting:
-        return f"{in_words(waiting)} in that file still waits on you"
-    logic = table._logic
-    try:
-        with stand_ins(), warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            logic.check_tags_answered()
-            settings = logic.session_settings
-            logic.check_hivevars_set([logic.create(), *table._writes("write(execute)")],
-                                     settings() if settings is not None else None)
-    # Whatever stops the file's create() or write(), the table stays as it is.
-    except Exception as error:  # noqa: BLE001
-        return f"its Hive can't be built: {one_line_message(error).rstrip('.')}"
-    return ""
 
 
 def _one_write(table: saved_tables.SavedTable, first: set[str], other_columns: str) -> ToRun:
@@ -366,7 +314,7 @@ def _one_write(table: saved_tables.SavedTable, first: set[str], other_columns: s
     code = ["from warehouse import execute", f"project.table({name}).write(execute)"]
     if other_columns:
         code = ["from warehouse import execute", f"table = project.table({name})",
-                *_DROP_AND_CREATE, "table.write(execute)"]
+                *DROP_AND_CREATE, "table.write(execute)"]
     return ToRun(f"{other_columns}Its write() replaces every row, so its next write() makes it "
                  f"right, and any extra rows go with it.{before} Then write each table that "
                  "reads it.", code)
@@ -377,7 +325,7 @@ def _days_again(table: saved_tables.SavedTable, history: str, emptied: list[str]
     short = python_literal(split_table_name(table._name)[1])
     return ToRun(f"{history} Its script names no table to copy the rows from, so make a "
                  "Scheduled run that writes each past day again, empty the table, then run it, "
-                 f"as {_HOW_TO} shows.",
+                 f"as {PAST_DAYS} shows.",
                  [f"project.new_scheduled_run({short})", "from warehouse import execute",
                   *_lines_that_name(table, emptied), *emptied])
 
@@ -386,7 +334,7 @@ def _lines_that_empty(table: saved_tables.SavedTable) -> list[str]:
     """The lines that empty a table: its Partitions dropped, or, with none to name them all by,
     the table dropped with its rows and made again."""
     kinds = {column: table._columns[column] or "" for column in table._partitioned_by}
-    return script_events.lines_that_drop_every_partition(table._name, kinds) or _DROP_AND_CREATE
+    return script_events.lines_that_drop_every_partition(table._name, kinds) or DROP_AND_CREATE
 
 
 def _lines_that_name(table: saved_tables.SavedTable, emptied: list[str]) -> list[str]:
@@ -421,7 +369,7 @@ def _copy_of_the_original(table: saved_tables.SavedTable, original: str, emptied
     if table._partitioned_by:
         lines += ["from sqlglot_composer import hive_settings",
                   'run_execute(hive_settings("dynamic_partitions"), execute)']
-    if table._partitioned_by or emptied == _DROP_AND_CREATE:
+    if table._partitioned_by or emptied == DROP_AND_CREATE:
         lines += [each for each in emptied if each not in lines]
     return [*lines, "run_execute(copy, execute)"]
 
@@ -430,16 +378,6 @@ def _read_from_the_original(column: str) -> str:
     if column.isidentifier() and not keyword.iskeyword(column):
         return f"original.{column}"
     return f"getattr(original, {python_literal(column)})"
-
-
-def _replaces_every_row(table: saved_tables.SavedTable, logic: LogicToday) -> bool:
-    """Whether one write() leaves a table with its own rows alone, by its Hive, or by its KIND
-    where that can't be read."""
-    insert = converting.one_insert(logic.hive) if logic.hive else None
-    if insert is None:
-        return table._logic._file_names.get("KIND") == "rebuilt"
-    return (bool(insert.args.get("overwrite")) and not table._partitioned_by
-            and table._name.lower() not in _tables_read(logic))
 
 
 def _tables_read(logic: LogicToday) -> set[str]:
