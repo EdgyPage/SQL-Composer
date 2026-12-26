@@ -1,0 +1,116 @@
+# The nightly run (Build and CI, ticket 05). GitHub runs a schedule only from the default
+# branch, main, which holds no tests, so tools/export_clean.py copies this file to main as dev
+# holds it, and each job checks out dev to test it.
+# Once a night, unless dev's last commit is over a day old: the job `fresh` reads its age, and
+# every other job needs it and runs only if it says dev changed.
+# Its jobs, on Python 3.13, each in the two shards dev.yml's jobs run (ticket 04):
+# - sqlglot 30.19.0, the bottom of the range the Toolbox supports, which push runs don't test;
+# - the newest sqlglot release below 31, the range's top;
+# - coverage, line and branch, of the Toolbox's folder at sqlglot's pin, with pytest-cov: its
+#   figure, to a tenth of a point, goes to the job's log, where tools/ci_history.py reads it,
+#   and to its summary. A shard fails more than 0.5 points below the last figure
+#   ci-history/runs.csv records for it, as `tools/ci_history.py floor` says; the first run's
+#   figure holds the runs after it.
+# `tools/ci_history.py add` records each run, and .claude/hooks/drift_gate.py holds dev's next
+# push back while the newest nightly failed.
+# Each action is pinned to the commit its tag named on 2026-10-06, as dev.yml's are, and the jobs
+# may only read the repo.
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.age.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+      - id: age
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -le 86400 ]; then changed=true; else changed=false; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  bottom:
+    needs: fresh
+    if: needs.fresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: sqlglot Composer (sqlglot 30.19.0, shard ${{ matrix.shard }})
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: pip install "sqlglot==30.19.0"
+      - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+
+  newest:
+    needs: fresh
+    if: needs.fresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: sqlglot Composer (sqlglot below 31, shard ${{ matrix.shard }})
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: pip install "sqlglot<31"
+      - run: python -c "import sqlglot; print('sqlglot', sqlglot.__version__)"
+      - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+
+  coverage:
+    needs: fresh
+    if: needs.fresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: sqlglot Composer (coverage, shard ${{ matrix.shard }})
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: dev
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - id: floor
+        run: echo "least=$(python tools/ci_history.py floor --shard ${{ matrix.shard }})" >> "$GITHUB_OUTPUT"
+      - run: >-
+          python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
+          --cov=sqlglot_composer --cov-branch --cov-report=
+          --cov-fail-under=${{ steps.floor.outputs.least }}
+      # The figure to a tenth of a point: its TOTAL line in the log, and a table in the summary.
+      - if: always()
+        run: |
+          python -m coverage report --precision=1
+          python -m coverage report --precision=1 --format=markdown >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,46 @@
+SQL Builder 9.0
+# Each file of this folder, and a code worked out from its contents (its git hash),
+# so the import can warn about a file that differs. Written by the export: don't
+# edit it.
+a5eaba27badd6410cb8600899869a71a02598ebb  LICENSE
+fdd18dcbf4939a91a6e639bf8db8d2cf7ebc6d80  README.md
+d2fe521a9b3bbb4f1ff72e47ea9c4a1aaa205485  __init__.py
+c97d09ef61ea1c0b79905dff37516917076e3b62  checks.py
+a5c2551c4961be167bcf8b75b8ce520bebdd8ce3  controls.py
+f840d03fa3b914a745596fab4f2c0fb5cef85ebf  core/__init__.py
+ed3b37374ad1875c14ca84e5198b6b3219803677  core/engine.py
+d878386b0fa5cd2576839bdde1ddc56b72e1552e  core/hive_types.py
+cb2d1cb97afa5d261b1768c377d20b2a275d4aea  core/lean_hive.py
+ec52eb5521f49ac59055308f3cc30e4666daca95  core/shared.py
+9dc5900ed5cf67e4d549974e195175e56d0e0360  core/trees.py
+25c0df3de18dc22cc0b86e9b75b4bf033dbd2022  core/writing.py
+b75658e78be228d5e6bbaa87952377538d720a4b  drawing.py
+db33f94cee727efebd7c84c933ea0d527c6e84df  empty.xlsx
+60018457a4edac45dc2f9f395d83da7954312cf8  files.py
+d4d31bbab007aaaa9b8a0facac5ea7e432fe0ac1  hive_check.py
+fef0b989afc97dfc0e00a920e27fa288fdfba777  hive_executor.py
+efa7369fb055a9312ecbec5a21af6ae2e1cfdeec  hive_formulas.py
+3fad7c1d7019d7106abc57513b254e5af2ef5bea  hive_names.py
+97aa186a9e930d03327228dd56d7067bea825606  hive_panel.py
+0498c4975589c6707c73fcf5fa58ed41771f6980  hive_reader.py
+773b0122e6d75cde2fff5df42b103f8033a7f39b  hive_rows.py
+df0d3930bb007114fadcce066fbbf57adf335bea  hive_selects.py
+3880200c7f6c0518a7dfcfb93b96dc7a7dc405af  hive_taken.py
+dbaeb759f223f6624f0b868c24dd54f2c04e3737  html_page.py
+6fe7d2c8d8080443c8764c73d3dc22d80644e1b6  pasted.py
+c9b6331b8a822fc6fe030f8ef3b37c2946de91bf  picture.py
+4eee81b74e5d298232803c8c4857b61a180878d1  requirements.txt
+cdae69269e53f5b0aed84dea8aeda2bab9579650  saved_words.py
+eb376e4dd50312375b93c39464e7250f159d583a  steps.py
+f46850455483f80c84bfa21187237b14d640e4fe  workbook_file.py
+d1655d8662925e291e236178986eb147ec3f3d34  workbooks/__init__.py
+4a8037469a341d79101f9eea8ce93ed6a9c6e04a  workbooks/builder_answers.py
+7d4dfca1c9f351cc322d2e6377b4ff71f8deb558  workbooks/check.py
+4ec6de889037f3ad710c9c98eb0937f77fd62f8d  workbooks/formula_reader.py
+1255ada99be3fa00179ba5d37ad965500d4c1d48  workbooks/formulas.py
+f0a7dea0f5835392fe4ae171e5b7819d2955a16a  workbooks/hive.py
+1b353a99508c604871c2e62e7f94202cc77d9066  workbooks/m_reader.py
+0c20d34e78aca8f3fa764f2225082b963cd7ae48  workbooks/pivot_hive.py
+9f7d7151089dae8deb4a0f959bc9366a47cc9fa7  workbooks/power_query.py
+7c8e8e1aed655e20474dd7d14eceac03e963f424  workbooks/reader.py
+d9497da1dd6ef044069bf09c5a732ed1a0f4323d  workbooks/totals.py

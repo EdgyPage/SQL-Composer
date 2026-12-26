@@ -2,6 +2,858 @@
 
 What changed in each Toolbox version, in plain words. The newest version comes first.
 
+## 9.0
+
+9.0 has fewer parts. Each table is one Python file, each Workflow is one call you make, and
+two notebooks take the place of all the others but `admin/run_logs.ipynb`. A new
+tool for a notebook, `SQLBuilder()`, draws a table's logic from a few sample rows. The code of your tables'
+logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote it.
+
+### To update from 8.10, 8.11, 8.12 or 8.13
+
+- **Save your Project first**: commit it, or copy its folder.
+- If a scheduler runs your Scheduled runs or a table's `.hql`, pause it before you delete the old
+  folder. Start it again only when each box is ticked, each run has run once by hand, and the
+  upgraded Project is committed. A run fails without the folder, and a box can name a line that
+  stops one.
+- **Delete the old `sqlglot_composer` folder, copy in 9.0's**, as the README's Update says, and
+  **restart your notebook's kernel**.
+- **Run `project.upgrade()` once**, in a new notebook in the Project's folder:
+
+  ```python
+  from sqlglot_composer import Project
+
+  project = Project(".")
+  project.upgrade()
+  ```
+
+  It runs each step from your version to 9.0. A Project older than 8.10 goes to 8.10 first, with
+  Toolbox 8.10.
+- **Read each checklist it names, oldest first; from 8.10 there are four, the last
+  `admin/upgrade_9.0.md`.** Each says what its step did, and has a box for each change left to
+  you. Outside `scheduled_runs/` the line is marked too, such as `# UPGRADE 9.0:`, and
+  `project.check()` lists the marks left.
+- **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
+  scripts into a `write()` that did something else: it added rows where the script replaces them, put a
+  value in another column, kept Partitions the script empties, read the original table for good,
+  changed a SET value, or misread a piece of the Hive, as the next point lists. The Upgrade reads
+  each script again, from `admin/removed/`, and names each table that still does so, with what goes wrong and the call that makes it again. It also names each table it
+  couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
+  for their order: one line names all of these, and `project.check(query)`, with your query, sends
+  DESCRIBE for each and settles it, with nothing for you to run or compare. Making a table again mends its
+  code alone: the rows it saved stay as they are until they are written again. Where a script was
+  moved since, the line says where to put it back, so the table can be checked. Once `convert` has
+  made the table again, it prints the code that writes its rows again. Run that in
+  `admin/workbench.ipynb`. A Rebuilt table is right after its next `write()`, any extra rows gone
+  with it.
+  A History table is started afresh from the original's rows. `project.check()` repeats the line
+  until the table is made again and the Project's log holds what puts its rows right: any write of
+  a Rebuilt table, but for a History table the copy of the original the line gives, as a daily
+  `write()` leaves its past days as they are, or, where the script named no original, the emptying
+  the line gives and then a write. `RIGHT_AS_IT_IS = True` in its file ends the line too.
+- **Hive that `convert` misread, with nothing said, through 8.13.** Each of these now gives the
+  script's rows, and a table an older Toolbox made of one is named, with the call that makes it again:
+  - `CAST(x AS VARCHAR(10))` and `CHAR(n)`, sent as a CAST to STRING, which cuts nothing. A
+    compare sent your query the same way, so a wrong table passed it. A cast that can't cut, such as a
+    bigint's to VARCHAR(20), isn't named.
+  - brackets round a piece kept as Hive, as in `60 * (x DIV 60)`, sent as `60 * x DIV 60`;
+  - `NULLS FIRST` and `NULLS LAST`, left out, so another row could be kept;
+  - `LAST_VALUE(x) OVER (... ORDER BY y)` with no ROWS, which gave the whole group's last value;
+  - a number worked out in the script, such as `amount * (1 - 0.07)`, a cent off now and then, and
+    a decimal of more than 15 digits, rounded;
+  - a column a `CREATE TABLE ... AS` works out from decimals you typed, such as `CASE region WHEN 'N'
+    THEN 0.015 ...`, saved as a double, so a table that multiplied by it was a cent off. It has Hive's
+    own decimal now, such as `decimal(3,3)`, worked out from the digits you typed. So does what is
+    made with a decimal, such as `price / 2` and `ROUND(price * 1.07, 2)`, whose type a Decision asked
+    for. For a table made earlier, `project.check(query)` asks your warehouse and names it only if it is wrong;
+  - several INSERTs into one table, which one `write()` stacks with UNION ALL. Hive gives a column of
+    a UNION ALL one type, so a count beside a rate such as `0.0125` was NULL. Each value is cast to the
+    table's own type now, as its INSERT did;
+  - a column of a UNION ALL whose two SELECTs give other types, such as a `decimal(10,2)` and
+    `0.0125`, which got the first one's and cut the other;
+  - a CASE that names one value twice, which gave what its last WHEN says, where Hive takes the
+    first;
+  - `EXCEPT ALL` and `INTERSECT ALL`, sent without their ALL.
+- **Write brackets round an Unchecked piece with an operator in it.** Hive reads its text with
+  whatever stands beside it: `60 * unchecked_column("{x} DIV 60", x=...)` multiplies first, and an
+  `unchecked_condition` with an OR lets rows past the rest of its WHERE. Your tables keep the Hive they
+  give today. `project.check()` names each one that needs the brackets, shows the Hive it sends and
+  says where they go: `"({x} DIV 60)"`.
+- **`convert` carries over what you recorded in a file it replaces.** Your `key=`,
+  `does_not_add_up=`, `compression=` and the table's other settings, and your answers to its
+  Decisions, are copied into the new file where they still apply. It prints what it copied, what it
+  couldn't and why, and where the old file is. It never copies a change to the logic: it says
+  that the new `write()` doesn't have the old one's logic, so that you can copy it yourself.
+- **`project.check()` no longer calls a `.hql` old for its date alone.** Git sets a file's time
+  when it writes it, so after a pull it could name tables whose Hive hadn't changed. It now names
+  one only when `export()` would write something else.
+- **`rename=` takes the full name too**, such as `mart_dev.my_jobs`, in `convert` and
+  `convert_workbook`. It was refused as `mart_dev.mart_dev.my_jobs`.
+- **The Upgrade leaves alone the copies Jupyter keeps.** Jupyter keeps a copy of each file you
+  save, in a hidden folder, `.ipynb_checkpoints/`. The Upgrade read those copies as files of
+  yours: it rewrote them, put marks for you in them, and an old or half-typed copy could stop
+  the whole Upgrade. It now passes over them, and each stays as it was.
+- **An old folder of `tables/` that holds only those copies goes with its notebook**, to
+  `admin/removed/`: Jupyter shows nothing in it, so it would look empty.
+- **The Upgrade stops only for what a table or a Scheduled run needs.** A copy, a Template nobody
+  filled in, a file in another encoding or a log with a Git conflict in it used to stop it, one at
+  each try. Each now stays, or is kept in `admin/removed/`, with a box that says why. Where it must
+  stop, as where a table reads one named `raw.global`, which Python can't import, it names every
+  such file at once, with what to do. It leaves other libraries' code in the Project alone, and
+  carries what 8.x knew: a converted table's script and compare report, a prod copy's other name,
+  and one you edited by hand.
+- **A table of yours whose name Python can't import, such as `mart.2024_fails`, stays behind**
+  where nothing that works reads it: its files go to `admin/removed/`, nothing in 9 writes it, and
+  a box says how to have it in 9 under another name. The table in your warehouse is as it was.
+- **A converted table that never worked stops nothing.** Where 8.10's `convert` gave one name two
+  meanings, so that `create()` and `write()` were both refused, and nothing that works reads the
+  table, its files go to `admin/removed/`, with a box that says how to have it in 9.0.
+- **A Database's folder is in small letters**, and so is each import of it: a table you typed as
+  `OPS.jobs` is `tables/ops/jobs.py`, beside `ops`'s others. The name in `Table("OPS.jobs", ...)`
+  stays as you wrote it, and so does your Hive.
+- **A file of yours kept beside an old Table notebook** gets a box that names what still reads it:
+  leave it there, or change that line too.
+- **The Project's folder now takes the module name `tables`**, which is PyTables' own too. If PyTables
+  is installed, as with Anaconda, put the Project first with `sys.path.insert(0, ...)` in each run,
+  and save `.h5` files in a script that doesn't have the Project on its path. A run that saves one
+  gets a box.
+- **If a scheduler runs a table's `.hql` by its path, change the path there.** Each is beside its
+  table's file now. One box in the checklist lists every old path with its new one. If it finds
+  them by a pattern, such as `tables/*/*.hql`, keep each `<table>.original.hql` out of it. A
+  converted table has one there now: it is someone else's script, and running it writes their table.
+- **If a scheduler runs a Table notebook by its path, it finds nothing there**, as 9.0 has no Table
+  notebooks. One box lists each that has a cell of yours that sends or saves something, such as
+  `run_execute(write(), execute)`, with what to run in its place.
+- **Code that finds your tables by their old folders gets one box a file**, such as
+  `glob("tables/mart_dev__*")` or a listing of `tables/`: it would find none, and write nothing. The
+  box gives the line that names each table in 9.0.
+- **`export()` and `project.check()` pass over those copies too.** `export()` no longer records
+  the copy of a Building block as a new one, and `project.check()` no longer lists an `#
+  UPGRADE` mark that is left only in a copy. If your Lineage state already has a row for a copy,
+  the next recording marks it removed, once.
+- **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
+  writes the two notebooks. What 9.0 has no use for goes to `admin/removed/`, in
+  a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a
+  step fails, it puts your files back as they were.
+- **The Upgrade proves that each table gives the Hive it gave.** It builds each table's `create()`,
+  `session_settings()` and `write()` twice, from its old files and from its new one. If one line
+  differs, it stops, names the table, shows the line as it was and as it would be, and puts your
+  files back. Each table it couldn't compare, such as one whose `write()` asks the warehouse or
+  holds the time now, gets a box that says what to do, such as the call that shows its Hive.
+- **Code written in a hurry gives what it gave**: an import below a constant of the same name, a
+  trial cell above `# logic`, tables a Building block hands on to each table that imports it, your
+  own `days_between` beside the one 9.0 adds, Windows line ends in a cell. A `seed()` an older
+  `convert` wrote goes, as 9.0 has no Seed. A connection your setup cell opened is not copied into
+  a table's file: the function that used it gets a mark.
+- **Your Scheduled runs run as they are**, at the same paths. `project.load(...)`,
+  `project.build_run(...)`, `project.run_tables(...)` and the other calls they make work as before,
+  in a helper or a script of yours too, in a Building block, or in a function of a table's logic.
+  The Upgrade changes only a run's
+  imports from `references/`, as that folder is gone, and adds one line where 9.0's `from
+  sqlglot_composer import *` gives a name the run imports above it, such as your own
+  `days_between`: your import again, below it. A cell it can't read, or a line that names a file
+  that moved, gets a box and stays as it was. A run that imports a table now runs the top of that
+  table's file, and of each table it reads, so it needs the libraries, settings and rights those
+  lines use.
+- **A run stops where it would write nothing.** In a Project that has 9.0's folder and no Upgrade
+  yet, each call of `project` in a run that needs your tables stops and names
+  `project.upgrade()`.
+  `project.run_tables(execute=execute)` stops where it finds no table to write.
+- **To add the loop to a run made before 8.13, follow how-to 31**, "A run made before 8.13". Your own
+  `project.build_run(...)` line goes inside the loop, with its `leave_out=`, and its `run_values=`
+  given the loop's day where they held one fixed day. The loop
+  moves only the Toolbox's `today()`: the checklist names each table's file and Building block that
+  calls `datetime.date.today()` or `datetime.now()`, to change first.
+- **An action on a folder that isn't a Project's writes nothing there.** After `Project(".")` in a
+  notebook in `admin/`, each action that writes a file stops, and names `Project("..")`.
+- **`project.check()` says so where `admin/project_version.txt` gives no version**, in a Project 8.x
+  wrote. It said that there was nothing to do.
+- **A line of your `.gitignore`, such as `*.xlsx`, leaves no file of the Toolbox out of a commit.**
+  `sqlglot_composer/` has a `.gitignore` of its own that sees to it, so copy the folder in whole, that
+  file too.
+- **Commit `admin/log.csv`** and `admin/project_version.txt`. A run adds a line to the log for each
+  Statement it sends. Without the log, or the right to write it, it still sends, and warns once.
+- **A table folder `admin/registry.csv` didn't list is still only read by your runs.** Its file ends
+  in `WRITTEN_BY_RUNS = False`. Delete that line to have a run that reads it write it first.
+- **`admin/run_tables.ipynb` stays** if it holds `project.run_tables(execute=execute)`, or a cell of
+  yours that sends with `run_execute(...)` or `execute(...)`, since your scheduler may run it.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes 9.0's code.
+
+### Where each file went
+
+| In 8.13 | In 9.0 |
+|---|---|
+| `references/ops__jobs.py`, a table you read | `tables/ops/jobs.py` |
+| `references/mart_dev__team_days.py`, a table you write | `tables/mart_dev/team_days.py`, with its logic |
+| `references/ops.py`, and `from references import ops` | gone: import each table, `from tables.ops.jobs import jobs` |
+| A Table notebook's logic cell | the same functions, in the table's file, `tables/mart_dev/team_days.py` |
+| A Table notebook's other cells | `admin/workbench.ipynb`: name any table, and see its Hive, rows and lineage |
+| A Table notebook's `.hql` | beside the table's file, `tables/mart_dev/team_days.hql` |
+| The Workflow notebooks in `admin/workflows/` that brought tables in | `admin/onboarding.ipynb`, a cell for each |
+| The other Workflow notebooks in `admin/workflows/` | one call each, in the next table |
+| The other notebooks in `admin/`, such as `admin/run_tables.ipynb` | one call each, in the next table; `admin/run_logs.ipynb` stays |
+| `DECISIONS`, the answers in a Workflow notebook | a Decision line in the table's file, such as `KIND = "history"` |
+| `admin/sent.csv` | `admin/log.csv` |
+| `admin/admin_log.md` | `admin/log.csv` |
+| `admin/registry.csv` | gone, the old one kept in `admin/removed/`: the files in `tables/` are the list |
+| `run_values.json`, in a converted table's folder | gone: a Run value is named in the table's file, `run_value(period_end)` |
+| `references/reference_sheet.csv` | `tables/reference_sheet.csv` |
+
+### What each call is now
+
+`from sqlglot_composer import project` is now
+`from sqlglot_composer import Project, SavedTable, Table`. Then `project = Project(".")` opens
+your Project, and `table = project.table("mart_dev.team_days")` one of its tables. The calls
+that bring a table in come from `from sqlglot_composer import onboarding`. The table below is for new
+code: your Scheduled runs, and the helpers and scripts beside them, keep the calls they have.
+
+| In 8.13 | In 9.0 |
+|---|---|
+| `from sqlglot_composer import project` | `from sqlglot_composer import Project, SavedTable, Table` |
+| `project.start()` | `Project.start()` |
+| `project.load("mart_dev.team_days")` | `from tables.mart_dev.team_days import team_days` |
+| `project.table_reference("ops.jobs")` | `from tables.ops.jobs import jobs`, or `project.table("ops.jobs")` |
+| `project.add_references(...)` | `onboarding.add_table("ops.jobs", query)` |
+| `write_table_reference(...)` | `onboarding.add_table("ops.jobs", query)` |
+| `project.new_table(...)` | `onboarding.add_table("mart_dev.team_days")` |
+| `project.reference_from_logic(...)` | gone: you write the table's columns in its file, above its logic |
+| `project.convert(...)` | `onboarding.convert(...)`, or `onboarding.convert_workbook(...)` for a workbook |
+| `project.scan_hive(...)` | gone: `onboarding.convert(...)` sends no change, and says what it made and left out |
+| `project.compare_batch(...)` | `onboarding.compare(table, query=query)`, a table at a time |
+| `project.batch_tables(...)` | gone: convert keeps no batch, and names each file it wrote |
+| `project.remove_conversion(...)` | `table.remove()`, for each table it made |
+| `project.write_decisions(...)` | type the answer on its Decision line, or `project.write_decision(...)` for a fixed value, such as `"history"` |
+| `project.do_next(...)` | `project.check()`, which names what waits on you |
+| `project.run_workflow(...)` | gone: each Workflow is one call |
+| `project.promote(...)` | `table.promote()` |
+| `project.promoted_tables(...)` | gone: the files in `tables/mart_prod/` are the list |
+| `project.run_tables(...)` | `table.write(execute)`, or a Scheduled run for several in order |
+| `project.seed_tables(...)` | a Scheduled run, given every past day in its Days cell |
+| `seed_copy(...)` | gone: a Scheduled run writes a table's past days |
+| `project.remove_table(...)`, `project.remove_reference(...)` | `table.remove()`; for a source table, move its file to `admin/removed/` yourself |
+| `project.rename_table(...)` | gone: add a table with the new name, and move the logic into its file |
+| `project.new_run_value(...)` | write a function in the table's file, and name it: `run_value(period_end)` |
+| `project.register(...)` | gone: a file you put in `tables/`, `building_blocks/` or `scheduled_runs/` is found |
+| `project.remove_scheduled_run(...)` | gone: delete the run's folder, once your scheduler no longer runs it |
+| `export_hive()` | `table.export()` |
+| `project.export_run_hive(...)` | gone: `project.build_run(...)` prints a run's Hive |
+| `project.export_run_lineage(...)` | gone: `project.export_project_lineage()` draws each run beside the tables it writes |
+| `project.export_project_lineage()` | the same call, on your Project |
+| `project.export_lineage_difference(...)` | the same call, on your Project |
+| `project.record_lineage_state()` | `table.export()` records it, or `lineage.record_lineage_state(project.root, "by hand")` |
+| `project.describe_logic(...)` | gone: give Copilot the table's file |
+
+`lineage` is `from sqlglot_composer import lineage`. `project.new_block(...)`,
+`project.remove_block(...)`, `project.new_scheduled_run(...)`, `project.build_run(...)`,
+`project.collate_run_logs()` and `project.refresh_reference_sheet()` are called as before, on the `project` you opened.
+
+### What's new
+
+- **`hivevars=` fills a variable you wrote by hand too**, such as `${hivevar:run_dt}` in a converted
+  script: `project.build_run(statements, hivevars={"run_dt": RUN_DATE})` sends its SET line before the
+  write. The refusal of a variable nothing sets now says so.
+- **A table is one file.** `tables/mart_dev/team_days.py` holds the table's columns, its Decision
+  lines and its logic, and its `.hql` is beside it. Another table imports it in one line.
+- **What you do with a table is on the table**: `table.hive()`, `table.preview(query)`,
+  `table.create(execute)`, `table.write(execute)`, `table.lineage()`, `table.export()`,
+  `table.change(execute, ...)`, `table.promote()` and `table.remove()`.
+- **An edit needs no restart.** Each of those, `project.check()` and `onboarding.compare`
+  read a table's file, and the files it imports, as you last saved them. `project.check()` also
+  names a blank left in a Building block a table imports. `project.export_project_lineage()` and
+  `project.export_lineage_difference()` write the Project's lineage pages, as in 8.13.
+- **Nothing in use is moved away unseen.** `project.remove_block(...)` moved a Building block to
+  `admin/removed/` while another imported it with a dot, as `from .first_block import DAY` does, and
+  the tables that needed it no longer imported. It now stops and names that file. It,
+  `table.remove()` and `table.promote()` see an import however it is written, such as
+  `from tables.mart_dev import job_days`; the last two also name a Scheduled run that calls
+  `project.load("mart_dev.job_days")`. All three read a `.py` file you keep beside a Scheduled run's
+  notebook too, such as `scheduled_runs/weekly/helper.py`, and name it. All three pass over the copies
+  Jupyter keeps, and the notebooks papermill saved of past runs. A Building block
+  in another encoding, which its first line names, no longer stops `project.remove_block(...)`,
+  `table.remove()` or `project.check()`. The Lineage difference now names a Building block that
+  another one imports with a dot, where a change in it changed a table.
+- **Two notebooks.** `admin/onboarding.ipynb` adds, converts and compares tables, and
+  `admin/workbench.ipynb` works on any table.
+- **Decision lines.** What only you can decide waits in the table's file, as
+  `COLUMN_1_NAME = None`. Type your answer over the `None`. `project.check()` names each one
+  that waits, and the file it is in.
+- **SQL in, steps out.** At **Read SQL**, SQL Builder draws a query you paste, or one in a
+  `.hql` or `.txt` file, as steps. The drawing stands beside your own, which stays until you press
+  **Put it in my drawing**. It needs no rows: the tables and columns the SQL names are enough, and
+  a `SELECT *` asks for the CSV whose header says the rest. What no step says, such as a LATERAL
+  VIEW or a LAG, is one called **As written**, which holds that SQL and why. Each drawing is
+  checked first: its SQL must give the rows yours gives, on rows made up to try both, or it says
+  it isn't proven. A calculation, such as `mins + cost`, is a New column only over rows you gave:
+  a New column takes a blank as 0 or as empty text, and your SQL doesn't, so with no rows it is
+  kept as written. SQL of several queries, such as two totals joined or a `WITH` query read
+  twice, is a drawing of several lines, each named as its query. A `.hql` SQL Builder saved opens
+  as the lines it was, which a comment on top of it names. A CSV you tick after opening the SQL
+  fills the table of its name, whether or not its name says the database.
+- **A file SQL Builder saves says what it is.** The `.hql` and `.txt` start with a few comments, and
+  the Excel file has the same on its first sheet, **Read me**: what the query gives, in a sentence;
+  the tables it reads, and the CSV each was tried on; what to check first, such as a database not
+  given, a tie, a Filter no row meets or a part kept as written; and what to do next. `convert`
+  keeps none of it, and Read SQL makes it afresh.
+- **SQL Builder says what each press did, and what is next**: the rows a file gave, the CSVs a folder
+  holds, the steps drawn from your SQL. A Join that repeats rows or matches none says so beside its
+  rows, and so does a Filter that keeps every row or none.
+- **SQL Builder says when quotes are part of a value.** Type `'FAILED'` in a Filter, quotes and all,
+  and a line says so on top of the SQL and when you save.
+- **The Workbook check keeps the right groups.** A `HAVING` with a total and a grouped column,
+  such as `HAVING SUM(cost) > 12 AND owner <> 'ann'`, and a `LEFT ANTI JOIN`, gave wrong rows in
+  the check and in the rows SQL Builder shows. The Hive written was right.
+- **The SQL of any Formula workbook.** Read SQL opens an `.xlsx` too, and shows the SQL of each
+  result with what the conversion refused or marked, and **Save SQL** beside it, which saves it in
+  `outputs/`. A PivotTable is drawn where the steps say
+  it; for bins, a Top 10, a calculated item or a base item it shows the SQL alone, and why.
+- **A name that starts with an underscore is in backticks.** Hive refuses `SELECT _c0`, its own name
+  for a column with none, and reads `` `_c0` ``. Each Statement, conversion and SQL Builder's SQL now
+  writes such a name so. A LATERAL VIEW's alias in backticks, such as `` `order` ``, keeps them, and
+  a Python step saves rows to a table or column named as one of Hive's own words.
+- **A name that is one of Hive's own words, such as `user` or `date`, is in backticks in the Hive
+  the Toolbox sends or exports.** A query that `convert` kept as Hive, for a table called `user`,
+  was written with `` CREATE ... mart_dev.`user` `` and then
+  `INSERT OVERWRITE TABLE mart_dev.user`, which Hive refuses. A partition column called `date`,
+  and such a name you write without backticks in the text of `unchecked_column` or
+  `unchecked_derived`, now have them too. A message, a printed column or a lineage page may still
+  show such a name without them. A field inside a type, such as `struct<user:string>`, and every
+  other name are written as before.
+- **SQL Builder, in a notebook.** Run `SQLBuilder()` in a cell, give a few rows of each table,
+  and draw the logic as steps with the notebook's own controls. The rows come from CSV files in
+  the folder `inputs/` beside your notebook, each named as its table, such as
+  `ops.job_runs.csv`, its cells separated by commas, semicolons or tabs, or you paste them. A
+  name Hive can't take, such as `Sales 2026.csv` or a column `Order ID`, becomes `sales_2026` or
+  `order_id`, and a note says so. The drawing stays on top, over five tabs: Tables, Steps, SQL
+  and rows, Save, and Read SQL. Each step shows its rows beside its questions, and the SQL up to
+  it: the Toolbox works them out from the rows you gave. Put a step in between two others, move
+  one up or down, or take one out: the others keep your answers, and one that reads a column no
+  longer there says which step had it. Undo and Redo go through every change. A **Filter** takes
+  several conditions, all or any of them, with groups inside, such as a and (b or c). A **Group
+  and total** gives any number of totals, for each key or the whole table. A **Join** shows the
+  columns it matches as pairs, in an order you can change. **Add a line** works out a second
+  result: each line of steps has a name, and starts from a table or from another line, and a
+  Join or a Stack takes either, so you can join two totals. In the SQL a line is a query of its
+  name after `WITH`. **Keep the first rows of each group** gives, say, the latest run of each
+  job, and says beside the SQL, and in a comment on top of it, where rows tie. **Compare with
+  its group** adds a running total, a rank, a row number or the group's total to every row.
+  **Save all** writes to the folder `outputs/`: the SQL as a `.hql` file, which
+  `onboarding.convert("job_teams", file="outputs/job_teams.hql", query=query)` makes a table of;
+  the same as text; and the drawing as an Excel file, a Formula workbook, which it opens again.
+  The SQL can be saved with no database: `onboarding.convert` takes it as `database="ops"`. A
+  formula or a step that can't be written as Hive stops the SQL from being saved, by its number
+  and with what to change. It writes over a file only after a second press that names it. It
+  never reads your warehouse, so a person with no connection can use it. To give a person SQL
+  Builder and nothing else, copy its folder alone, `sqlglot_composer/sql_builder/`, into a repo
+  of its own: its `README.md` says how, and there `from sql_builder import SQLBuilder` brings
+  it. It needs the package `ipywidgets`, which nothing else in the Toolbox does: without it, the
+  cell says what to ask your workspace's owner for. If your Project has `admin/builder.html`,
+  the page an earlier 9.0 drew in, or a `.drawing.json` beside a table's file,
+  `project.upgrade()` moves it to `admin/removed/`.
+- **A step or a column named as another query is no longer read as that query.** In a Formula
+  workbook, a Power Query with a step, a column or a field named as another query, such as
+  `[mins]` beside a query `mins`, was taken to read that query: its Hive had a query it didn't
+  need, or the workbook was refused as a loop.
+- **A Formula workbook's Hive carries fewer columns.** A query after `WITH` kept a column where
+  another table's column of the same name was read, and every column where its rows were only
+  counted. It now keeps those read from it, or one column to count.
+- **Formula columns on a query that only loads a table read that table straight.** Their Hive had a
+  query in brackets around it that changed nothing.
+- **A filter of one total of a whole table runs.** In a Formula workbook, a filter after a
+  Table.Group with no key was a HAVING with no GROUP BY, which Hive may refuse. It is now a
+  WHERE on the group, in brackets.
+- **A window over another window's column converts to Hive that runs.** In a Formula workbook, a
+  rank of a running total, say, reads that total from a query in brackets, as Hive takes no
+  window inside another, nor one in a join's ON.
+- **A workbook's Hive is closer to Excel.** `RIGHT` gives the whole of a text shorter than it
+  asks for, `TRIM` joins two spaces together where your rows hold them and is marked where they
+  don't, a number in `AND`, `OR` or `IF` is compared with 0, and an empty Table is read as no
+  row. What a query's column holds comes from the query's steps, never from the rows in the
+  Table it loads. `SUMPRODUCT` comparing a column with this row's cell, as a rank in a group
+  does, no longer compares the column with itself; a Table or column named by a word Hive
+  reserves, such as `group`, is in backticks; `LEN` or `TRIM` of a number reads it as text,
+  marked; and a total in a column named like the one it matches in another Table is no longer 0.
+  A date or a number beside `""`, as `IF([@late]="",[@dt],[@late])` gives, stays a date or a
+  number that may be blank; `AND`, `OR`, `MIN` and `MAX` leave out a blank cell; and a running
+  total is marked, not refused, where a query's step only might leave a blank. A blank number
+  joined to a text, as `[@n]&"!"` joins one, is no text, as in Excel, where it was a 0.
+  The Workbook check now runs `INT`, `SQRT`, `MOD` and `MIN` or `MAX` of cells,
+  and rounds, divides and writes a date's month as Hive does.
+- **Each table drawn on its lineage page.** The page `table.lineage()` writes also shows the
+  table's logic as shapes, each table it reads, join and stack a box, with arrows to the table
+  it makes. Click a box to read its part.
+- **`project.check()` finds more**: an open Decision line, a blank left in a file, a file that
+  doesn't import, a `.hql` older than its `.py`, a prod copy edited by hand, tables that read
+  each other in a loop, and a column change left half done. `project.check(query)` also
+  compares each source table and each Saved table with the warehouse.
+- **An older Toolbox in a newer Project warns.** Import a Toolbox older than the one that last wrote
+  the Project, and it names both versions and which `sqlglot_composer` folder to copy in.
+  `project.check()` says so too.
+- **A new column carried down.** `project.change_column(...)` shows each file and each ALTER
+  between a source table and the tables that need the column. Its `run(...)` then applies
+  them, and writes the past days again. It stops where only you can choose, and goes on from
+  there. `project.cancel_column_change()` gives the change up.
+- **A table changed in one call.** `table.change(execute, add_columns={"region": "string"})`
+  sends the ALTER and writes the column into the table's file. So do `rename=` and `retype=`.
+- **Making a table is a call of its own**, `table.create(execute)`, logged as every send is.
+- **Every Scheduled run is a loop.** 8.13's Days cell and Loop cell are now how a table's past
+  days are loaded too: list them all the first time. `START_FROM` is gone: run a failed day again
+  whole, with the `days = [...]` line `log.done()` prints. The build warns when the table's
+  write is an `"append"`, which would add that day's rows twice.
+- **`CURRENT_DATE` follows the Run day.** In a Loop cell, `CURRENT_DATE` and
+  `CURRENT_TIMESTAMP` in a table's Hive give the day being run, as `today()` does.
+- **Conversions say what they did.** Each names every write it left out, every calculation that
+  may give other rows, and the columns that look like the Key. Hive the Toolbox can't write, such
+  as a NAMED_STRUCT or `grouping__id`, is kept in your script's own words, for you to read and answer
+  `REVIEWED = True`, and the tables beside it convert. Where it can't be kept, its table is left out
+  and named, with its file and line.
+- **convert fills a table by position, not by name, as Hive does.** Where an INSERT's SELECT
+  names its columns in another order than the table's, each value goes where your script put it,
+  and convert says which went where. Several INSERTs into one table become one write only where it
+  leaves the same rows. Otherwise convert stops, names the two lines and says what to change. The
+  exception is a Partition the script empties and gives no rows: write() leaves its old rows there,
+  and convert prints that it may.
+- **convert follows what a script does to each table, step by step.** A table it drops, empties or
+  makes for one session starts each run with no rows, so its write() replaces them. A Partition it
+  empties, then adds to, is replaced. Where write() keeps rows the script takes out, convert
+  prints the lines that take them out too. A temporary or dropped table nothing reads gets no
+  file, and convert says so.
+- **A table filled twice, with a query reading it in between.** Each query gets the rows the table
+  held when it read them, where convert can put them in that query's `WITH`. Where it can't, as
+  when the first fill adds to rows already there, convert stops and names the lines. In a copy of
+  the script, put the first fill's SELECT, in brackets, where the query reads the table, or, if
+  the query should read every row, move it below the last fill. Then convert the copy. For a script
+  that adds rows and then takes out the repeats, convert prints what to read in the table's place:
+  its own rows and the new ones, joined with UNION ALL.
+- **A Scheduled run no longer empties a table for a variable nothing sets.** A `write()` you import
+  from a table's file is checked as `table.logic.write()` is: a `${hivevar:d}` with no value stops
+  the build. A run made before 9 prints a warning. `project.check()` also names each run that needs
+  a table whose file is gone.
+- **convert takes more of a script as it is.** A DELETE of whole Partitions, a table built under
+  another name and then renamed, a Database named by a variable, as in `${hivevar:src}.orders`,
+  and a view made before its table is filled all convert. It reads past ADD JAR, CREATE DATABASE
+  and DESCRIBE. A property the script sets with ALTER TABLE goes in `properties=`. A write that
+  keeps the newest row of each Key keeps the rows the table holds, whatever type its version is.
+- **Fewer lines from convert, and code to copy that is right whichever day you run it.** The
+  opt-outs it adds are one count, with the files to check, and each `# CONVERSION:` line there says
+  what to check. In the code you copy, a value a SET line or a Script tag gives is `"..."`, and
+  convert names the value to write there. If a table reads an original your script writes later,
+  as a backup does, convert shows the import that reads yours, and says which of the two to write
+  first.
+- **`remove()` refuses a table that another table's file or a Building block loads by name**, in
+  `project.load(...)`, as it does one they import.
+- **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
+  a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
+  `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`
+  and `onboarding.compare` write the value the table's own SET lines give in its place.
+- **ORC or PARQUET, as you choose.** `stored_as="ORC"` or `stored_as="PARQUET"` in a table's file
+  says how it is stored, and a script's own choice is kept when you convert it.
+- **One log.** `admin/log.csv` has a line for each action and each Statement sent, those that
+  failed too.
+- **Fixed: a Loop's day is no longer lost after an apostrophe in a comment.** In a table kept as
+  Hive, a comment such as `/* the day's failed */` left `CURRENT_DATE` as it was, so a catch-up
+  run loaded today's rows for every day, with no message. Each day now reads as its own. If a
+  table of yours has such a comment and reads `CURRENT_DATE` or `CURRENT_TIMESTAMP`, write its
+  past days again.
+- **Fixed: the log knows a write that comes after a comment with an apostrophe**, and no longer
+  counts an `INSERT` that is only named inside `/* */`.
+- **Fixed: `convert` keeps a SET value with `--` inside its quotes whole.** `SET
+  hivevar:label='late -- check';` became `'late`, with its quote left open.
+- **Fixed: a file format only named in a comment is not taken for the table's.** `convert` read
+  `/* was STORED AS ORC */` as the format.
+- **Fixed: `write()` no longer refuses for a Hive variable that is only named in a comment**,
+  such as a filter someone commented out.
+- **Fixed: `preview(query)` fills in a SET value as Hive reads it**, with no blanks around it
+  and no `--` comment after it.
+- **Fixed: a product, sum or difference of decimals gets the type Hive gives it.** `convert`
+  gave `price * rate`, of two `decimal(10,2)` columns, a `decimal(10,2)`, which rounds the
+  amounts. It is now a `decimal(21,4)`, and `price + rate` a `decimal(11,2)`, as Hive 3 makes
+  them.
+- **Fixed: `convert` asks for a type it can't tell.** One date less another was a `date`, and is now
+  a Decision line. One decimal divided by another was a `decimal` of the first one's size, and has
+  the one Hive gives it now, such as `decimal(23,13)` for two `decimal(10,2)`. `COALESCE(SUM(price), 0)` of a decimal was an `int`, which drops the cents.
+- **Table files already written keep their types.** If a table you converted before holds a
+  product, a sum or a difference of decimals, or a `COALESCE(SUM(...), 0)` of one, look at that
+  column's type in its file. `table.change(execute, retype=...)` changes it; then write the
+  table's rows again.
+- **A column change works out a Building block's day for each Run day.** With a day such as `DAY
+  = today().isoformat()` at the top of a Building block, `change.run(...)` wrote every day in
+  `days=` with the rows of one day, and said that no Run day failed. With `DAY =
+  run_value(today)` there, it could replace a Rebuilt table with no rows. Each Run day, and each
+  Rebuilt table's write, now reads your tables and Building blocks from their files again.
+- **A Building block you edit while a column change waits is read as it is now.** The two cells
+  were refused until you restarted the notebook, if it had already imported the table. Days already
+  written with the old block kept the rows it gave, and nothing said so. The Project now shows your
+  edit, as it does for a table's file. It writes those days again, in each table that reads the
+  block and each table that reads one of those. If you edit a block while `change.run(...)` runs,
+  the days left wait for the two cells.
+- **A file Notepad saved as "UTF-8 with BOM" is read like any other.** That puts a byte order mark,
+  which you can't see, at the start of the file. `project.check()` then said "Nothing to do" of a table
+  whose Decision line waited on you, `project.refresh_reference_sheet()` left the table out, and
+  `table.promote()`, `table.change(...)` and `project.change_column(...)` stopped with a `SyntaxError`.
+  `project.write_decision(...)` could write its answer in the wrong place. All of them now read the
+  file, and one that edits it saves it without the mark. A file whose first line names another
+  encoding, such as `# -*- coding: cp1252 -*-`, is read in that one, and an edit keeps it.
+  `table.promote()` writes the prod copy in UTF-8, without that line.
+- **A column change no longer refuses a table whose `write()` imports its day from a Building
+  block.** It said the write had no condition on the Run day.
+- **Read SQL asks for a name a variable stands for.** SQL Builder read `${hivevar:src}.runs` as
+  `runs`, and `runs_${day}` as `runs_`, and said the SQL was checked. It now names the variable
+  and asks you to write the real name in its place. A variable that is a value, as in `dt =
+  '${hivevar:day}'`, is drawn as before.
+- **Read SQL loses nothing around a query in brackets.** `(SELECT ...)` was said to write the
+  table it reads, and the LIMIT of `(SELECT ...) LIMIT 5` was dropped without a word. The first
+  is now read as the query it is, and the second is refused, saying what to take out. A table
+  named in three parts, such as `hive.ops.runs`, is refused too: it lost its first part.
+- **A workbook with a header such as `_c0` or `run__id` converts.** `convert_workbook` stopped
+  with "runs has no column '_c0'" when it took a table's columns from the workbook's cells, as
+  it named that column `c0`. It now names each column as the workbook's Hive reads it.
+- **`database_settings` finds your Database in capitals or not.** With `MART_DEV` in
+  `admin/databases.py`, `database_settings("mart_dev.job_days")` was refused.
+- **Fixed: a table listed after a comma in Hive you wrote by hand is seen.** For `FROM ops.jobs
+  j, mart_dev.teams t`, in `unchecked_hive(...)` or a table kept as Hive, the Toolbox saw only
+  `ops.jobs`. A Scheduled run could then read yesterday's `mart_dev.teams`, with no message. It
+  now sends that table's write first, as it does for a `JOIN`, and adds it if the table is in
+  your Project and the run doesn't write it.
+- **A run you make in 9.0 may be ordered otherwise than 8.10 would.** Print its build once and
+  read the order. It may send a write earlier, add a table's write, or refuse a loop it didn't
+  see before. A run made before 9.0 keeps the order it had, and prints one line where a new one
+  would do otherwise. The one exception is `project.run_tables()` with no `tables=`: its order came
+  from `admin/registry.csv`, which is gone, so it sends each table after every table it reads. For
+  the old order, name the tables in `tables=[...]` as the copy of that file in `admin/removed/`
+  lists them.
+- **Fixed: a hand-written `DELETE` or `UPDATE` keeps its place.** Given `DELETE FROM` a table and
+  then an `INSERT` into it, a run could send the `INSERT` first, and the `DELETE` then took out
+  the new rows. What `statements()` gives after it is now sent after it, and what it gives before
+  it stays before, for each write of that table. This holds in a run made before 9.0 too, and
+  `export_lineage` and `table.lineage()` draw the two in the order you gave them.
+- **Fixed: a hand-written `MERGE`, and a view or temporary table made with `CREATE ... AS`,
+  count as writing their table.** What reads the table is sent after them. A run that has a
+  `MERGE` of a table no longer adds that table's own write, as with an `INSERT`: give that write
+  in `statements()` too if you want both. A view that reads a table your run then writes from
+  that view is refused as a loop: make the view once, outside the run.
+- **Fixed: a staging table is cleared after it is read.** A `DROP TABLE` or `TRUNCATE TABLE`
+  given after the Statement that reads the table stays after it. Before, a run could send it
+  first, and the Statement found no rows or no table.
+- **Fixed: the Lineage page and the log no longer name a column as a table.** `EXTRACT(YEAR FROM
+  dt)` made `dt` a table. The Lineage state records the right tables the next time you export,
+  so the Lineage difference may show that change once.
+- **Fixed: the code `project.check()` prints to refill a History table with a Key no longer
+  empties it.** It dropped every Partition, then stopped. All that can stop now stands above the
+  first line that takes a row out.
+- **A table made again with other columns is dropped and made again in the warehouse first.**
+  Hive fills a table by position, so a write into the old columns put each value where it was
+  before, and the check called it settled. The code printed now has `table.change(execute,
+  drop_table=True)` and `table.create(execute)` before the write. While a Decision line of that
+  file waits on you, it says so and gives no code yet.
+- **What to run for a table's saved rows is printed by the `convert` call that makes it again**,
+  and by `project.check()` after it, no longer by the line that names the table.
+- **`project.check(query)` names a converted table whose column type cuts a value.** An older
+  `convert` gave `COALESCE(ROUND(amount * 1.07, 2), 0)` an `int`, which drops the cents, and
+  `year(...)` a `tinyint`, which can't hold 2026. It asks your warehouse for the original's
+  columns with DESCRIBE. It also names a column your INSERT doesn't list and the table lacks.
+- **`project.check(query)` compares each converted table in the warehouse with its file**, in a
+  Project an older Toolbox made, and says what to run where the columns, their order, their
+  types or the Partitions differ.
+- **It compares every other Saved table's columns too.** `table.promote()` writes files alone, so
+  a column you added, renamed or gave a wider type in dev is still missing from the prod table, and
+  its next write can fail. The check gives the lines to run, such as
+  `run_execute(admin.add_columns(...), execute)`, and says to drop a table only where no ALTER
+  would do.
+- **`admin.add_columns` reads the table's file again**, so a column you saved in it since you
+  imported the table counts. It compares names whatever their capitals, as Hive does.
+- **A `.hql` left behind is named.** After you edit a Building block, `project.check()` names the
+  `.hql` of each table that reads it. `table.promote()` says when the prod copy's `.hql` still
+  holds the Hive from before. Both give the `export()` to run.
+- **`table.promote()` reads your Scheduled runs more closely.** It passes over a table a run names
+  in `leave_out=`, and says of one it takes with `table_reference(...)` that the run still reads it.
+- **Fixed: `convert` reads a table whose file has capitals**, such as `tables/ops/Job_Runs.py`. It
+  stopped with a `ModuleNotFoundError`.
+- **The check says where a day with no rows keeps its old ones.** For a script that fills
+  several fixed days, it gives the lines to run before each `write()`. It also says where a
+  `SUM(CASE WHEN ... THEN 1 END)` became a count, which gives 0 in place of NULL.
+- **Fixed: a right table is no longer called wrong** when its script is a `CREATE TABLE ...
+  PARTITIONED BY ... AS SELECT`, and a query that reads a temporary table is no longer said to
+  have changed since it was converted.
+- **`convert` says when the file it replaces gave the table other columns**, with what to run if
+  you had created that table.
+- **Fixed: a query `convert` keeps whole as Hive gets the types Hive gives it.** A text plus 1
+  was an `int`, one date less another a `date`, and a UNION ALL's column had its first SELECT's
+  type, so an `int` stacked on a `double` lost its fractions. What can't be told is a Decision
+  line.
+- **`convert` tells the type of a SUM or an average of a decimal**: a SUM of a `decimal(10,2)`
+  is a `decimal(20,2)`, and its average a `decimal(14,6)`.
+- **Fixed: a variable a script sets twice keeps the value it had when another read it.** After
+  `SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET hivevar:a=2;`, `b` was 2 where Hive had 1,
+  so the wrong rows were read with no message. A staging table folded into the table that reads
+  it keeps the value it was filled with too: two temporary tables, filled for two days of one
+  variable, both held the last day. `project.check()` names a table an older `convert` made so.
+- **Fixed: rows folded into a WITH are cut as their staging table cut them.** A `BIGINT` column
+  makes 3.75 a 3, and the table that read it was given 3.75. `convert` now writes a `CAST` there,
+  only where the value isn't of the column's type already.
+- **Fixed: a type that waits on you is told to no later table.** A table that read a column whose
+  type `convert` asked for was given `string` with no message, so its `MAX` went by text, and 9
+  beat 10. It now has a Decision line of its own, or the type DESCRIBE gives.
+- **Fixed: `convert` no longer guesses the type of a `TRUNC` of a number, or of a decimal beside
+  a number typed with a point.** It gave `TRUNC(price, 1)` a `string` in a query kept whole, and
+  `COALESCE(total, 0.0)` a `double`, which cuts a large total: Hive reads 0.0 as a decimal. The first
+  is now a Decision line, and the second the total's own `decimal`. In code you write, `fill_null`,
+  `if_else` and `first_match` tell no type there. A
+  `CAST(... AS DECIMAL)` in a query kept whole is a `decimal(10,0)`, where `convert` stopped.
+- **Fixed: `convert` reads SET lines as Hive does.** `SET hive.exec.parallel;`, which only shows
+  a value, no longer empties it, and a folder such as `/data/*/part` no longer stops `convert`.
+- **Fixed: a write kept as Hive that fills several days runs in Hive's strict mode.** Its file's
+  `session_settings()` now has the two SET lines it needs.
+- **Fixed: `convert` gives each column with no name its own type.** In a query it kept whole as
+  Hive, `CAST(note AS STRING), CAST(note AS INT)` gave the text column the type `int`, so its
+  text was saved as NULL, with no message. If a table you converted before has two such columns,
+  look at their types in its file. `table.change(execute, retype=...)` changes one; then write
+  the table's rows again.
+- **Fixed: a `SELECT *` over a LEFT SEMI or LEFT ANTI JOIN is the first table's columns**, as in
+  Hive. `convert` made a table with one column called `*`, and Read SQL showed the second table's
+  columns too. Where `convert` can't tell a `*`'s columns, or it gives one name twice, it now
+  stops and asks you to list the columns in its place.
+- **A struct's field keeps its name when you convert.** `tags[0].owner` is the column `owner`,
+  and `(mins)` is `mins`, as Hive names them, so `convert` asks for no name there. A query that
+  read such a field from its WITH stopped with "c has no column 'owner'".
+- **`compare_with_original` names a CAST with no `AS` as Hive does**, `_c1` for the second
+  column. It took it for the column the CAST reads, and sent SQL that Hive refuses. Give it a
+  name with `AS`.
+- **`unchecked_derived` takes the name Hive gives a column with no `AS`.** Declare the
+  `SUM(mins)` of `SELECT job_id, SUM(mins)` as `_c1`, which was refused. `CAST(mins AS INT)` is
+  `_c1` there too: a Statement that reads it as `mins`, which Hive refuses, now stops before
+  anything is sent. A table file that declares `mins` and doesn't read it runs as before.
+- **`convert_workbook` takes a header that starts with two underscores**, such as `__mins`. It
+  stopped with `AttributeError: __mins`.
+- **Read SQL keeps a column a variable names in its table.** `A.${kind}`, of `FROM ops.runs A`,
+  lost its table where the alias is in capitals. A variable in a name before an alias, as in
+  `ops.runs_${day} r`, is now named in the message that asks for the real name.
+
+### Gone, with nothing to do
+
+- Batches, their index and `finished/`: a converted table stands on its own.
+- The Seed, and the `SEED` line in a table's description. The Upgrade keeps each old line in
+  `admin/removed/`.
+- A Scheduled run's own lineage page and its `.hql`.
+
+## 8.13
+
+8.13 gives each new Scheduled run a catch-up loop: its Days cell says which days it runs, such
+as every day a table holds up to today, and its Loop cell runs its Statements once for each,
+as of that day. Catch up on a wide range first, then run daily. A day that fails doesn't stop the
+rest, and each run's Run log says which did.
+
+`project.upgrade()` needs a supported version in `admin/project_version.txt`.
+If the file is missing or damaged, restore it from a backup. For a Project older
+than 8.10, first use Toolbox 8.10 to bring it up to 8.10.
+
+### To update from 8.12
+
+- **Copy in 8.13's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
+  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.13.md`.
+- **What the Upgrade does, from 8.12**: it adds `admin/run_logs.ipynb` and writes the
+  scheduled_run Template again, so a Scheduled run you make from now on has the Days and Loop
+  cells; if you changed that Template, it marks it, `# UPGRADE 8.13:`, for you to copy in the
+  new cells by hand. It writes the text of `admin/scheduled_runs.ipynb` again, keeping its
+  code cells. Each Scheduled run you made before stays as it is, and runs as before: how-to
+  31, "Schedule a run", shows how to add the loop to one by hand. Each line of yours still
+  passing `overwrite=True`, or setting `OVERWRITE = True`, such as in the convert notebook, is
+  marked with the `OVERWRITE` line to use in its place, a change for you to make. It sends
+  nothing, and records the Lineage state.
+- **`project.convert(..., overwrite=True)` is refused**, as 8.12 said: leave `overwrite=` out
+  and answer each file in `OVERWRITE`. The refusal gives the `OVERWRITE = {...}` to paste.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes the Days and Loop
+  cells.
+
+### What's new
+
+- **A loop in each new Scheduled run.** Its Days cell lists its Run days,
+  `days = days_between(first_day, last_day)`, and its Loop cell runs
+  `with log.day(day):` for each, building and sending the run's Statements as of that day:
+  `today()`, `today_in(...)` and each Run value built on them give the Run day. Its first run
+  catches up, with `first_day = earliest_partition(job_events.dt, query)`; then
+  `first_day = last_day` runs it daily.
+- **Helpers that get the days right.** `earliest_partition`, beside `latest_partition`, gives
+  a table's oldest Partition; `as_day` reads a day written as 20260924 or "2026-09-24";
+  `today_in("America/Chicago")` gives today on that zone's own clock, right across each change
+  of clocks; `days_between` lists the days from one to another; and `as_of(day)` runs a block
+  as of a day.
+- **A failed day doesn't stop the run.** Its error is printed and logged, the rest of that day
+  skipped, and the next day run; `log.done()` prints the days that failed as a
+  `days = [...]` line to paste into the Days cell. The notebook ends as a success for the
+  scheduler, so read the Run log for the days that failed.
+- **A Run log.** `run_log()` gives the run's Run log, `run_log.csv` beside its notebook, a
+  line for each Run day: ok, or failed and why. `project.collate_run_logs()`, which the new
+  `admin/run_logs.ipynb` runs, collates every run's Run log into `admin/run_log.csv`, sorted.
+- **`overwrite=True` is gone** from `project.convert`, as 8.12 said.
+- The Intermediate Example project has a second Scheduled run, `daily_team`, made with the
+  loop.
+
+## 8.12
+
+8.12 makes converting again safe and Copilot's Hive ready to convert. convert run again stops
+before it writes over any file and asks you, file by file, in `OVERWRITE`; a column the Hive
+gives no name is a Decision you answer; and Copilot writes Convertible Hive unless you ask
+for plain Hive.
+
+### To update from 8.11
+
+- **Copy in 8.12's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, then **run `project.upgrade()`**, step 1's cell of
+  `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.12.md`. A Project any
+  older version last wrote, from 7.1 on, upgrades straight to 8.12 the same way, each
+  version's step in turn: read the notes of each version after yours, below, and each step's
+  checklist.
+- **What the Upgrade does, from 8.11**, with nothing for you to change by hand unless you
+  patched `json.dumps`: it writes each Workflow notebook again, each notebook as it was kept in
+  `admin/removed/`, keeping each name you gave, each step cell you wrote in and your answered
+  decisions cell; the convert notebook's names cell gains `OVERWRITE = {}`, which its step 1
+  hands to convert, `project.convert(..., overwrite=OVERWRITE)`. It writes the text of
+  `admin/check_project.ipynb` again. It moves every batch's fresh copies, in a folder named
+  fresh, to `admin/removed/`, as convert writes none any more: an open batch's too, so finish
+  comparing those first, or find them in the Upgrade's folder there. If you patched
+  `json.dumps` to get past "Object of type date is not JSON serializable" in 8.10 or 8.11, it
+  marks the line in each file that sets it, for you to take the patch out. It sends nothing,
+  and records the Lineage state.
+- **`project.convert(..., overwrite=True)` still works, with a warning**: it is read as
+  `overwrite={"all_files": "overwrite"}`; Toolbox 8.13 takes it away. Leave `overwrite=` out
+  and answer each file in `OVERWRITE` instead.
+- **Copy in the new Copilot files**, the `copilot/` folder, so Copilot writes Convertible
+  Hive.
+
+### What's new
+
+- **convert run again stops before it writes over a file.** Any file it would write that is
+  there already holding something else, a Table notebook you edited, a file another batch
+  wrote, or the batch of the same name already compared (in `finished/`), stops it: it writes nothing, lists every such
+  file of the batch at once, and ends with an `OVERWRITE = {...}` to paste into the convert
+  notebook's names cell. Answer each file `"overwrite"`, which moves the old one to
+  `admin/removed/` and writes the new one, or `"keep"`, which leaves it as it is;
+  `"all_files"` answers the rest. `project.check()` names a batch that stopped, with its
+  `OVERWRITE`. convert writes no copy in `fresh/` any more.
+- **A column with no name is a Decision.** A calculation the Hive gives no `AS`, such as
+  `SUM(r.duration_mins)`, which Hive names by its place in the SELECT (`_c0` for the first
+  column, `_c1` for the second, and so on), is listed under
+  `"columns"` in the decisions cell with a name proposed, such as `sum_duration_mins`:
+  answer `{"columns": {"_c1": "total_mins"}}`, or `"proposed"`. The name is written
+  everywhere convert wrote the column, and the compare still pairs it with the original's
+  `_c1`. Before, `_c1` spread into every file and the table's write was refused.
+- **Copilot writes Convertible Hive**: every column it outputs, in each staging table and in
+  the final SELECT, has a name of its own, and a write into a table lists that table's
+  columns in the table's own order, so convert takes it without a guess. Ask Copilot for
+  "plain Hive" for Hive with no such rules. A
+  Metric request, Copilot file 19, asks your chatbot for Convertible Hive too.
+- **Copilot changes only what you ask, briefly, and keeps what worked.** Every Copilot file
+  but 00 says so: it gives back each cell or script it touched whole, renames or reorders
+  nothing else, follows the file's Output with at most three sentences besides the steps, and
+  on a refusal or a correction changes only what you named.
+- **Fixed: Hive's INITCAP converts.** A script with `INITCAP(x)`, such as the Hive Copilot
+  writes for Excel's PROPER or Power Query's Text.Proper, was refused by convert; it now
+  converts to `hive_function("initcap", x)`.
+- **Fixed: a write no longer stops with "Object of type date is not JSON serializable".**
+  In 8.10 and 8.11, writing a converted table could stop with that error after the table was
+  written, so the statements after it never ran. It happened when a Run value, such as
+  `today()`, had given a date in an earlier write but wasn't called in this Python session, as
+  in a scheduled run, which starts afresh each time. Now the Toolbox keeps that date, and if it
+  ever can't record a write's Run values, a Warning says so and the run goes on. If a Scheduled
+  run of yours stopped so, the statements after the table it named never ran: run them by
+  setting `START_FROM` to what the stopped run printed, as a run that stops always says. If you
+  patched `json.dumps` in a Run cell to get past it, the Upgrade marks the patch for you to
+  take out.
+
+## 8.11
+
+8.11 changes and cleans up your own Saved tables: new Admin statements rename a column or
+change its type, set a table's folder and add Partitions, `project.rename_table` renames a
+table, and the change_a_saved_table Workflow takes any change, Hive of your own too. A fresh
+start archives a table or a whole Conversion with what it made, and a Project action that
+refuses writes nothing. And a state-based script converts: a table reading its own rows is
+never a loop, and a History table may keep only the newest version of each row.
+
+### To update from 8.10
+
+- **Copy in 8.11's `sqlglot_composer` folder**, as the README's Update says, **restart your
+  notebook's kernel**, so Python reads the new folder, then **run `project.upgrade()`**, step
+  1's cell of `admin/workflows/upgrade/upgrade.ipynb`, and read `admin/upgrade_8.11.md`. A
+  Project any older version last wrote, from 7.1 on, upgrades straight to 8.11 the same way,
+  each step in turn.
+- **Notebooks are written again**, each name and cell you wrote kept, and each notebook as it
+  was is kept in `admin/removed/`: `admin/remove.ipynb`, whose removers now take what goes
+  with what they remove; every Workflow notebook, the change_a_saved_table Workflow's
+  `change` taking any Admin statement, an Unchecked statement or a list, and each decisions
+  cell's comment naming the Newest-version write; and `admin/check_project.ipynb`'s text,
+  which says what `project.check()` now names.
+- **Your tables don't change, and nor does any answer in your Table references.** Only a
+  comment does: the one above each History table's `WRITE` line, where it is as 8.10 wrote
+  it, is written again to name `"newest_version"`, an answer it can now take; your `WRITE`
+  line is kept. A batch finished before 8.11 may have kept fresh copies: in its `fresh/`,
+  convert wrote one beside each file of its that you had changed, for you to compare, and
+  nothing reads them. The Upgrade moves them to `admin/removed/`, as finishing a batch now
+  does. It needs nothing changed by hand, sends nothing, records the Lineage state (recorded
+  by `project.upgrade()`), and moves, renames, deletes and rewrites nothing under
+  `scheduled_runs/`.
+- **A batch converted before 8.11** doesn't record the Table references convert added for the
+  tables it reads, so `project.remove_conversion` leaves those in place: archive one you no
+  longer need with `project.remove_reference`.
+
+### What's new
+
+- **Admin statements for the ALTERs that had none**, each for your own Saved tables, the
+  ones whose Table reference has `location=`: `admin.change_column(t, "old", name="new",
+  type="bigint")` renames a column or changes its type, writing its line in the Table
+  reference again and naming each notebook whose logic names the old column, a type Hive 3
+  refuses refused; `admin.set_location(t)` points a table with no Partitions at the folder its
+  Table reference names, moving no file; and `admin.add_partitions(t, where=...)` lists
+  Partitions, each at its own folder unless `location=` gives another.
+- **`project.rename_table("mart.a", "mart.b")`** renames a table's Table folder, Table
+  reference, Database module and each notebook that imports it, keeping the old files in
+  `admin/removed/`, and gives back the `ALTER TABLE ... RENAME TO` to send.
+- **`unchecked_hive` where no admin function does the job.** Merging a Partition's files,
+  making a view, or a table that isn't yours: Hive you write yourself, sent as written. Every
+  admin function's refusal of a table that isn't yours names it, and an Unchecked statement
+  that alters a table warns you as you build it, naming the admin function that does that
+  job, where one does.
+- **The change_a_saved_table Workflow takes any change**: an Admin statement, an Unchecked
+  statement, or a list of them, each sent in turn; moving a table to its own folder is two rounds of its steps.
+- **A fresh start.** `project.remove_table` takes the table's Table reference with it, and
+  `project.remove_conversion` every Table folder and Table reference its batch made, and those
+  convert added for it, each kept and named while something outside reads it. Every remover
+  takes the name out of each Workflow notebook's names and decisions cells, so
+  `project.check()` names nothing removed, and prints the `admin.drop_table` Hive of each
+  table created in your Dev Database, for you to send: removing sends nothing. Nothing is
+  deleted: `admin/removed/` keeps each file, for you to empty.
+- **Nothing left behind.** A Project action that refuses partway, such as `project.convert`,
+  `project.write_decisions`, `project.new_table` or `project.new_run_value`, puts back each
+  file it wrote. `project.check()` names each file no registry row lists, with the call that
+  registers it and the one that removes it, each Conversion folder no batch lists, and each
+  fresh copy a convert run left; convert moves a batch's old `fresh/` copy to `admin/removed/`
+  before it writes a new one.
+- **A Self-read is never a loop.** A table's write that reads its own rows reads the rows the
+  table held before that write, so the table waits on no write of itself, in `run_tables`, a
+  Scheduled run's build, `project.check()` and the Project lineage.
+- **A table written, read, then written again** keeps as its logic the write its readers saw;
+  each write after it, such as a staging table filled again for the next run, is noted in
+  `batch.md` and the table's checklist as the state the next run reads.
+- **The Newest-version write.** A History table's fourth way to write,
+  `{"write": "newest_version", "version": "version_n"}`, keeps for each Key the row with the
+  highest Version column, of its new rows and the rows held in the Partitions they land in,
+  a tie going to the new row; `INSERT_OVERWRITE(t, partition=..., newest_version=t.version_n)`
+  in a logic cell. convert proposes it where a script keeps one row per Key by the highest of
+  a column, and folds the staging table and the view the script kept that state in. A view
+  is now a Staging table, proposed folded.
+- **Copilot file 25**, changing and cleaning up a Saved table, takes the upkeep that file 10
+  held, with every admin function, `project.rename_table`, `unchecked_hive` where none does
+  the job, and the removers; file 13 gives the Newest-version write. The how-to "Change and
+  clean up a Saved table" shows each change, and "Convert someone else's Hive" a state-based
+  script and giving up a batch.
+- **Copilot says when it leaves a Workflow.** Before a step its file doesn't have, Copilot
+  writes "Off the Workflow: ..." with the reason and the supported way, if there is one, and
+  asks before giving the code. It still proposes a step of its own where one is needed, and
+  lists every step in order, each marked [Toolbox], [by hand] or [Copilot's own, off the
+  Workflow]; it ends "Shall I write it?". File 00 explains the marks in its Terms and step 4,
+  and sends a few more requests to the right file. Files 00 to 17 are reworded shorter to
+  make room.
+
 ## 8.10
 
 8.10 asks of each table whether it is a Rebuilt table or a History table, and loads a History

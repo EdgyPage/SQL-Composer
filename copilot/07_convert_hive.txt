@@ -1,10 +1,9 @@
-# Copilot file 07: converting Hive (sqlglot Composer 8.10)
+# Copilot file 07: converting Hive (sqlglot Composer 9.0)
 
-**Find each Hive part in Patterns, write the code it names, then tick the Self-check. Add
-nothing the Hive doesn't hold.**
+**Find each part in Patterns, write what it names, then tick the Self-check. Add nothing.**
 
-Objective: turn Hive someone else wrote into Toolbox code that gives the same rows.
-Load this file when the user pastes Hive and asks for it as Toolbox code.
+Objective: turn Hive into Toolbox code that gives the same rows.
+Load this file when the user pastes Hive or has scripts to convert.
 
 ## Patterns: when the Hive says X, write Y
 
@@ -16,119 +15,115 @@ Load this file when the user pastes Hive and asks for it as Toolbox code.
 | P4 | `OR`, `IS NULL`, `<>`, `BETWEEN` | `any_of`, `is_null`, `not_equals`, `between` |
 | P5 | `IN ('a', 'b', 'c', 'd')` | `STATUS_VALUES = [...]`, `is_in(t.status, STATUS_VALUES)` |
 | P6 | `COUNT(*)`, `COUNT(DISTINCT x)` | `count_rows()`, `count_distinct(t.x)`, with AS |
-| P7 | `SUM`, `AVG`, `MIN`, `MAX` | `sum_of`, `average_of`, `min_of`, `max_of`, with AS |
+| P7 | `SUM`, `AVG`, `MIN`, `MAX` | `sum_of`, `average_of`, `min_of`, `max_of` |
 | P8 | `SUM(CASE WHEN c THEN 1 ELSE 0 END)` | `sum_of(if_else(c, 1, 0))` |
 | P9 | `COALESCE(x, 0)` | `fill_null(t.x, 0)` |
 | P10 | `CASE x WHEN 'a' THEN 'A' ... ELSE 'O' END` | `mapped(t.x, {"a": "A"}, otherwise="O")` |
 | P11 | `CASE WHEN c1 THEN v1 ... ELSE v END` | `first_match([(c1, v1)], otherwise=v)` |
 | P12 | `LEFT JOIN t ON ... AND t.dt = 'd'` | `equals(t.dt, "d")` kept in ON=, `all_of` |
 | P13 | `UPPER(x)`, a function not wrapped | `hive_function("upper", t.x)` |
-| P14 | anything else, as `x DIV 60` | `unchecked_column("{m} DIV 60", m=t.minutes)` |
-| P15 | `ROW_NUMBER() OVER (PARTITION BY a ORDER BY b DESC)` | `row_number(...)`, file 05 |
-| P16 | `SET k=v;` | `hive_settings("converted", sets={"converted": {"k": "v"}})` |
-| P17 | `INSERT OVERWRITE TABLE ... SELECT` | the SELECT; the write is file 06's |
-| P18 | `<PARM="NAME"/>`, a Script tag | R6 to R8 |
+| P14 | anything else, in brackets | `unchecked_column("({m} DIV 60)", m=t.minutes)` |
+| P15 | `ROW_NUMBER() OVER (...)` | `row_number(...)`, file 05 |
+| P16 | "convert these scripts" | W2 |
+| P17 | `<PARM="NAME"/>` | R6 to R8 |
 
 ## Terms
 
-- **Saved table**: a table of the user's own; `project.convert` makes one of each table the
-  Hive writes, in the Dev Database, with its Decisions, what only the user decides.
+- **Saved table**: a table of the user's own, its logic in tables/<database>/<table>.py.
 - **Script tag**: `<PARM="NAME"/>` in the Hive, which the old scheduler filled in.
+- **Decision line**: a line in capitals in the table's file, only the user answers.
 
 ## Rules
 
-- **R1** Asked for Toolbox code, piece by piece or not: write it by hand, as W1, one
-  Statement `s`. Asked to make the Hive into tables in their Project: file 13's convert
-  Workflow, `project.convert("weekly_events", HIVE, query=query)`.
-- **R2** Keep the Hive's columns: same names, same order; each short table name kept with
-  AS; each condition there, none added. Keep a CTE's or subquery's name after the bracket.
-- **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only if
-  the user wants every day.
-- **R4** Compare on one day, once written: `compare_with_original(s, HIVE, query=query,
-  partition={"dt": "2026-09-24"})`.
-- **R5** In a Project, `project.load("mart_dev.weekly_events").preview()` gives a
-  converted table's Statement; `project.check()` notes each `# CONVERSION:` mark.
-- **R6** A Script tag whose value the user gives: `TAGS = {"NAME": "'2026-09-24'"}` written
-  above the Statement, not imported, its value text; a bare tag's value keeps its own quotes,
-  a tag inside quotes has none: `"FAILED"`. A bare tag is `script_tag(TAGS["NAME"])`, a
-  quoted one `tag_text(TAGS["NAME"])`. Their old scheduler filling it in changes nothing.
-  If they give no value, ask; never guess it.
-- **R7** A value worked out each time the Hive is built, such as the latest Partition a
-  table holds: a Run value, the value a function of theirs gives (file 17).
-- **R8** Only if the user asks for a Hivevar, `${hivevar:NAME}` left for their scheduler:
-  `hivevar("NAME", default="'2026-09-24'")`, imported.
-- **R9** Each table's kind is a Decision (file 13): `"kind": "history"` if each write keeps
-  the rows there, as PARTITION (dt = ...) or INSERT INTO; `"rebuilt"` if it replaces the
-  table; `"proposed"` accepts it.
+- **R1** Asked for Toolbox code: one Statement `s` as W1. Asked for tables: W2 writes a
+  file per table the Hive writes, in the user's Dev Database (DEV in admin/databases.py), and sends nothing.
+- **R2** By hand, keep the Hive's columns, names and order; each short table name (with AS);
+  a CTE's or subquery's name.
+- **R3** Hive reading a partitioned table whole: say so; `reads_all_partitions=True` only
+  if every day is wanted.
+- **R4** convert's other arguments, as asked: `files=["daily.hql"]` in place of HIVE;
+  `database="ops"`, of a source named bare, not a temporary one; `rename={"ops.jobs": "my_jobs"}`;
+  `staging={"ops.stage": "keep"}`, a file of its own.
+- **R5** Stopped by a file there: paste the OVERWRITE it prints over
+  `OVERWRITE = {}`, `"keep"` to leave a file.
+- **R6** Then the user answers each Decision line it prints, in the file:
+  `KIND`, `WRITE` (file 06), `COLUMN_1_NAME = "runs"`; then `project.check()`, then
+  `table.create(execute)`, `table.write(execute)`, file 08. A tag's value: `PERIOD_END = "'2026-09-24'"`, with the quotes; a tag inside
+  quotes, `"2026-09-24"`. No value given: ask.
+- **R7** A tag worked out each run, a Run value: above its line, a function of no arguments,
+  then `PERIOD_END = run_value(period_end)`. It returns `today()` (in a scheduler's
+  notebook, the day run for), or `latest_partition(job_events.dt, query)`; import what it uses.
+- **R8** Only if asked for a Hivevar, `${hivevar:NAME}`, which the scheduler fills in:
+  `PERIOD_END = hivevar("PERIOD_END", default="'2026-09-24'")`, imported.
+- **R9** By hand, a tag the user gives is `TAGS = {"NAME": "'2026-09-24'"}` above the
+  Statement: bare, `script_tag(TAGS["NAME"])`; in quotes, `tag_text(TAGS["NAME"])`.
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
-- project.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=False, staging=None)
-- project.load(name)
-- project.check(*, query=None)
-- compare_with_original(statement, original, *, query=None, partition=None, reads_all_partitions=False)
 - derived(name, statement)
 - AS(expression, name)
 - mapped(column, values, otherwise=None)
 - first_match(cases, otherwise=None)
 - if_else(condition, then, otherwise)
-- is_in(column, values)
-- count_rows(where=None, over=None)
-- count_distinct(column, where=None)
-- sum_of(column, where=None, adds_up=False, over=None)
-- fill_null(column, value)
 - hive_function(name, *args)
 - unchecked_column(text, **columns)
-- hive_settings(*names, sets=None)
 - script_tag(text)
 - tag_text(value, *, quoted=True)
+- run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
+- latest_partition(column, query=None)
 - hivevar(name, *, default)
+- onboarding.convert(name, hive=None, *, file=None, files=None, query=None, database='default', rename=None, overwrite=None, staging=None)
 
 ## Worked patterns
 
-### W1: a query with a short name, an IN list and a count
+### W1: Hive as Toolbox code
 
-`SELECT e.job_id, COUNT(*) AS events FROM ops.job_events e WHERE e.dt = '2026-09-24'
-AND e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
+`SELECT e.job_id, COUNT(*) AS events FROM ops.job_events e WHERE e.dt = '2026-09-24' AND
+e.event_type IN ('start', 'finish', 'retry', 'fail') GROUP BY e.job_id`
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, equals, is_in,
                               statement)
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 EVENT_TYPE_VALUES = ["start", "finish", "retry", "fail"]
 
@@ -141,22 +136,32 @@ s = statement(
 )
 ```
 
+### W2: Hive as a Saved table
+
+```python
+from sqlglot_composer import onboarding
+from warehouse import query
+
+OVERWRITE = {}
+HIVE = """SELECT job_id, COUNT(*) AS events FROM ops.job_events
+WHERE dt = '2026-09-24' GROUP BY job_id"""
+onboarding.convert("day_events", HIVE, query=query, overwrite=OVERWRITE)
+```
+
 ## Steps
 
-1. **Find.** Match each Hive part to a Patterns row. Then step 2.
-2. **Write.** Write each part's code, in the Hive's order, with the user's tables and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find.** Match each part to a Patterns row. Then step 2.
+2. **Write.** Code by hand in the Hive's order, or W2 with the user's names. Then step 3.
+3. **Check.** Tick each Self-check line; fix failures, reply as Output says.
 
 ## Output
 
-One ```python block building the Statement `s`, then a line naming each part kept as Hive.
+One ```python block, then a line naming each part kept as Hive, or each step left, as
+R6 lists them.
 
 ## Self-check
 
-- [ ] **C1** The columns are the Hive's: same names, same order; each short name kept.
-- [ ] **C2** Each Hive condition is there, none added; reads bounded as before.
-- [ ] **C3** No COUNT, CASE, WHEN or COALESCE is called as a Toolbox name.
-- [ ] **C4** Each Script tag the user gave is in TAGS, written above, a bare one's quotes
-  kept.
-- [ ] **C5** Each part kept as Hive is named after the code.
+- [ ] **C1** Columns are the Hive's, same names and order; short names kept.
+- [ ] **C2** Each Hive condition is there, none added.
+- [ ] **C3** No COUNT, CASE or COALESCE is a Toolbox name.
+- [ ] **C4** Each Script tag given is answered, quotes kept.

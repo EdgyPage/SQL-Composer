@@ -5,7 +5,7 @@ The two constants, TOOLBOX_VERSION and VERSION, are __init__.py's own.
 
 from __future__ import annotations
 
-from .calculations import (
+from .core.calculations import (
     Ordering,
     average_of,
     count_distinct,
@@ -22,7 +22,7 @@ from .calculations import (
     sum_of,
     week_start,
 )
-from .clauses import (
+from .core.clauses import (
     ANTI_JOIN,
     AS,
     CROSS_JOIN,
@@ -48,7 +48,7 @@ from .clauses import (
     statement,
 )
 from .comparisons import compare_hive, compare_with_original
-from .conditions import (
+from .core.conditions import (
     Condition,
     all_of,
     any_of,
@@ -68,12 +68,11 @@ from .conditions import (
     starts_with,
     today,
 )
-from .lineage import export_lineage
-from .project import database_settings
+from .lineage.graph import export_lineage
 from .python_steps import PythonStep, python_step
-from .refusals import GuardRefused, LoadRefused
-from .running import export_hive, run_execute, run_query, set_load_limits, show_hive, to_hive
-from .stacking import (
+from .core.refusals import GuardRefused, LoadRefused
+from .running import run_execute, run_query, set_load_limits, show_hive, to_hive
+from .core.stacking import (
     EXCEPT,
     INTERSECT,
     UNION,
@@ -84,32 +83,36 @@ from .stacking import (
     is_total,
     rollup,
 )
-from .tables import (
+from .core.tables import (
     Column,
-    Table,
     Verdict,
     all_columns,
     check_key,
     check_table_reference,
     create_table,
     first_look,
-    write_table_reference,
 )
 from .unchecked import (
     SessionSettings,
     UncheckedStatement,
     hive_settings,
-    seed_copy,
     set_admin_log,
     unchecked_column,
     unchecked_condition,
     unchecked_derived,
     unchecked_hive,
 )
-from .run_values import hive_date, hivevar, latest_partition, run_value, tag_text
-from .script_tags import script_tag
+from .core.run_values import (
+    hive_date,
+    hivevar,
+    run_value,
+    tag_text,
+)
+from .schedule import (as_day, as_of, days_between, earliest_partition, latest_partition,
+                       run_log, today_in)
+from .core.script_tags import script_tag
 from .upkeep import compute_statistics, explain, repair_partitions
-from .windows import (
+from .core.windows import (
     Window,
     dense_rank,
     first_value,
@@ -121,13 +124,24 @@ from .windows import (
     row_number,
     window,
 )
+from .project_databases import database_settings
+from .project import Project
+from .sql_builder.controls import SQLBuilder
+from .saved_tables import (SavedTable, Table, check_columns, script_tag_answers,
+                       script_tag_function)
 
 # Every public name, grouped by the file it lives in.
 __all__ = [
-    # tables.py
+    # project.py
+    "Project",
+    # saved_tables.py
     "Table",
+    "SavedTable",
+    "check_columns",
+    "script_tag_answers",
+    "script_tag_function",
+    # tables.py
     "Column",
-    "write_table_reference",
     "first_look",
     "check_key",
     "check_table_reference",
@@ -180,6 +194,9 @@ __all__ = [
     "between",
     "last_n_days",
     "today",
+    "today_in",
+    "days_between",
+    "as_of",
     "is_in",
     "is_not_in",
     "contains",
@@ -217,7 +234,6 @@ __all__ = [
     # running.py
     "to_hive",
     "show_hive",
-    "export_hive",
     "run_query",
     "run_execute",
     "set_load_limits",
@@ -231,7 +247,6 @@ __all__ = [
     "PythonStep",
     # unchecked.py
     "hive_settings",
-    "seed_copy",
     "unchecked_hive",
     "unchecked_column",
     "unchecked_condition",
@@ -245,13 +260,19 @@ __all__ = [
     "hive_date",
     "hivevar",
     "latest_partition",
+    "earliest_partition",
+    "as_day",
     "run_value",
     "tag_text",
-    # project.py
+    # project_databases.py
     "database_settings",
     # comparisons.py
     "compare_hive",
     "compare_with_original",
+    # schedule/
+    "run_log",
+    # sql_builder/controls.py
+    "SQLBuilder",
     # upkeep.py
     "repair_partitions",
     "compute_statistics",

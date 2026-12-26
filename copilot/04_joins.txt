@@ -1,11 +1,11 @@
-# Copilot file 04: joins (sqlglot Composer 8.10)
+# Copilot file 04: joins (sqlglot Composer 9.0)
 
-**Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+**Find the request in Patterns, copy the worked pattern it names with the user's names
+and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: combine rows of two or more tables.
-Load this file when the user asks for columns from several tables, rows with or without a
-match in another table, or a count of matches.
+Load this file when asked for columns from several tables, rows with or without a match in
+another table, or a count of matches.
 
 ## Patterns: when the user says X, do Y
 
@@ -19,7 +19,7 @@ match in another table, or a count of matches.
 | P6 | "every row of both" | FULL_JOIN | R5 |
 | P7 | "right join" | the tables swapped, LEFT_JOIN | R5 |
 | P8 | "every row with every row" | `CROSS_JOIN(other)` | R5 |
-| P9 | "the same table twice" | `o = AS(other, "o")` | R3 |
+| P9 | "the same table twice" | a second name, `AS` | R3 |
 | P10 | a total per value, then joined | a Derived table grouped first | W3 |
 | P11 | "the repeats are wanted" | `many_matches=True` | R7 |
 | P12 | "a LEFT_JOIN keeping only matches" | `keeps_only_matches=True` | R7 |
@@ -27,66 +27,68 @@ match in another table, or a count of matches.
 
 ## Terms
 
-- **Statement**: one Hive query, `statement(...)`; a **Condition**, a test on rows:
-  `equals(...)`.
-- `t`, `other`: two tables, as their Table references describe them: `job_runs`, `jobs`.
-- **Key**: the columns that tell one row from another, from the Table reference.
-- **Derived table**: a named Statement, `derived(...)`, read like a table.
+- **Statement**: one Hive query, `statement(...)`; **Condition**: a test on rows,
+  `equals(...)`; `t`, `other`: two tables, as `job_runs`, `jobs`.
+- **Key**: the columns that tell one row from another (`key=` in the table's file).
+- **Derived table**: a named Statement, `derived(...)`, read as a table.
 
 ## Rules
 
 - **R1** After FROM: `JOIN(other, ON=equals(other.job_id, t.job_id))`. ON= takes a
-  Condition; several, with `all_of(...)`.
-- **R2** Three or more tables: one JOIN after another, each ON= matching the table it brings
-  in to one already there, each partitioned one bounded (R4).
-- **R3** The same table twice, or two tables of one name: give one a second name,
-  `o = AS(other, "o")`, then `o.job_id`.
-- **R4** Each partitioned table needs its own bound with a value; `equals(other.dt, t.dt)`
-  matches rows but bounds nothing. FROM and JOIN: in WHERE,
+  Condition; several: `all_of(...)`.
+- **R2** Three or more tables: one JOIN each, its ON= matching a table already there; bound
+  each partitioned one (R4).
+- **R3** The same table twice, or two of one name: rename one, `o = AS(other, "o")`, then
+  `o.job_id`.
+- **R4** Each partitioned table gets its own bound (A5). FROM and JOIN: in WHERE,
   `WHERE(equals(t.dt, day), equals(other.dt, day))`. LEFT_JOIN, SEMI_JOIN, ANTI_JOIN: inside
   ON=, `ON=all_of(equals(other.job_id, t.job_id), equals(other.dt, day))`.
-- **R5** JOIN keeps rows matched in both; LEFT_JOIN every row of FROM's table, NULL where
-  `other` has none; SEMI_JOIN FROM's matched rows, each once, no column of `other`. There is
-  no RIGHT_JOIN. A JOIN with no ON= is refused.
-- **R6** A WHERE on a LEFT_JOIN's table is refused, as it drops the unmatched rows: put that
-  Condition in ON=. A count of matches after a LEFT_JOIN is `count_distinct(other.run_id)`,
-  0 for none, where `count_rows()` gives 1.
-- **R7** Join on the joined table's whole Key; on less, one row can match many and counts
-  come out too big: join a Derived table of one row per value (W3). Opt-outs only if asked.
+- **R5** JOIN keeps rows matched in both; LEFT_JOIN all of FROM's rows, NULL where
+  `other` has none; SEMI_JOIN FROM's matched rows once, no column of `other`. No RIGHT_JOIN;
+  a JOIN with no ON= is refused.
+- **R6** A WHERE on a LEFT_JOIN's table is refused (it drops unmatched rows): put it in
+  ON=. Count matches after one with `count_distinct(other.run_id)`, 0 for none;
+  `count_rows()` gives 1.
+- **R7** Join on the joined table's whole Key; on less, rows match many, counts run big: join a
+  Derived table of one row per value (W3).
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -104,28 +106,28 @@ match in another table, or a count of matches.
 
 ## Worked patterns
 
-### W1: each run of a day with its job's name
+### W1: each run of a day, with its job name
 
 ```python
 from sqlglot_composer import FROM, JOIN, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 s = statement(
-    SELECT(job_runs.run_id, jobs.job_name, job_runs.status),
+    SELECT(job_runs.run_id, jobs.job_name),
     FROM(job_runs),
     JOIN(jobs, ON=equals(jobs.job_id, job_runs.job_id)),
     WHERE(equals(job_runs.dt, "2026-09-24")),
 )
 ```
 
-### W2: every job, with its scheduler runs that day, 0 for none
+### W2: every job's scheduler runs that day, 0 for none
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, LEFT_JOIN, SELECT, all_of, count_distinct,
                               equals, statement)
-from references.ops__jobs import jobs
-from references.ops__scheduler_runs import scheduler_runs
+from tables.ops.jobs import jobs
+from tables.ops.scheduler_runs import scheduler_runs
 
 s = statement(
     SELECT(jobs.job_id, AS(count_distinct(scheduler_runs.run_id), "runs")),
@@ -136,13 +138,13 @@ s = statement(
 )
 ```
 
-### W3: each job's minutes, job_runs grouped to a row per job first
+### W3: each job's minutes, grouped per job first
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, JOIN, SELECT, WHERE, derived, equals,
                               statement, sum_of)
-from references.ops__job_runs import job_runs
-from references.ops__jobs import jobs
+from tables.ops.job_runs import job_runs
+from tables.ops.jobs import jobs
 
 per_job = derived("per_job", statement(
     SELECT(job_runs.job_id, AS(sum_of(job_runs.duration_mins), "minutes")),
@@ -159,19 +161,18 @@ s = statement(
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Find.** Match each part of the request to a Patterns row.
+2. **Copy.** Copy its pattern or rule with the user's names; import every name.
+3. **Check.** Tick the Self-check, fix failures, then reply as Output says.
 
 ## Output
 
-1. **Code**: one ```python block to paste into a notebook cell.
-2. **Notes**: a few plain sentences: what it gives, each opt-out and why.
+1. **Code**: one ```python block for a notebook cell.
+2. **Notes**: what it gives; each opt-out and why.
 
 ## Self-check
 
-- [ ] **C1** Every join but CROSS_JOIN has ON=, on the joined table's Key where it can.
-- [ ] **C2** Every partitioned table, joined or not, has a bound with a value (R4).
+- [ ] **C1** Every join but CROSS_JOIN has ON=, on the joined table's Key.
+- [ ] **C2** Every partitioned table has a bound with a value (R4).
 - [ ] **C3** No WHERE tests a LEFT_JOIN's table; a count after one is `count_distinct`.
 - [ ] **C4** Each opt-out is one the user asked for.

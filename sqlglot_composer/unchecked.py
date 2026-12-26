@@ -7,16 +7,15 @@ Unchecked statement. Smaller pieces of Hive written by hand sit inside a Stateme
 unchecked_column(...) and unchecked_condition(...) stand for one Column or one Condition, and
 unchecked_derived(...) for a Derived table. Each run of an Unchecked statement, of a Statement
 holding one of those pieces, and of an Admin statement, adds an entry to the Admin log, a
-Markdown file set_admin_log can move; inside a Project, it is the Project's admin/admin_log.md,
-which logs its Project actions too.
+Markdown file set_admin_log can move; inside a Project, the one log is its admin/log.csv, with a
+line for each Statement sent, whatever it is, and each Project action.
 """
 
 from __future__ import annotations
 
+import ast
 import csv
 import datetime
-import json
-import math
 import os
 import re
 import string
@@ -24,27 +23,31 @@ from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 
-from . import kinds
-from .conditions import Condition
-from .keys import Found, Keys
-from .refusals import callers_frame, refuse, warn_at_callers_line
-from .run_values import last_hivevar_values
-from .shared import HIVE_VARIABLE, day_written, in_words, python_literal, split_table_name
-from .tables import Column, Table, UncheckedSelect, literal, python_text, type_family
-from .trees import SIMPLE_NAME, Node
-from .writing import (
+from .core import kinds
+from .core.conditions import Condition
+from .core.keys import Found, Keys
+from .core.refusals import callers_frame, refuse, warn_at_callers_line
+from .core.run_values import last_hivevar_values
+from .sql_builder.core.shared import (
+    HIVE_VARIABLE, QUOTED_OR_COMMENT, in_words, python_literal,
+)
+from .core.tables import Column, Table, UncheckedSelect, python_text
+from .sql_builder.core.trees import SIMPLE_NAME, Node
+from .sql_builder.core.writing import (
     ExpressionFacts,
     SelectFacts,
-    hive_text,
+    pieces_without_their_brackets,
     read_unchecked_expression,
     read_unchecked_select,
+    tables_in_query,
     with_placeholders,
 )
-
-# A time as the logs and a Project's files show it, such as 2026-10-22 09:30:00, and as a
-# file's name holds it, such as 20261022-093000.
-TIME_SHOWN = "%Y-%m-%d %H:%M:%S"
-TIME_IN_A_NAME = "%Y%m%d-%H%M%S"
+from .project_files import (  # noqa: F401 - TIME_IN_A_NAME is read from here too
+    TIME_IN_A_NAME, TIME_SHOWN, project_folder, project_log,
+)
+from .project_log import (
+    LoggedSend, enclosing_project_folder, tables_given_rows, what_it_does,
+)
 
 
 # --- Session settings ------------------------------------------------------------------------
@@ -374,8 +377,7 @@ def unchecked_hive(text: str) -> UncheckedStatement:
     ops.jobs AS jobs, for after FROM or JOIN; DESCRIBE and SHOW PARTITIONS take the name
     alone, ops.jobs, which you write yourself. A column's is jobs.job_id, not ops.jobs.job_id:
     Hive names a column by its table's name after AS, and refuses a three-part name in a
-    SELECT. In a Project, from references import ops gives the table as ops.jobs and the
-    column as ops.jobs.job_id, whose texts are the same. A table alone on a cell's last line
+    SELECT. A table alone on a cell's last line
     shows its repr instead, its name and its columns. Below, jobs is the Example database's:
 
     >>> by_hand = unchecked_hive(f"SELECT {jobs.job_id}, {jobs.job_name} FROM {jobs}")
@@ -409,122 +411,6 @@ def unchecked_hive(text: str) -> UncheckedStatement:
     return UncheckedStatement(written)
 
 
-def seed_copy(table: Table, original: str,
-              limits: dict[str, object] | None = None) -> UncheckedStatement:
-    """A converted table's Seed: its original's rows, copied in once, by Partition.
-
-    >>> runs = job_runs
-    >>> text = show_hive(seed_copy(runs, "mart.job_runs", {"dt": {"from": "2026-09-24"}}))
-    -- Unchecked statement, written by hand: no Guard, Warning or Load limit looked inside
-    INSERT OVERWRITE TABLE ops.job_runs PARTITION (dt) SELECT * FROM mart.job_runs WHERE dt >= '2026-09-24';
-
-    A Conversion writes it as a table's seed(), for a table whose write reads its own table,
-    as an incremental INSERT does: its copy starts empty, so its first write would start from
-    nothing. `limits` is the table's SEED, in its Table reference, which the decisions cell
-    answers under "seed": by partition column, a date, that day or later, as above, or any
-    other value, that value alone; a range, {"from": ..., "to": ...}, either end left out as
-    you like; or a list, those values alone, as {"region": ["US", "CA"]}. A value may be a Run value's function, called each
-    time seed() is built. A partition column it leaves out is copied whole, and with no limits
-    every Partition is. Each value is written as the column's type in the Table reference
-    says: text and dates in quotes, numbers as they are. It refuses a column that isn't one of
-    the table's partition columns, and a value that doesn't fit its column's type.
-    """  # noqa: E501 - its example's Hive is one line
-    call = f"seed_copy({python_text(table)}, ...)"
-    partitions = table._partitioned_by
-    partition = f" PARTITION ({', '.join(partitions)})" if partitions else ""
-    conditions = []
-    for column, limit in (limits or {}).items():
-        if column not in partitions:
-            refuse(
-                what=f"{call}: {column} isn't a partition column of {table._name}"
-                + (f"; its partition columns are {', '.join(partitions)}." if partitions
-                   else ", which has none."),
-                why="A seed is limited by Partition alone: a limit on another column would "
-                "still read every Partition, which is what it saves you.",
-                fix=f"Name one of {table._name}'s partition columns in its seed limits, or "
-                "take the limit out.",
-                error=ValueError,
-            )
-        conditions += _seed_conditions(call, column, table._columns.get(column), limit)
-    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    return UncheckedStatement(
-        f"INSERT OVERWRITE TABLE {table._name}{partition} SELECT * FROM {original}{where}")
-
-
-def _seed_conditions(call: str, column: str, hive_type: str | None,
-                     limit: object) -> list[str]:
-    """The conditions of one partition column's seed limit: a date, >=, that day or later;
-    any other value, =, that value alone; a range, >= and <=; or a list, IN."""
-    if isinstance(limit, dict):
-        unknown = set(limit) - {"from", "to"}
-        if unknown or not limit:
-            refuse(
-                what=f"{call}: {column}'s limit {limit!r} isn't a range.",
-                why='A range is {"from": ..., "to": ...}, either end left out as you like.',
-                fix='Write it as {"from": "2026-01-01"} or {"from": ..., "to": ...}.',
-                error=ValueError,
-            )
-        found = []
-        if "from" in limit:
-            found.append(f"{column} >= {_seed_value(call, column, hive_type, limit['from'])}")
-        if "to" in limit:
-            found.append(f"{column} <= {_seed_value(call, column, hive_type, limit['to'])}")
-        return found
-    if isinstance(limit, (list, tuple)):
-        if not limit:
-            refuse(
-                what=f"{call}: {column}'s limit is an empty list.",
-                why="A list limits the seed to those values alone, so an empty one would copy "
-                "nothing, and Hive refuses IN ().",
-                fix=f"Name the values to copy, such as {{{column!r}: [\"US\", \"CA\"]}}, or "
-                "take the limit out to copy every one.",
-                error=ValueError,
-            )
-        values = ", ".join(_seed_value(call, column, hive_type, each) for each in limit)
-        return [f"{column} IN ({values})"]
-    # A Run value's function is called once, so the day it gives is the one compared.
-    value = limit() if callable(limit) else limit
-    compared = ">=" if is_a_day(value) else "="
-    return [f"{column} {compared} {_seed_value(call, column, hive_type, value)}"]
-
-
-def is_a_day(value: object) -> bool:
-    """Whether one value of a seed limit, a Run value's function already called, is a date,
-    which a Seed loads from on, that day or later: a datetime.date, or text that writes a day,
-    as 2026-09-24 or 20260924 does. Any other value, a number such as 20260924 too, is loaded
-    alone."""
-    if isinstance(value, datetime.date):
-        return True
-    return isinstance(value, str) and day_written(value.strip()) is not None
-
-
-def _seed_value(call: str, column: str, hive_type: str | None, value: object) -> str:
-    """One value of a seed limit, written as its column's type says: a number as it is, text
-    and dates in quotes; a Run value's function called first."""
-    if callable(value):
-        value = value()
-    family = type_family(hive_type)
-    if family == "number":
-        if isinstance(value, str) and re.fullmatch(r"-?\d+(\.\d+)?", value.strip()):
-            return value.strip()
-        if isinstance(value, int) and not isinstance(value, bool):
-            return repr(value)
-        if isinstance(value, float) and math.isfinite(value):
-            return repr(value)
-    elif isinstance(value, datetime.date):
-        return hive_text(literal(value.isoformat(), call=call))
-    elif isinstance(value, (str, int)) and not isinstance(value, bool):
-        return hive_text(literal(str(value), call=call))
-    refuse(
-        what=f"{call}: {column}'s limit {value!r} doesn't fit its type, {hive_type}.",
-        why="Each value of a seed limit is compared with the partition column, so it is "
-        "written as that column's type.",
-        fix=f"Give {column} a {family or 'text'} value, such as "
-        + ("400." if family == "number" else '"2026-01-01".'),
-        error=ValueError,
-    )
-
-
 def unchecked_text(unchecked: UncheckedStatement) -> str:
     """What show_hive prints for an Unchecked statement: a comment marking it, then its Hive."""
     last_line = _strings_blanked(unchecked._text).splitlines()[-1]
@@ -537,10 +423,10 @@ def _strings_blanked(text: str) -> str:
     """The text with each string and name in quotes blanked out, and its comments kept, so a
     -- inside quotes isn't taken for a comment."""
     def blank(found: re.Match[str]) -> str:
-        if found.group().startswith("--"):
+        if found["comment"] is not None:
             return found.group()
         return "''"
-    return SAID.sub(blank, text)
+    return QUOTED_OR_COMMENT.sub(blank, text)
 
 
 # The comment show_hive heads an Unchecked statement with, in a dry run too.
@@ -548,45 +434,34 @@ UNCHECKED_MARK = ("-- Unchecked statement, written by hand: no Guard, Warning or
                   "looked inside")
 
 
-# A string in quotes, a name in backticks, or a comment: what Hive text says, as opposed to
-# what it does. Whichever starts first wins, as when Hive reads it.
-SAID = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`]|``)*`|--[^\n]*""")
-
-
-def _what_it_does(text: str) -> str:
-    """The text in capitals with its strings and comments blanked out, and names in backticks
-    kept without them, so a keyword is found only where it is one."""
-    def blank(found: re.Match[str]) -> str:
-        piece = found.group()
-        if piece.startswith("`"):
-            return piece[1:-1].replace("``", "`")
-        if piece.startswith("--"):
-            return ""
-        return "''"
-    return SAID.sub(blank, text).upper()
-
-
 # The admin function that does each job, as the note writes its call, and what the text that
-# does it by hand starts with, after ALTER TABLE <name>.
+# does it by hand holds after ALTER TABLE <name>. Renaming a table or a Partition has none.
 _ALTERED_BY = (
     (r"\bDROP\s+(IF\s+EXISTS\s+)?PARTITION\b", "admin.drop_partitions(t, where=...)"),
+    (r"\bADD\s+(IF\s+NOT\s+EXISTS\s+)?PARTITION\b",
+     "admin.add_partitions(t, where=..., location=...)"),
     (r"\bADD\s+COLUMNS\b", "admin.add_columns(t, query=...)"),
+    (r"\bCHANGE\b", "admin.change_column(t, column, name=..., type=...)"),
     (r"\bSET\s+TBLPROPERTIES\b", "admin.set_properties(t)"),
-    (r"\bSET\s+LOCATION\b", "admin.move_to_own_folder(t, query=...)"),
+    (r"\bSET\s+LOCATION\b", "admin.set_location(t)"),
 )
+
+
+# An ALTER of one Partition's own folder or column, which no admin function does.
+_A_PARTITIONS_OWN = r"\bPARTITION\s*\(.*\b(SET\s+LOCATION|CHANGE)\b"
 
 
 def _note_a_change(text: str) -> None:
     """Note, at the user's line, text that drops, alters or truncates, naming the admin
     function that does that job checked, where one does."""
-    note = _change_note(_what_it_does(text))
+    note = _change_note(what_it_does(text))
     if note is not None:
         warn_at_callers_line(note, UncheckedNote)
 
 
 def _change_note(does: str) -> str | None:
     """The note for text that drops, alters or truncates, None for any other. `does` is the
-    text as _what_it_does gives it."""
+    text as what_it_does gives it."""
     words = re.findall(r"[A-Z_]+", does) + ["", ""]
     command, then = words[0], words[1]
     if command == "TRUNCATE":
@@ -616,8 +491,10 @@ def _change_note(does: str) -> str | None:
 
 
 def _admin_call_altering(does: str) -> str | None:
-    """The admin function's call that does the ALTER TABLE job of `does`, None where no admin
-    function does it."""
+    """The call of the admin function that does the ALTER TABLE job of `does`, None where none
+    does it."""
+    if re.search(_A_PARTITIONS_OWN, does):
+        return None
     for pattern, call in _ALTERED_BY:
         if re.search(pattern, does):
             return call
@@ -660,6 +537,13 @@ def unchecked_column(text: str, /, **columns: Column) -> Column:
     "regexp_extract({job_name}, '[a-z]{{2}}', 0)". A column passed as a calculation, such as
     job_runs.duration_mins + 1, is put in round brackets.
 
+    Hive reads the text with whatever stands beside it, so write round brackets round text with
+    an operator in it, such as DIV or +, before you calculate with it. Without them, the 15 *
+    below would be multiplied first:
+
+    >>> 15 * unchecked_column("({minutes} DIV 15)", minutes=job_runs.duration_mins)
+    15 * (job_runs.duration_mins DIV 15)
+
     A Hive variable, such as ${hivevar:bucket_mins}, is Hive, never a placeholder: it is
     written as it is, for Hive to fill in from a SET line sent first, as
     run_execute(hive_settings(...), execute) sends one (help(hive_settings)).
@@ -667,8 +551,7 @@ def unchecked_column(text: str, /, **columns: Column) -> Column:
     >>> unchecked_column("{minutes} DIV ${hivevar:bucket_mins}", minutes=job_runs.duration_mins)
     job_runs.duration_mins DIV ${hivevar:bucket_mins}
 
-    Written with its braces doubled, ${{hivevar:bucket_mins}}, as a Conversion before 8.4
-    wrote it, it gives the same Hive.
+    You needn't double its braces: ${{hivevar:bucket_mins}} gives the same Hive.
 
     It gives back a Column, used like any other: give it a name with AS. For a condition, in
     WHERE, HAVING or ON=, use unchecked_condition(...). Text that adds rows up, such as
@@ -725,6 +608,14 @@ def unchecked_condition(text: str, /, **columns: Column) -> Condition:
     condition it can run, such as unchecked_condition("{job_name} LIKE '%sync'",
     job_name=jobs.job_name), runs on it as on Hive.
 
+    Write round brackets round text with an OR in it. Beside another condition, as in a WHERE
+    with the day, Hive joins the AND first, so without them every day's rows of the second half
+    would come back:
+
+    >>> unchecked_condition("({status} RLIKE '^FAIL' OR {minutes} > 60)",
+    ...                     status=job_runs.status, minutes=job_runs.duration_mins)
+    (job_runs.status RLIKE '^FAIL' OR job_runs.duration_mins > 60)
+
     It gives back a Condition, for WHERE, HAVING or ON=, and for all_of(...) and any_of(...).
     Its text is written as unchecked_column's is: each column it reads as a placeholder in
     braces, such as {status}, with the column itself passed by that name, a brace you mean
@@ -777,6 +668,21 @@ def _unchecked_tree(call: str, text: object, columns: dict[str, object]) -> Node
     passed = "".join(f", {name}={python_text(columns[name])}" for name in names)
     tree.meta["call"] = f"{call}({python_text(written)}{passed})"
     return tree
+
+
+def missing_brackets(tree: Node) -> list[str]:
+    """What project.check() says of each Unchecked expression in a Statement's tree that needs
+    brackets round its text, as Hive reads the operator at its top with what stands beside it:
+    the Hive that is sent, and where the brackets go."""
+    found = []
+    for piece, sent in pieces_without_their_brackets(tree):
+        call = ast.parse(piece.meta["call"], mode="eval").body
+        bracketed = python_literal(f"({call.args[0].value})")
+        found.append(f"its {call.func.id}(...) has no brackets round its text, so Hive reads "
+                     f"it with what stands beside it. It is sent as {sent}. If that isn't what "
+                     f"you mean, write the brackets in the text, {bracketed}. If it is, write "
+                     "all of it as one Unchecked piece")
+    return list(dict.fromkeys(found))
 
 
 # A call of each function that takes Hive written by hand, for a refusal's fix to show: each
@@ -1044,12 +950,23 @@ def unchecked_derived(name: str, text: str, columns: dict[str, str | None],
     _check_declared_key(name, key, columns)
     facts = read_unchecked_select(written)
     _check_select(name, written, facts, columns)
-    table = Table(name, columns=columns)
+    table = Table(name, columns=_columns_hive_gives(columns, facts.names_in_hive))
     table._statement = UncheckedSelect(written, facts.tables)
     if key:
         table._key = list(key)
     table._keys = _declared_keys(key)
     return table
+
+
+def _columns_hive_gives(columns: dict[str, str | None], names_in_hive: list[str] | None
+                        ) -> dict[str, str | None]:
+    """The columns declared, or, where Hive doesn't give one, as a CAST declared by the column
+    it reads, those Hive gives: a read of the one declared is then refused, naming them."""
+    declared = {column.lower(): kind for column, kind in columns.items()}
+    given = [name.lower() for name in names_in_hive or []]
+    if names_in_hive is None or declared.keys() <= set(given):
+        return columns
+    return {name: declared.get(name.lower()) for name in names_in_hive}
 
 
 def _check_derived_name(name: object) -> None:
@@ -1123,13 +1040,17 @@ def _check_select(name: str, text: str, facts: SelectFacts,
             error=ValueError,
         )
     declared = [str(column) for column in columns]
-    # None where sqlglot can't tell the SELECT's columns. Hive's names ignore case.
-    if facts.outputs is not None:
-        given = {column.lower() for column in facts.outputs}
-        if given != {column.lower() for column in declared}:
+    # None where a * hides the SELECT's columns. Hive's names ignore case.
+    if facts.outputs is not None and facts.names_in_hive is not None:
+        names = {column.lower() for column in declared}
+        # The names sqlglot tells were asked for before Toolbox 9, and a file that declares
+        # them runs while its Statement reads only columns Hive does give.
+        if (names != {column.lower() for column in facts.names_in_hive}
+                and names != {column.lower() for column in facts.outputs}):
             refuse(
                 what=f"unchecked_derived({name!r}, ...) declares the columns "
-                f"{', '.join(declared)}, and its SELECT gives {', '.join(facts.outputs)}.",
+                f"{', '.join(declared)}, and its SELECT gives "
+                f"{', '.join(facts.names_in_hive)}.",
                 why="A Statement reads the columns declared, which the warehouse would look "
                 "for in the SELECT's rows.",
                 fix="Declare each column the SELECT gives, under the name it gives it.",
@@ -1141,16 +1062,20 @@ def _check_select(name: str, text: str, facts: SelectFacts,
 # --- The Admin log ---------------------------------------------------------------------------
 
 # Where the Admin log is written: set by set_admin_log, None for the usual place, admin_log.md
-# beside the script or notebook that runs, or in a Project, its admin/admin_log.md.
+# beside the script or notebook that runs, or in a Project from before 9, its
+# admin/admin_log.md. A Project of 9 logs in its admin/log.csv, whatever this holds.
 _admin_log = {"path": None}
 
 
 def set_admin_log(path: str | Path | None = None) -> Path | None:
-    """Set where the Admin log is written, such as "logs/admin_log.md".
+    """Set where the Admin log goes outside a Project, such as "logs/admin_log.md".
 
     >>> set_admin_log("logs/admin_log.md").name
     'admin_log.md'
     >>> set_admin_log()  # back to the usual place
+
+    In a Project, a path you give here changes nothing: the log is always its admin/log.csv,
+    which gets a line for every Statement sent. What follows is for anywhere else.
 
     The Admin log is a Markdown file the Toolbox adds an entry to each time run_query or
     run_execute sends an Unchecked statement, an Admin statement, or a Statement holding an
@@ -1160,9 +1085,8 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
     only ever adds to the file. Its Unchecked statements and Unchecked pieces are the list of
     what the Toolbox should learn to write next.
 
-    Left unset, the log is admin_log.md beside the script or notebook that sends it, or
-    inside a Project the Project's admin/admin_log.md (help(project)). A path you give that
-    isn't absolute, such as "logs/admin_log.md", starts from the folder of the
+    Left unset, the log is admin_log.md beside the script or notebook that sends it. A path
+    you give that isn't absolute, such as "logs/admin_log.md", starts from the folder of the
     script or notebook that calls set_admin_log. Call it at the top of each notebook or
     pipeline: a restarted kernel forgets it. It returns the path now in force, or None for the
     default.
@@ -1176,7 +1100,7 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It takes the path of the Markdown file the Admin log is written to.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/admin_log.md.",
+            "its admin/log.csv.",
         )
     if Path(path).suffix.lower() != ".md":
         refuse(
@@ -1185,12 +1109,12 @@ def set_admin_log(path: str | Path | None = None) -> Path | None:
             why="It is written as Markdown, which reads as plain text and shows as a page.",
             fix='Write it like set_admin_log("admin_log.md"), or call set_admin_log() for '
             "the usual place: admin_log.md beside your script or notebook, or in a Project, "
-            "its admin/admin_log.md.",
+            "its admin/log.csv.",
             error=ValueError,
         )
     path = Path(path)
     if not path.is_absolute():
-        from .lineage import caller_folder, calling_file  # lineage.py imports this file
+        from .lineage.graph import caller_folder, calling_file  # lineage.py imports this file
 
         path = caller_folder(calling_file(callers_frame())) / path
     _admin_log["path"] = path
@@ -1224,12 +1148,56 @@ def unchecked_call(unchecked: UncheckedStatement) -> str:
 SENT = Path("admin") / "sent.csv"
 
 
+class _BareSend(LoggedSend):
+    """A send no table's own call makes: each line's table is the one its Hive names."""
+
+    def __init__(self, root: Path, send: Callable[[str], object]) -> None:
+        super().__init__(root, "", send)
+
+    def __call__(self, hive: str) -> object:
+        self.table = _table_it_is_for(hive)
+        return super().__call__(hive)
+
+
+def logged_in_its_project(send: Callable[[str], object]) -> Callable[[str], object]:
+    """Your query or execute, `send`, adding a line to admin/log.csv for each Statement it
+    sends, when the script or notebook that calls the Toolbox, or the folder Python is working
+    in, is in a Project of 9; `send` itself anywhere else, or when a table's own call logs it
+    already."""
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
+
+    if isinstance(send, LoggedSend):
+        return send
+    root = (enclosing_project_folder(caller_folder(calling_file(callers_frame())))
+            or enclosing_project_folder(Path.cwd()))
+    if root is None:
+        return send
+    return _BareSend(root, send)
+
+
+def _table_it_is_for(hive: str) -> str:
+    """The table a line of admin/log.csv is about: the first whose rows the Hive writes, or
+    else the first it changes, or else the first it reads; "" when it names none, as a SET
+    line does."""
+    given_rows = tables_given_rows(hive)
+    if given_rows:
+        return given_rows[0]  # found by its words alone: an INSERT of many rows is long to read
+    named = tables_read_and_written(hive)
+    changed = [name for name, does in named if does == "writes"]
+    in_order = [*changed, *(name for name, _ in named)]
+    return in_order[0] if in_order else ""
+
+
 def logged_run(kind: str, call: str, hive: str,
                warehouse_call: Callable[[str], object]) -> object:
     """Send `hive`, then add its entry to the Admin log: worked, or failed with its error,
     which is raised again once the entry is written. `kind` is "Unchecked statement",
     "Admin statement", or a Statement with an Unchecked expression or derived table, as
     "Statement with an Unchecked expression"."""
+    # In a Project of 9 the send writes to the Project's one log itself.
+    warehouse_call = logged_in_its_project(warehouse_call)
+    if isinstance(warehouse_call, LoggedSend):
+        return warehouse_call(hive)
     frame = callers_frame()
     try:
         result = warehouse_call(hive)
@@ -1243,8 +1211,7 @@ def logged_run(kind: str, call: str, hive: str,
 
 def _append(kind: str, call: str, hive: str, frame: FrameType, result: str) -> None:
     """Add one entry to the end of the Admin log, writing its heading first if it is new."""
-    from .lineage import caller_folder, calling_file  # it imports this file
-    from .project import project_folder, project_log  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
 
     caller = calling_file(frame)
     # The Project the script is in, or else the one Python is working in.
@@ -1269,8 +1236,7 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
     such as "write", the tables it writes, and the script that sent it. A Workflow reads it to
     know a step that sends is done. Outside a Project, or in one with no admin/sent.csv, it does
     nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
-    from .project import project_folder  # it imports this file
+    from .lineage.graph import caller_folder, calling_file  # it imports this file
 
     caller = calling_file(frame)
     project = project_folder(caller_folder(caller))
@@ -1285,68 +1251,9 @@ def record_sent(kind: str, hive: str, frame: FrameType) -> None:
             [now().strftime(TIME_SHOWN), kind, ";".join(written), script])
 
 
-# Beside a converted table's compare, in its Table folder's conversion/: what each Run value
-# gave when the table was last written (Toolbox 8.10, ticket 03).
-RUN_VALUES_WRITTEN = "run_values.json"
-
-
-def record_run_values(hive: str, given: dict[str, object], frame: FrameType) -> None:
-    """Record what each Run value gave, `given`, by its function, as a write was built, in
-    conversion/run_values.json of each converted table of the Dev Database `hive` writes,
-    over what an earlier write recorded for the same function: so its compare fills a query
-    alone with the value the table was written with. Outside a Project, or for a table with
-    no conversion/, or a prod copy, which is never compared, it does nothing."""
-    from .lineage import caller_folder, calling_file  # it imports this file
-    from .project import project_folder  # it imports this file
-    from .project_files import table_stem  # it imports this file
-    from .workflows import database_name  # it imports this file
-
-    project = project_folder(caller_folder(calling_file(frame))) or project_folder(Path.cwd())
-    values = {function: _value_as_json(value) for function, value in given.items()
-              if isinstance(value, (datetime.date, int, float, str))}
-    if project is None or not values:
-        return
-    dev = database_name(project, "DEV")
-    for name, does in tables_read_and_written(hive):
-        folder = project / "tables" / table_stem(name) / "conversion"
-        if does == "writes" and split_table_name(name)[0] == dev and folder.is_dir():
-            kept = {**run_values_written(folder), **values}
-            (folder / RUN_VALUES_WRITTEN).write_text(json.dumps(kept, indent=1, sort_keys=True),
-                                                     encoding="utf-8")
-
-
-def run_values_written(folder: Path) -> dict[str, object]:
-    """What each Run value gave when the table whose conversion/ is `folder` was last written,
-    by its function, as record_run_values recorded it: none when nothing was recorded."""
-    path = folder / RUN_VALUES_WRITTEN
-    if not path.is_file():
-        return {}
-    kept = json.loads(path.read_text(encoding="utf-8"))
-    return {function: _value_from_json(value) for function, value in kept.items()}
-
-
-def _value_as_json(value: datetime.date | int | float | str) -> object:
-    """A Run value's value as run_values.json keeps it: a date or a time by its ISO text, in a
-    dict naming which; any other as it is."""
-    if isinstance(value, datetime.datetime):
-        return {"datetime": value.isoformat()}
-    if isinstance(value, datetime.date):
-        return {"date": value.isoformat()}
-    return value
-
-
-def _value_from_json(value: object) -> object:
-    """A Run value's value as run_values.json keeps it, read back."""
-    if isinstance(value, dict) and "datetime" in value:
-        return datetime.datetime.fromisoformat(value["datetime"])
-    if isinstance(value, dict):
-        return datetime.date.fromisoformat(value["date"])
-    return value
-
-
 def script_line(caller: Path | None) -> str:
     """An entry's Script line: the script or notebook that ran, and its git commit."""
-    from .lineage import caller_folder, scripts_commit  # it imports this file
+    from .lineage.graph import caller_folder, scripts_commit  # it imports this file
 
     script = caller.name if caller is not None else "a notebook"
     return f"- Script: {script}, at commit {scripts_commit(caller_folder(caller))}"
@@ -1380,12 +1287,31 @@ def now() -> datetime.datetime:
     return datetime.datetime.now()
 
 
-# The words after which Hive text names a table: FROM and JOIN read one; INSERT, and ALTER,
-# CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or change one.
+# The words after which Hive text names a table, where sqlglot doesn't tell them: FROM and JOIN
+# read one; INSERT, and ALTER, CREATE, DROP, TRUNCATE, MSCK REPAIR or ANALYZE TABLE, write or
+# change one.
 _READS = re.compile(r"\b(?:FROM|JOIN)\s+([\w.]+)")
-_WRITES = re.compile(r"\b(?:INSERT\s+(?:OVERWRITE|INTO)(?:\s+TABLE)?"
+_WRITES = re.compile(r"\b(?:INSERT\s+(?P<insert>OVERWRITE|INTO)(?:\s+TABLE)?"
                      r"|(?:ALTER|CREATE(?:\s+EXTERNAL)?|DROP|TRUNCATE|MSCK\s+REPAIR|ANALYZE)"
-                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+([\w.]+)")
+                     r"\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+(?P<table>[\w.]+)")
+
+
+def tables_appended_to(hive: str) -> list[str]:
+    """The tables an Unchecked statement's INSERT INTO adds rows to, in order."""
+    return [match["table"].lower() for match in _WRITES.finditer(what_it_does(hive))
+            if match["insert"] == "INTO"]
+
+
+def is_a_drop_or_truncate(hive: str) -> bool:
+    """Whether Hive text drops a table or empties it: DROP TABLE or TRUNCATE TABLE."""
+    return re.match(r"\s*(?:DROP|TRUNCATE)\s+TABLE\b", what_it_does(hive)) is not None
+
+
+def tables_changed_in_place(hive: str) -> list[str]:
+    """The table some of whose rows a DELETE FROM or an UPDATE takes out or changes, in a list;
+    [] for any other Hive text. It fills no table, so tables_read_and_written gives no write."""
+    found = re.match(r"\s*(?:DELETE\s+FROM|UPDATE)\s+([\w.]+)", what_it_does(hive))
+    return [found[1].lower()] if found else []
 
 
 def tables_named(hive: str) -> list[str]:
@@ -1393,14 +1319,37 @@ def tables_named(hive: str) -> list[str]:
     return list(dict.fromkeys(name for name, _ in tables_read_and_written(hive)))
 
 
-def tables_read_and_written(hive: str) -> list[tuple[str, str]]:
-    """Each table Hive text names, as (name, "reads" or "writes"), in order, found by the
-    words before it, in small letters, as Hive keeps a table's name. A name given to a
-    Derived table by WITH name AS (...) is left out, since it isn't a table."""
-    does = _what_it_does(hive)
+def tables_read_and_written(hive: str, *, as_before_9: bool = False) -> list[tuple[str, str]]:
+    """Each table Hive text names, as (name, "reads" or "writes"), in order, in small letters,
+    as Hive keeps a table's name: a query's as sqlglot reads it, and any other text's found by
+    the words before it. A name given to a Derived table by WITH name AS (...) is left out,
+    since it isn't a table.
+
+    A query's read of the table it writes is told only where the words tell both, as they do of
+    INSERT OVERWRITE TABLE a ... FROM a. What reads the table it writes waits on every other
+    write of that table (graph.in_order), so a read after a comma, or a MERGE's, would turn
+    round two writes given in the right order, or stop the run as a loop.
+
+    `as_before_9` finds a query's tables by the words too, as 8.10 did, for a run made before 9
+    (ADR 0022)."""
+    by_words = _tables_by_words(hive)
+    if as_before_9:
+        return by_words
+    in_query = tables_in_query(hive)
+    if in_query is None:
+        return by_words
+    left_out = {(name, "reads") for name, does in in_query if does == "writes"
+                and not {(name, "reads"), (name, "writes")} <= set(by_words)}
+    return [table for table in in_query if table not in left_out]
+
+
+def _tables_by_words(hive: str) -> list[tuple[str, str]]:
+    """Each table Hive text names, as tables_read_and_written gives them, found by the words
+    before it."""
+    does = what_it_does(hive)
     derived = set(re.findall(r"(?:\bWITH|,)\s*(\w+)\s+AS\s*\(", does))
     found = [(match.start(), match.group(1), "reads") for match in _READS.finditer(does)]
-    found += [(match.start(), match.group(1), "writes") for match in _WRITES.finditer(does)]
+    found += [(match.start(), match["table"], "writes") for match in _WRITES.finditer(does)]
     return [(name.lower(), how) for _, name, how in sorted(found) if name not in derived]
 
 

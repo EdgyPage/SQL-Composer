@@ -1,4 +1,4 @@
-# Copilot file 23: whole-column totals and Total Rows into Hive (sqlglot Composer 8.10)
+# Copilot file 23: whole-column totals and Total Rows into Hive (sqlglot Composer 9.0)
 
 **Use this file as reference while you follow file 15's steps: find each whole-column total
 and Total Row in Patterns, then write the Hive its rule gives.**
@@ -24,16 +24,23 @@ column such as SUM(t[v]), with file 15 (the steps, the map and the reply), file 
 
 ## Rules: a whole column, and the Total Row
 
-- **T1** SUM(t[v]), AVERAGE, COUNT, COUNTA, MIN, MAX in a formula column: `SUM(v) OVER ()`
-  and so on, COUNTA as COUNT(v); STDEV.S: STDDEV_SAMP; VAR.S: VAR_SAMP; SUMPRODUCT(t[a],
-  t[b]): `SUM(a * b) OVER ()`. Another Table's column: CROSS JOIN its total. COUNT, or T2's
-  102, of a text column: refused, as Excel's counts numbers.
+- **T1** SUM(t[v]) in a formula column: `SUM(v) OVER ()`, a product of columns t[a], t[b]:
+  `SUM(a * b) OVER ()`, and so on, each function by its Hive:
+  AVERAGE AVG, COUNT and COUNTA COUNT, MAX MAX, MIN MIN, STDEV.S STDDEV_SAMP, SUM SUM, VAR.S
+  VAR_SAMP; of a product, SUMPRODUCT.
+  Another Table's column: CROSS JOIN its total. COUNT, or T2's
+  102, of a text column: refused, as Excel's counts numbers. COUNT, MIN or MAX of a formula
+  column of numbers or "", as `=IF([@n]>0,[@n],"")` gives: of CAST(v AS DOUBLE).
 - **T2** A Total Row is a final of its own, `<Table> (Total Row)`: one row, a column for each
   cell holding a total, in the Table's order, none for an empty cell or a label such as
   "Total", reading the Table's final query as a CTE that selects only the columns totalled.
   SUBTOTAL(109, ...) is a SUM, 101 AVG, 102 or 103 COUNT, 104 MAX, 105 MIN.
 - **T3** If the user says no one needs a Total Row kept: no block; name it as left out.
 - **T4** The Table's own final holds only its rows: a Saved table holds no Subtotal row.
+
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Worked patterns
 
@@ -61,6 +68,15 @@ Table job_runs (run_id, duration_mins typed) adds share
 SELECT run_id, duration_mins, duration_mins / SUM(duration_mins) OVER () AS share
 FROM <database>.job_runs
 ```
+
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
 
 ## Self-check
 
