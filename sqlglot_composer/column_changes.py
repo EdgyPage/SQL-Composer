@@ -14,7 +14,6 @@ import json
 import keyword
 import os
 import re
-import shutil
 import sys
 import warnings
 from collections.abc import Callable, Iterator
@@ -30,12 +29,15 @@ from .core.clauses import Statement, derived_tables
 from .core.refusals import refuse
 from .core.run_values import as_day, stand_ins
 from .sql_builder.core.shared import (escaped_literal, in_words, items_of, possessive,
-                                      python_literal)
+                                      python_literal, singular_or_plural)
 from .core.tables import TABLE_NAME, Table, _same_type, is_unchecked
 from .sql_builder.core.trees import SIMPLE_NAME, is_hive_type
 from .lineage import graph, project_lineage
 from .notebooks import read_cells_if_readable
-from .project_files import REMOVED, SCHEDULED_RUN, modules_imported, new_archive_path
+from .project_files import (
+    REMOVED, SCHEDULED_RUN, blocks_read, bytes_to_write, modules_imported, new_archive_path,
+    python_text, replace_file, text_to_edit,
+)
 from .python_steps import PythonStep
 from .running import statements_within, to_hive
 from .schedule import backfill
@@ -112,9 +114,12 @@ class Progress:
     ready: bool = False
     # The History tables you said give the same rows on every Run day.
     same_rows_each_day: list[str] = field(default_factory=list)
+    # Each Building block those tables' files import, and each one that block imports, by its
+    # path from the Project's folder, with its text as the change last read it.
+    block_texts: dict[str, str] = field(default_factory=dict)
 
     def save(self, root: Path) -> None:
-        _replace_text(root / _PENDING, json.dumps(asdict(self), indent=2))
+        replace_file(root / _PENDING, json.dumps(asdict(self), indent=2).encode("utf-8"))
 
     def files(self) -> list[str]:
         """Each table whose file decides what the change writes."""
@@ -130,37 +135,59 @@ class Progress:
                 del sys.modules[module]
 
     def check_files(self, root: Path) -> None:
-        """Refuse to write from a table's file edited since this run checked it."""
+        """Refuse to write from a table's file, or a Building block, edited since this run
+        checked it."""
         texts = dict(self.input_texts)
         for change in self.changes:
             texts[change.name] = change.edited_text
-        _check_unchanged(root, texts)
+        _check_unchanged(root, texts, self.block_texts)
 
     def take_edits(self, root: Path) -> list[str]:
         """Read each file edited since the change last read it. Give back the lines that
         differ. The rows written with the old file, and those of its readers, wait again."""
-        lines = []
+        lines = self.take_block_edits(root)
         for name, before in self.input_texts.items():
-            now = _file_text(_safe_path(root, name))
+            now = text_to_edit(_safe_path(root, name))
             if now != before:
-                lines += _edit_lines(name, before, now)
+                lines += _edit_lines(project.table_file_path(name), before, now)
                 self.input_texts[name] = now
                 self._write_again({name})
         for change in self.changes:
             if not change.edited_text:
                 continue
-            now = _file_text(_safe_path(root, change.name))
+            now = text_to_edit(_safe_path(root, change.name))
             if now != change.edited_text:
-                lines += _edit_lines(change.name, change.edited_text, now)
+                lines += _edit_lines(change.file, change.edited_text, now)
                 change.edited_text = now
-                change.written = []
                 self._write_again({change.name})
         return lines
 
+    def take_block_edits(self, root: Path) -> list[str]:
+        """Read each Building block the tables' files import. Give back the lines that differ
+        in one edited since the change last read it. The rows written with the old block wait
+        again. A block that is new here has none: a file edited to import it."""
+        blocks_by_table = {}
+        texts = {}
+        for name in self.files():
+            blocks = blocks_read(root, _safe_path(root, name), with_prod_copies=True)
+            blocks_by_table[name] = {block.relative_to(root).as_posix() for block in blocks}
+            for block in blocks:
+                texts[block.relative_to(root).as_posix()] = python_text(block)
+        edited = {block for block, before in self.block_texts.items()
+                  if block in texts and texts[block] != before}
+        lines = []
+        for block in sorted(edited):
+            lines += _edit_lines(block, self.block_texts[block], texts[block])
+        self._write_again({name for name, blocks in blocks_by_table.items()
+                           if not edited.isdisjoint(blocks)})
+        self.block_texts = texts
+        return lines
+
     def _write_again(self, edited: set[str]) -> None:
-        """Clear the writes of each reader. Lineage order puts it after what it reads."""
+        """Clear the writes of each edited table and each reader. Lineage order puts a reader
+        after what it reads."""
         for change in self.changes:
-            if not edited.isdisjoint(change.read_tables):
+            if change.name in edited or not edited.isdisjoint(change.read_tables):
                 change.written = []
                 edited.add(change.name)
 
@@ -232,29 +259,14 @@ class Progress:
                 f"To give up the change, run {_CANCEL}."]
 
 
-def _replace_text(path: Path, text: str) -> None:
-    """Leave the old file intact if writing the replacement fails. Keep its permissions, as
-    another account may run the Scheduled runs that import it."""
-    replacement = path.with_name(f"{path.name}.new")
-    replacement.write_bytes(text.encode("utf-8"))
-    if path.exists():
-        shutil.copymode(path, replacement)
-    replacement.replace(path)
-
-
-def _file_text(path: Path) -> str:
-    """The file's text with its own line endings."""
-    return path.read_bytes().decode("utf-8")
-
-
 def _changed_lines(before: str, after: str) -> list[str]:
     lines = difflib.unified_diff(before.splitlines(), after.splitlines(), n=0, lineterm="")
     return [line for line in lines
             if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
 
 
-def _edit_lines(name: str, before: str, now: str) -> list[str]:
-    return [f"{project.table_file_path(name)} was edited while the change waited. "
+def _edit_lines(shown: str, before: str, now: str) -> list[str]:
+    return [f"{shown} was edited while the change waited. "
             "The Project uses it as it is now:", *_changed_lines(before, now)]
 
 
@@ -279,7 +291,7 @@ def pending_lines(root: Path) -> list[str]:
             return []
         pending.take_edits(root)
         return pending.instructions(root)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+    except (OSError, SyntaxError, ValueError, TypeError, KeyError, AttributeError) as error:
         return [f"Check {_PENDING.as_posix()} before resuming the column change. "
                 f"{one_line_message(error)}"]
 
@@ -646,7 +658,7 @@ def _proposed_change(root: Path, tables: _TableReads, name: str, path: list[str]
                      request: Request) -> TableChange:
     t = tables.tables[name]
     file = _safe_path(root, name)
-    text = _file_text(file)
+    text = text_to_edit(file)
     read_tables = tables.reads.get(name, set())
     inputs = read_tables
     kind = "source"
@@ -689,8 +701,11 @@ def _new_progress(root: Path, request: Request, tables: _TableReads) -> Progress
             changes.append(_proposed_change(root, tables, name, path, request))
             for source in tables.reads.get(name, set()) - set(path):
                 if source in tables.tables:
-                    input_texts[source] = _file_text(_safe_path(root, source))
-    return Progress(request, changes, [], input_texts)
+                    input_texts[source] = text_to_edit(_safe_path(root, source))
+    progress = Progress(request, changes, [], input_texts)
+    # Hold each Building block as it is now, so a later edit is seen.
+    progress.take_block_edits(root)
+    return progress
 
 
 def _check_no_orc_table(tables: _TableReads, path: list[str], column: str) -> None:
@@ -762,7 +777,7 @@ def _run_names_column(root: Path, notebook: Path, changed: list[str], column: st
         for module in imported - modules:
             block = root.joinpath(*module.split(".")).with_suffix(".py")
             if module.startswith(f"{project.BLOCKS}.") and block.is_file():
-                to_read.append(_file_text(block))
+                to_read.append(python_text(block))
         modules |= imported
     code = "\n".join(texts_read)
     named = [name for name in changed
@@ -797,7 +812,7 @@ def _show_readers_outside(root: Path, tables: _TableReads, progress: Progress) -
 def _show_change(root: Path, change: TableChange, request: Request, table: Table) -> None:
     print(change.file)
     if not change.edited_text:
-        for line in _changed_lines(_file_text(root / change.file), change.proposed_text):
+        for line in _changed_lines(text_to_edit(root / change.file), change.proposed_text):
             print(line)
         if change.decision:
             print("Wait for the second cell to pause before editing this file.")
@@ -819,12 +834,19 @@ def _show_change(root: Path, change: TableChange, request: Request, table: Table
               "after its inputs are ready.")
 
 
-def _check_unchanged(root: Path, expected: dict[str, str]) -> None:
-    for name, text in expected.items():
-        if _file_text(_safe_path(root, name)) != text:
-            _stop_change(f"{possessive(name)} file changed.",
-                         "The edits and writes were built from another copy.",
-                         "Check the file and preview the change again.")
+def _check_unchanged(root: Path, table_texts: dict[str, str], block_texts: dict[str, str]
+                     ) -> None:
+    """Refuse when a table's file, by the table's name, or a Building block, by its path, no
+    longer holds the text given for it."""
+    changed = [f"{possessive(name)} file" for name, text in table_texts.items()
+               if text_to_edit(_safe_path(root, name)) != text]
+    changed += [block for block, text in block_texts.items()
+                if python_text(root / block) != text]
+    if changed:
+        _stop_change(f"{in_words(changed)} changed.",
+                     "The edits and writes were built from another copy.",
+                     f"Check {singular_or_plural(len(changed), 'the file', 'each file')} and "
+                     "preview the change again.")
 
 
 def _propose_again(root: Path, tables: _TableReads, progress: Progress) -> list[str]:
@@ -833,7 +855,7 @@ def _propose_again(root: Path, tables: _TableReads, progress: Progress) -> list[
     path = [change.name for change in progress.changes]
     lines = []
     for position, change in enumerate(progress.changes):
-        now = _file_text(_safe_path(root, change.name))
+        now = text_to_edit(_safe_path(root, change.name))
         if change.edited_text or now in (change.original_text, change.proposed_text):
             continue
         if change.name in tables.errors:
@@ -844,7 +866,7 @@ def _propose_again(root: Path, tables: _TableReads, progress: Progress) -> list[
             _stop_change(f"Check the tables read in {change.file}.",
                          "The inputs changed after the preview, so the order may be wrong.",
                          f"Keep the same inputs, or run {_CANCEL} and preview it again.")
-        lines += _edit_lines(change.name, change.original_text, now)
+        lines += _edit_lines(change.file, change.original_text, now)
         progress.changes[position] = proposed
     return lines
 
@@ -857,15 +879,15 @@ def _try_edits(root: Path, progress: Progress) -> Iterator[None]:
     for change in progress.changes:
         if not change.edited_text:
             path = _safe_path(root, change.name)
-            before[path] = (_file_text(path), path.stat())
+            before[path] = (path.read_bytes(), path.stat())
     try:
         for change in progress.changes:
             if not change.edited_text:
-                _replace_text(root / change.file, change.proposed_text)
+                replace_file(root / change.file, bytes_to_write(change.proposed_text))
         yield
     finally:
-        for path, (text, times) in before.items():
-            _replace_text(path, text)
+        for path, (data, times) in before.items():
+            replace_file(path, data)
             # check() compares a table's .hql with the time of its file.
             os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
         progress.forget_tables(root)
@@ -877,9 +899,9 @@ def _install_edits(root: Path, progress: Progress, changes: list[TableChange]) -
             continue
         path = _safe_path(root, change.name)
         # A crash after the file replacement can precede its Lineage recording.
-        if _file_text(path) != change.proposed_text:
-            _check_unchanged(root, {change.name: change.original_text})
-            _replace_text(path, change.proposed_text)
+        if text_to_edit(path) != change.proposed_text:
+            _check_unchanged(root, {change.name: change.original_text}, {})
+            replace_file(path, bytes_to_write(change.proposed_text))
         saved_tables.forget_written_modules([path])
         project.log_action(root, _ACTION, change.name, f"edited {change.file}")
         lineage.record_lineage_state(root, f"{_ACTION} {change.file}")
@@ -1038,7 +1060,7 @@ class ColumnChange:
     def __init__(self, root: Path, progress: Progress) -> None:
         self._root = root
         self._progress = progress
-        self._files = {name: _file_text(_safe_path(root, name)) for name in progress.files()}
+        self._files = {name: text_to_edit(_safe_path(root, name)) for name in progress.files()}
         self._pending = self._pending_digest()
 
     def _record_request(self, selected: list[str]) -> None:
@@ -1117,7 +1139,7 @@ class ColumnChange:
             _stop_change("Check the Project's records.",
                          "The pending steps changed or admin/log.csv is missing.",
                          "Run project.check() and preview the change again.")
-        _check_unchanged(root, self._files)
+        _check_unchanged(root, self._files, progress.block_texts)
         progress.same_rows_each_day = sorted({*progress.same_rows_each_day,
                                               *(same_rows_each_day or [])})
         if not progress.days:
@@ -1154,7 +1176,7 @@ class ColumnChange:
                 _check_days(root, progress, progress.days)
         # Catch a stale warehouse schema before installing even the first file edit.
         confirmed = _confirmed_alters(root, progress, query)
-        _check_unchanged(root, self._files)
+        _check_unchanged(root, self._files, progress.block_texts)
         if not progress.days:
             self._record_request(selected)
         _install_edits(root, progress, progress.changes)
@@ -1266,12 +1288,12 @@ def _put_back(root: Path, change: TableChange, archive: Path) -> list[str]:
     path = root / change.file
     if not path.is_file():
         return [f"{change.file} isn't there, so nothing was put back."]
-    now = _file_text(_safe_path(root, change.name))
+    now = text_to_edit(_safe_path(root, change.name))
     if now == change.original_text or (not change.edited_text and now != change.proposed_text):
         return []
     archived_file = archive / change.file
     archived_file.parent.mkdir(parents=True, exist_ok=True)
     archived_file.write_bytes(path.read_bytes())
-    _replace_text(path, change.original_text)
+    replace_file(path, bytes_to_write(change.original_text))
     return [f"Put {change.file} back as it was before the change. A copy of what it held is "
             f"in {archived_file.relative_to(root).as_posix()}."]

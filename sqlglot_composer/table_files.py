@@ -13,6 +13,7 @@ from . import unchecked
 from .core.refusals import refuse
 from .sql_builder.core.shared import counted, in_words, python_literal
 from .decision_types import has_columns_written
+from .project_files import python_text
 from .project_shared import table_name_from_file
 
 # The Reference sheet: one row per column of every Table reference in references/.
@@ -113,7 +114,7 @@ def read_reference(path: Path, *, table_file: bool = False
     COLUMN_1_NAME or "sum_minutes" is the answer, or the proposed name until there is one.
     Return None if the file doesn't parse or the name and columns aren't written out."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = ast.parse(python_text(path))
     except (SyntaxError, ValueError):
         return None
     found = _table_call(tree, path.stem if table_file else None)
@@ -192,7 +193,7 @@ def reference_columns(path: Path) -> tuple[str, dict[str, str]] | None:
     out, one that doesn't parse, has no Table(...), or whose columns are still 8.x's
     <COLUMNS>. The Lineage state reads it (Toolbox 8.8, ticket 01)."""
     read = read_reference(path)
-    if read is None or not has_columns_written(path.read_text(encoding="utf-8")):
+    if read is None or not has_columns_written(python_text(path)):
         return None
     values = read[3]
     return values["name"], {column: kind or "" for column, kind in values["columns"].items()}
@@ -207,7 +208,7 @@ def _reference_rows(path: Path, now: str
     if read is None:
         return None
     tree, variable, _, values = read
-    if not has_columns_written(path.read_text(encoding="utf-8")):
+    if not has_columns_written(python_text(path)):
         return None
     # convert's stand-in for the columns, until its COLUMNS line is answered.
     if any(column.startswith("<") for column in values["columns"]):

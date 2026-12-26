@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import csv
+import datetime
 import importlib
 import os
 import re
 import stat
+import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
 import example_database
 import pandas as pd
 import pytest
-from conftest import project_on_the_path, standing_in, without_the_write
+from conftest import (
+    add_byte_order_mark, project_on_the_path, standing_in, without_the_write,
+)
 
 from sqlglot_composer import (
     FROM, SELECT, GuardRefused, Statement, as_of, days_between, project as project_module,
@@ -1145,6 +1149,243 @@ def test_the_mended_select_is_the_one_the_resumed_change_sends(project: Project)
         second = [hive for hive in _writes(sent) if hive.split()[3] == SECOND]
         assert len(second) == 2 and all("run_id >= 90" in hive for hive in second)
         assert reopened.check().ok
+
+
+# A Building block edited while a change waits, or while it runs (ticket 80)
+
+LEAST_RUN = "building_blocks/least_run.py"
+
+
+def _write_least_run(project: Project, run_id: int) -> None:
+    (project.root / LEAST_RUN).write_text(
+        f'"""The first run a SELECT reads."""\nLEAST_RUN = {run_id}\n', encoding="utf-8")
+
+
+def _take_the_least_run_from_a_block(project: Project, name: str,
+                                     module: str = "building_blocks.least_run") -> None:
+    """Have a History table's file read runs from LEAST_RUN on, as a Building block gives it."""
+    file = _file(project.root, name)
+    text = file.read_text(encoding="utf-8").replace("equals,", "all_of, at_least, equals,")
+    text = re.sub(r"WHERE\((equals\((\w+)\.dt, run_value\(today\)\))\)",
+                  r"WHERE(all_of(\1, at_least(\2.run_id, LEAST_RUN)))", text)
+    file.write_text(text.replace("from sqlglot_composer.saved_tables",
+                                 f"from {module} import LEAST_RUN\n"
+                                 "from sqlglot_composer.saved_tables"), encoding="utf-8")
+
+
+def _with_status(name: str, text: str) -> str:
+    """A table's file with the column status, as the change writes it in its columns and in both
+    of its SELECTs."""
+    if name == FINAL:
+        text = text.replace('"job_id": "bigint"}', '"job_id": "bigint", "status": "string"}')
+        return text.replace("checked_runs.job_id)", "checked_runs.job_id, checked_runs.status)")
+    text = text.replace('"job_id": "bigint", ', '"job_id": "bigint", "status": "string", ')
+    return re.sub(r"(\w+)\.job_id, ", r"\1.job_id, \1.status, ", text)
+
+
+def _change_again(project: Project, days: list[datetime.date | int | str] = DAYS
+                  ) -> list[str]:
+    """Repeat the two cells in a notebook opened since, and give what they send."""
+    sent: list[str] = []
+    with project_on_the_path(project.root, ("tables", "building_blocks")):
+        resumed = Project(project.root).change_column("status", "string", from_table=FIRST,
+                                                      to=FINAL)
+        resumed.run(_query, sent.append, days=days)
+    return sent
+
+
+@pytest.mark.parametrize(("read_by", "written_again"), [
+    (FIRST, [FIRST, SECOND, FIRST, SECOND, FINAL]),
+    (SECOND, [SECOND, SECOND, FINAL]),
+])
+def test_a_building_block_edited_while_the_change_waits_writes_its_readers_again(
+        project: Project, capsys: pytest.CaptureFixture[str], read_by: str,
+        written_again: list[str]) -> None:
+    _write_least_run(project, 1)
+    _take_the_least_run_from_a_block(project, read_by)
+    _fail_the_second_table_on_the_first_day(project)
+    _write_least_run(project, 90)
+    capsys.readouterr()
+
+    sent = _change_again(project)
+
+    printed = capsys.readouterr().out
+    assert LEAST_RUN in printed and "+LEAST_RUN = 90" in printed
+    assert not _altered(sent)
+    assert [hive.split()[3] for hive in _writes(sent)] == written_again
+    from_the_block = [hive for hive in _writes(sent) if hive.split()[3] == read_by]
+    assert all("run_id >= 90" in hive for hive in from_the_block)
+    assert project.check().ok
+
+
+def test_check_gives_each_day_again_once_a_building_block_is_edited(project: Project) -> None:
+    _write_least_run(project, 1)
+    _take_the_least_run_from_a_block(project, FIRST)
+    _fail_the_second_table_on_the_first_day(project)
+    assert 'days=["2026-09-23"])' in str(project.check())
+
+    _write_least_run(project, 90)
+
+    assert 'days=["2026-09-23", "2026-09-24"])' in str(project.check())
+
+
+def test_a_building_block_another_block_imports_counts_as_the_tables_own(
+        project: Project) -> None:
+    _write_least_run(project, 1)
+    (project.root / "building_blocks/limits.py").write_text(
+        "from building_blocks.least_run import LEAST_RUN\n", encoding="utf-8")
+    _take_the_least_run_from_a_block(project, SECOND, "building_blocks.limits")
+    _fail_the_second_table_on_the_first_day(project)
+    _write_least_run(project, 90)
+
+    second = [hive for hive in _writes(_change_again(project)) if hive.split()[3] == SECOND]
+
+    assert len(second) == 2 and all("run_id >= 90" in hive for hive in second)
+
+
+def test_a_building_block_first_read_while_the_change_waits_is_held_from_then_on(
+        project: Project) -> None:
+    _fail_the_second_table_on_the_first_day(project)
+    _write_least_run(project, 1)
+    _take_the_least_run_from_a_block(project, SECOND)
+    _fail_the_second_table_on_the_first_day(project)
+    _write_least_run(project, 90)
+
+    second = [hive for hive in _writes(_change_again(project)) if hive.split()[3] == SECOND]
+
+    assert len(second) == 2 and all("run_id >= 90" in hive for hive in second)
+
+
+def test_a_building_block_no_table_reads_any_more_can_go_while_the_change_waits(
+        project: Project) -> None:
+    _write_least_run(project, 1)
+    text = _file(project.root, SECOND).read_text(encoding="utf-8")
+    _take_the_least_run_from_a_block(project, SECOND)
+    _fail_the_second_table_on_the_first_day(project)
+    _file(project.root, SECOND).write_text(_with_status(SECOND, text), encoding="utf-8")
+    (project.root / LEAST_RUN).unlink()
+
+    sent = _change_again(project)
+
+    assert [hive.split()[3] for hive in _writes(sent)] == [SECOND, SECOND, FINAL]
+    assert project.check().ok
+
+
+def test_a_building_block_edited_while_the_change_runs_leaves_no_day_as_the_old_one_wrote_it(
+        project: Project) -> None:
+    _write_least_run(project, 1)
+    _take_the_least_run_from_a_block(project, FIRST)
+    sent: list[str] = []
+
+    def execute(hive: str) -> None:
+        sent.append(hive)
+        if hive.startswith(f"INSERT OVERWRITE TABLE {FIRST}") and "2026-09-23" in hive:
+            _write_least_run(project, 90)
+
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_query, execute, days=DAYS)
+    assert not project.check().ok  # it waits, as when a table's own file is edited
+    sent += _change_again(project)
+
+    last_write = {}  # of each day of the table the block's reader fills
+    for hive in _writes(sent):
+        if hive.split()[3] == FIRST:
+            [day] = set(re.findall(r"2026-09-\d\d", hive))
+            last_write[day] = hive
+    assert sorted(last_write) == [day.isoformat() for day in DAYS]
+    assert all("run_id >= 90" in hive for hive in last_write.values())
+    assert project.check().ok
+
+
+# A file with a byte order mark, or in another encoding (ticket 80)
+
+
+@pytest.mark.parametrize(("has_the_mark", "newline"), [
+    (True, "\n"), (True, "\r\n"), (False, "\r\n"),
+], ids=["mark", "mark_and_windows_lines", "windows_lines"])
+def test_a_file_is_written_without_its_byte_order_mark_and_every_other_byte_kept(
+        project: Project, has_the_mark: bool, newline: str) -> None:
+    texts = {}
+    for name in CHAIN:
+        file = _file(project.root, name)
+        texts[name] = file.read_text(encoding="utf-8").replace("\n", newline)
+        file.write_bytes(texts[name].encode("utf-8"))
+        if has_the_mark:
+            add_byte_order_mark(file)
+    sent: list[str] = []
+
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_query, sent.append, days=DAYS)
+
+    assert _altered(sent) == CHAIN and len(_writes(sent)) == 5
+    for name, text in texts.items():
+        written = _file(project.root, name).read_bytes()
+        assert written == _with_status(name, text).encode("utf-8")
+    assert project.check().ok
+
+
+def test_a_change_leaves_python_the_text_of_a_file_in_the_encoding_it_names(
+        project: Project) -> None:
+    """Written in UTF-8 under a line that names another, each accent would turn into others."""
+    file = _file(project.root, FIRST)
+    text = file.read_text(encoding="utf-8")
+    file.write_bytes(f"# -*- coding: cp1252 -*-\n# Les runs de Zoé\n{text}".encode("cp1252"))
+
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    change.run(_query, example_database.execute, days=DAYS)
+
+    with tokenize.open(file) as written:
+        code = written.read()
+    assert "# Les runs de Zoé\n" in code and "job_runs.status" in code
+    assert project.check().ok
+
+
+def test_a_refused_change_leaves_a_file_with_a_byte_order_mark_as_it_was(
+        project: Project) -> None:
+    _file(project.root, FIRST).write_text(_into_the_days_partition(
+        "run_history", SOURCE, "FROM(job_runs, reads_all_partitions=True)"), encoding="utf-8")
+    for name in CHAIN:
+        add_byte_order_mark(_file(project.root, name))
+    before = _files(project.root)
+    sent: list[str] = []
+
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    with pytest.raises(ValueError, match="Run day"):
+        change.run(_query, sent.append, days=DAYS)
+
+    assert not sent and _files(project.root) == before
+
+
+def test_a_byte_order_mark_added_while_the_change_waits_writes_no_row_again(
+        project: Project) -> None:
+    _fail_the_second_table_on_the_first_day(project)
+    for name in [SOURCE, FIRST]:
+        add_byte_order_mark(_file(project.root, name))
+
+    sent = _change_again(project, ["2026-09-23"])
+
+    assert [hive.split()[3] for hive in _writes(sent)] == [SECOND, FINAL]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1252"])
+def test_a_run_that_reads_the_column_in_a_block_of_a_block_is_named_in_any_encoding(
+        project: Project, capsys: pytest.CaptureFixture[str], encoding: str) -> None:
+    _store_as_parquet(project)
+    (project.root / "building_blocks/run_ids.py").write_text(
+        "from tables.mart.run_history import run_history\n\nRUN_ID = run_history.run_id\n",
+        encoding="utf-8")
+    first_line = "# -*- coding: cp1252 -*-\n" if encoding == "cp1252" else ""
+    (project.root / "building_blocks/team.py").write_bytes(
+        f"{first_line}# Les runs de Zoé\nfrom building_blocks.run_ids import RUN_ID\n"
+        .encode(encoding))
+    project.new_scheduled_run("weekly_ids")
+    notebooks.write_notebook(project.root / "scheduled_runs/weekly_ids/weekly_ids.ipynb",
+                             [("code", "from building_blocks.team import RUN_ID")])
+    capsys.readouterr()
+
+    project.change_column("run_id", from_table=FIRST, to=FINAL, remove=True)
+
+    assert "Scheduled run weekly_ids" in capsys.readouterr().out
 
 
 # Cancelling a change

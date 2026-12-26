@@ -194,7 +194,9 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   the tables that needed it no longer imported. It now stops and names that file. It,
   `table.remove()` and `table.promote()` see an import however it is written, such as
   `from tables.mart_dev import job_days`; the last two also name a Scheduled run that calls
-  `project.load("mart_dev.job_days")`. All three pass over the copies Jupyter keeps. A Building block
+  `project.load("mart_dev.job_days")`. All three read a `.py` file you keep beside a Scheduled run's
+  notebook too, such as `scheduled_runs/weekly/helper.py`, and name it. All three pass over the copies
+  Jupyter keeps, and the notebooks papermill saved of past runs. A Building block
   in another encoding, which its first line names, no longer stops `project.remove_block(...)`,
   `table.remove()` or `project.check()`. The Lineage difference now names a Building block that
   another one imports with a dot, where a change in it changed a table.
@@ -397,7 +399,19 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   run_value(today)` there, it could replace a Rebuilt table with no rows. Each Run day, and each
   Rebuilt table's write, now reads your tables and Building blocks from their files again.
 - **A Building block you edit while a column change waits is read as it is now.** The two cells
-  were refused until you restarted the notebook, if it had already imported the table.
+  were refused until you restarted the notebook, if it had already imported the table. Days already
+  written with the old block kept the rows it gave, and nothing said so. The Project now shows your
+  edit, as it does for a table's file. It writes those days again, in each table that reads the
+  block and each table that reads one of those. If you edit a block while `change.run(...)` runs,
+  the days left wait for the two cells.
+- **A file Notepad saved as "UTF-8 with BOM" is read like any other.** That puts a byte order mark,
+  which you can't see, at the start of the file. `project.check()` then said "Nothing to do" of a table
+  whose Decision line waited on you, `project.refresh_reference_sheet()` left the table out, and
+  `table.promote()`, `table.change(...)` and `project.change_column(...)` stopped with a `SyntaxError`.
+  `project.write_decision(...)` could write its answer in the wrong place. All of them now read the
+  file, and one that edits it saves it without the mark. A file whose first line names another
+  encoding, such as `# -*- coding: cp1252 -*-`, is read in that one, and an edit keeps it.
+  `table.promote()` writes the prod copy in UTF-8, without that line.
 - **A column change no longer refuses a table whose `write()` imports its day from a Building
   block.** It said the write had no condition on the Run day.
 - **Read SQL asks for a name a variable stands for.** SQL Builder read `${hivevar:src}.runs` as

@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import add_byte_order_mark
 
 from sqlglot_composer import to_hive
 from sqlglot_composer.project import Project
@@ -511,6 +512,34 @@ def test_promote_says_no_more_once_it_shows_each_line_that_imports_the_dev_file(
     assert "change its line" in shown
 
 
+@pytest.mark.parametrize(("code", "line_to_write"), [
+    ("from tables.mart_dev.job_days import job_days\n",
+     "from tables.mart_prod.job_days import job_days"),
+    ("from tables.mart_dev import job_days\n",
+     "from tables.mart_prod.job_days import job_days"),
+    ('from sqlglot_composer import project\n\njob_days = project.load("mart_dev.job_days")\n',
+     'job_days = project.load("mart_prod.job_days")'),
+], ids=["import_of_the_file", "import_from_its_folder", "load_by_name"])
+def test_promote_names_a_helper_beside_a_run_that_uses_the_dev_table(
+        project: Path, capsys: pytest.CaptureFixture[str], code: str, line_to_write: str
+        ) -> None:
+    """The run's notebook has the table from its helper, and names no table itself."""
+    job_days = _job_days(project)
+    _scheduled_run(project, "daily_team", "from helper import *\njob_days.write(execute)")
+    helper = _write(project, "scheduled_runs/daily_team/helper.py", code)
+    capsys.readouterr()
+
+    job_days.promote()
+
+    said = capsys.readouterr().out
+    assert "No Scheduled run imports" not in said
+    assert [line for line in said.splitlines()
+            if line.startswith("scheduled_runs/daily_team/helper.py")
+            and "mart_dev.job_days" in line]
+    assert line_to_write in said
+    assert helper.read_text(encoding="utf-8") == code
+
+
 def test_promote_edits_no_scheduled_run(project: Path) -> None:
     job_days = _job_days(project)
     reading = _scheduled_run(project, "daily_team",
@@ -949,3 +978,44 @@ def test_a_building_block_changed_in_dev_reaches_prod_only_when_promoted_again(
     assert "2026-09-01" in _write_hive("mart_prod.job_minutes")
     [kept] = _removed(project)
     assert kept.read_text(encoding="utf-8") == THE_DAY_FILE
+
+
+# --- A file with a byte order mark, or in another encoding (ticket 80) ------------------------
+
+
+@pytest.mark.parametrize(("has_the_mark", "newline"), [
+    (True, "\n"), (True, "\r\n"), (False, "\r\n"),
+], ids=["mark", "mark_and_windows_lines", "windows_lines"])
+def test_promote_copies_a_file_without_its_byte_order_mark_and_every_other_byte_kept(
+        project: Path, has_the_mark: bool, newline: str) -> None:
+    text = JOB_DAYS_FILE.replace("\n", newline)
+    dev_file = _write(project, "tables/mart_dev/job_days.py", "")
+    dev_file.write_bytes(text.encode("utf-8"))
+    if has_the_mark:
+        add_byte_order_mark(dev_file)
+    before = dev_file.read_bytes()
+
+    _table("mart_dev.job_days").promote()
+
+    assert (project / PROD_FILE).read_bytes() == _to_prod(text).encode("utf-8")
+    assert dev_file.read_bytes() == before
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["unix_lines", "windows_lines"])
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1252"])
+def test_promote_writes_the_prod_copy_of_a_building_block_in_utf_8_alone(
+        project: Path, encoding: str, newline: str) -> None:
+    job_minutes = _job_minutes(project)
+    # The comment naming the encoding would have Python read the UTF-8 copy in cp1252.
+    first_line = "# -*- coding: cp1252 -*-\n" if encoding == "cp1252" else ""
+    text = f"# Les minutes de Zoé\n{MINUTES_PER_JOB_FILE}"
+    dev_block = project / "building_blocks/minutes_per_job.py"
+    dev_block.write_bytes(f"{first_line}{text}".replace("\n", newline).encode(encoding))
+    before = dev_block.read_bytes()
+
+    job_minutes.promote()
+
+    in_prod = text.replace("building_blocks.the_day", "building_blocks.prod.the_day")
+    prod_block = project / "building_blocks/prod/minutes_per_job.py"
+    assert prod_block.read_bytes() == in_prod.replace("\n", newline).encode("utf-8")
+    assert dev_block.read_bytes() == before

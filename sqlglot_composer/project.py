@@ -49,8 +49,8 @@ from .core.tables import Table, Verdict, check_table_reference
 from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook
 from .project_files import (
-    BUILDING_BLOCK, SCHEDULED_RUN, blocks_read, found_or_refused, python_text,
-    working_folder,
+    BUILDING_BLOCK, SCHEDULED_RUN, blocks_read, bytes_to_write, found_or_refused, python_text,
+    text_to_edit, working_folder,
 )
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, LoggedSend, enclosing_project_folder, log_action,
@@ -649,7 +649,7 @@ class Project:
         template = self.root / "admin" / "templates" / "building_block.py"
         texts = [TEMPLATES["building_block"]]
         if template.is_file():
-            texts.append(template.read_text(encoding="utf-8"))
+            texts.append(python_text(template))
         template_blanks = set(PLACEHOLDER_WORD.findall("\n".join(texts)))
         blocks: list[Path] = []
         for path in self._table_files():
@@ -795,7 +795,8 @@ class Project:
         """Rewrite the Decision line `name` in `table`'s file to give `value`, such as
         write_decision("mart_dev.job_days", "KIND", "history"): `table` is the table's name,
         as text, not the object `table()` gives. Only the value is rewritten:
-        every other byte of the file is kept, your spacing, comments and own lines with it.
+        every other byte of the file is kept, your spacing, comments and own lines with it,
+        but for a byte order mark at its start, which Python doesn't need.
 
         Give a fixed value such as "history" or True. For a Run value, edit the table's
         .py directly. For example, define period_end() above the Script tag's Decision
@@ -810,8 +811,8 @@ class Project:
                    f"line you meant; a line of your own in {relative} you change yourself.",
                    error=ValueError)
         path = self.root / relative
-        data = path.read_bytes()
-        value_node = decision_value(ast.parse(data), name)
+        text = text_to_edit(path)
+        value_node = decision_value(ast.parse(text), name)
         if value_node is None:
             refuse(what=f"{relative} has no Decision line {name}.",
                    why=f"A Project action rewrites a Decision line, such as {name} = ..., "
@@ -819,12 +820,14 @@ class Project:
                    fix=f"Add the line {name} = None at the top level of {relative}, below "
                    "the table, then run it again.",
                    error=ValueError)
-        # ast gives each line's offsets in bytes, as the file holds them.
+        # ast gives each line's offsets in UTF-8 bytes.
+        data = text.encode("utf-8")
         lines = data.splitlines(keepends=True)
         start = sum(len(line) for line in lines[:value_node.lineno - 1]) + value_node.col_offset
         end_line = value_node.end_lineno or value_node.lineno
         end = sum(len(line) for line in lines[:end_line - 1]) + (value_node.end_col_offset or 0)
-        path.write_bytes(data[:start] + python_literal(value).encode("utf-8") + data[end:])
+        edited = data[:start] + python_literal(value).encode("utf-8") + data[end:]
+        path.write_bytes(bytes_to_write(edited.decode("utf-8")))
 
 
 def start() -> ProjectReport:
@@ -1207,7 +1210,7 @@ def open_decision_lines(path: Path, relative: str) -> list[str]:
     None marked with # Decision:, an older TODO: or a placeholder, such as
     "<rebuilt or history>". A new Saved table still has names like <SOURCE_TABLE> to
     fill in. Read those as names just for this check, keeping quoted values as written."""
-    text = path.read_text(encoding="utf-8")
+    text = python_text(path)
     answer = "Edit that line. Use project.write_decision(...) only for fixed values."
     try:
         tree = ast.parse(text)
@@ -1277,7 +1280,7 @@ def _parsed_or_none(text: str) -> ast.Module | None:
 def _tables_imported(path: Path) -> set[str]:
     """The tables a table's file imports at its top, as `from tables.ops.jobs import jobs`
     does. An import inside write() stops no other file's import."""
-    tree = _parsed_or_none(path.read_text(encoding="utf-8"))
+    tree = _parsed_or_none(python_text(path))
     if tree is None:
         return set()
     imported = set()
@@ -1309,7 +1312,7 @@ def _blank_lines(path: Path, relative: str) -> list[str]:
     """A line for each blank such as <LOCATION> left in quotes in the table's own settings, its
     Table(...) or SavedTable(...) call: the file imports, and create() would send the blank.
     Text elsewhere is yours: '<BR>' in a WHERE is no blank."""
-    text = path.read_text(encoding="utf-8")
+    text = python_text(path)
     tree = _parsed_or_none(text)
     if tree is None:
         return []
@@ -1371,7 +1374,7 @@ def _ends_a_value(token: tokenize.TokenInfo) -> bool:
 def _bad_value_lines(path: Path, relative: str) -> list[str]:
     """A line for each KIND or WRITE that holds none of the values it takes. One still open
     has its own line."""
-    text = path.read_text(encoding="utf-8")
+    text = python_text(path)
     tree = _parsed_or_none(text)
     if tree is None:
         return []
@@ -1390,7 +1393,7 @@ def _bad_value_lines(path: Path, relative: str) -> list[str]:
 def unanswered_tag_decisions(path: Path, tags: list[str]) -> list[str]:
     """The name of each Decision line in the table file at `path` that still holds None for a
     Script tag in `tags`, each tag as decision_tag spells it."""
-    text = path.read_text(encoding="utf-8")
+    text = python_text(path)
     source_lines = text.splitlines()
     names = []
     for name, node, value in decision_lines(ast.parse(text)):
@@ -1405,7 +1408,7 @@ def tag_is_quoted_by_name(path: Path) -> dict[str, bool]:
     """Each Script tag the table file at `path` reads from TAGS, by its name: True where it
     stands inside quotes, as tag_text(TAGS["DAY"]) writes it, and False where it stands bare."""
     found = {}
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in ast.walk(ast.parse(python_text(path))):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
             continue
         if node.func.id not in ("script_tag", "tag_text") or not node.args:
@@ -1441,7 +1444,7 @@ class _ChangedChoice(NamedTuple):
 def _changed_workbook_choices(path: Path, relative: str) -> list[_ChangedChoice]:
     """Each Decision about a Formula workbook in the table file at `path` that no longer says
     what the workbook was converted with."""
-    text = path.read_text(encoding="utf-8")
+    text = python_text(path)
     try:
         tree = ast.parse(text)
     except SyntaxError:

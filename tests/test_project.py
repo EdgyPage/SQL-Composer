@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import project_on_the_path
+from conftest import add_byte_order_mark, project_on_the_path
 
 from sqlglot_composer import (
     database_settings, equals, lineage, notebooks, unchecked,
@@ -277,6 +277,23 @@ def test_the_reference_sheet_waits_for_the_columns_line_then_reads_it(root: Path
         ("job_id", "bigint")]
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1252"])
+def test_the_reference_sheet_reads_a_file_with_a_byte_order_mark_or_an_encoding_it_names(
+        root: Path, encoding: str) -> None:
+    Project.start()
+    text = JOB_EVENTS_FILE.replace("Whole minutes", "Zoé's whole minutes")
+    path = _write(root, "tables/ops/job_events.py", text)
+    Project(root).refresh_reference_sheet()
+    before = [{**row, "exported_at": ""} for row in _read_sheet(root)]
+    assert "Zoé's whole minutes spent on the event" in [row["description"] for row in before]
+
+    first_line = "# -*- coding: cp1252 -*-\n" if encoding == "cp1252" else ""
+    path.write_bytes(f"{first_line}{text}".encode(encoding))
+    Project(root).refresh_reference_sheet()
+
+    assert [{**row, "exported_at": ""} for row in _read_sheet(root)] == before
+
+
 def test_refreshing_a_list_keeps_each_report_and_all_the_tables(root: Path) -> None:
     Project.start()
     _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
@@ -388,6 +405,36 @@ def test_new_block_uses_the_projects_template_and_keeps_an_existing_block(root: 
     with pytest.raises(FileExistsError):
         project.new_block("runs_per_job")
     assert block.read_text(encoding="utf-8") == "# My changes\n"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "cp1252"])
+def test_what_a_template_in_another_encoding_makes_is_the_same_in_utf_8(
+        root: Path, encoding: str) -> None:
+    Project.start()
+    made = {}
+    for name in ["building_block", "scheduled_run"]:
+        template = root / f"admin/templates/{name}.py"
+        text = f"# Zoé\n{template.read_text(encoding='utf-8')}"
+        template.write_text(text, encoding="utf-8")
+        made[name] = text
+    project = Project(root)
+    project.new_block("events_per_job")
+    project.new_scheduled_run("daily")
+    block, notebook = [root / "building_blocks/events_per_job.py",
+                       root / "scheduled_runs/daily/daily.ipynb"]
+    before = block.read_text(encoding="utf-8"), notebooks.read_cells(notebook)
+    block.unlink()
+    notebook.unlink()
+    notebook.parent.rmdir()
+
+    first_line = "# -*- coding: cp1252 -*-\n" if encoding == "cp1252" else ""
+    for name, text in made.items():
+        template = root / f"admin/templates/{name}.py"
+        template.write_bytes(f"{first_line}{text}".encode(encoding))
+    project.new_block("events_per_job")
+    project.new_scheduled_run("daily")
+
+    assert (block.read_text(encoding="utf-8"), notebooks.read_cells(notebook)) == before
 
 
 @pytest.mark.parametrize("name", [
@@ -512,6 +559,18 @@ def test_remove_block_reads_another_block_in_the_encoding_it_names(root: Path) -
     assert not (root / "building_blocks/events_per_job.py").exists()
 
 
+def test_remove_block_refuses_a_block_a_helper_beside_a_scheduled_run_imports(
+        root: Path) -> None:
+    Project.start()
+    project = Project(root)
+    project.new_block("events_per_job")
+    helper = "scheduled_runs/daily/helper.py"
+    _write(root, helper, "from building_blocks.events_per_job import events_per_job\n")
+    with pytest.raises(ValueError, match=helper):
+        project.remove_block("events_per_job")
+    assert (root / "building_blocks/events_per_job.py").is_file()
+
+
 def test_remove_block_passes_over_a_similar_name_and_a_comment(root: Path) -> None:
     Project.start()
     project = Project(root)
@@ -566,6 +625,30 @@ def test_a_decision_line_is_rewritten_in_a_file_with_windows_line_ends(root: Pat
     assert after == before.replace(
         'KIND    =   "rebuilt"'.encode(), 'KIND    =   "history"'.encode())
     assert after.count(b"\r\n") == before.count(b"\r\n")
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["unix_lines", "windows_lines"])
+def test_a_decision_rewritten_in_a_file_with_a_byte_order_mark_is_written_without_it(
+        root: Path, newline: str) -> None:
+    text = f'WRITE = None  # on the first line, beside the mark\n{JOB_EVENTS_FILE}'
+    path = _write(root, "tables/ops/job_events.py", text, newline)
+    without_the_mark = path.read_bytes()
+    add_byte_order_mark(path)
+
+    Project(root).write_decision("ops.job_events", "WRITE", "append")
+
+    assert path.read_bytes() == without_the_mark.replace(b"WRITE = None", b'WRITE = "append"')
+
+
+def test_a_decision_with_a_letter_the_files_encoding_lacks_is_written_in_utf_8(
+        root: Path) -> None:
+    path = _write(root, "tables/ops/job_events.py", "")
+    code = f"# Zoé\nTEAM = None\n{JOB_EVENTS_FILE}"
+    path.write_bytes(f"# -*- coding: cp1252 -*-\n{code}".encode("cp1252"))
+
+    Project(root).write_decision("ops.job_events", "TEAM", "Łódź")
+
+    assert path.read_text(encoding="utf-8") == code.replace("None", '"Łódź"', 1)
 
 
 def test_a_rewritten_decision_is_what_the_file_gives_when_imported_again(root: Path) -> None:

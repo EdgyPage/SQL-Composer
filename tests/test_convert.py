@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
-from conftest import project_on_the_path, tree_state
+from conftest import add_byte_order_mark, project_on_the_path, tree_state
 
 import example_database
 from sqlglot_composer import (
@@ -938,6 +938,19 @@ def test_a_write_with_an_unanswered_tag_is_refused_naming_its_line_and_sends_not
     sent: list[str] = []
 
     with pytest.raises(ValueError) as stopped:
+        table.write(sent.append)
+
+    assert sent == []
+    assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
+
+
+def test_an_unanswered_tag_is_refused_naming_its_line_in_a_file_with_a_byte_order_mark(
+        project: Path, dated_warehouse: StandIn) -> None:
+    table = table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    add_byte_order_mark(project / f"{SLOW}.py")
+    sent: list[str] = []
+
+    with pytest.raises(ValueError, match="What happened") as stopped:
         table.write(sent.append)
 
     assert sent == []

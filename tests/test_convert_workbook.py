@@ -14,7 +14,7 @@ import test_sql_builder as builder
 import test_convert as hive_conversion
 import test_workbook_check as workbook_check
 from builder_notebook import run_work
-from conftest import project_on_the_path, tree_state
+from conftest import add_byte_order_mark, project_on_the_path, tree_state
 
 import example_database
 from excel_eval_tasks import JOBS, RUNS, rows, runs_table
@@ -619,6 +619,19 @@ def test_check_names_a_workbook_decision_that_isnt_what_was_converted(
     [line] = check_lines_of(project, decision)
     assert answer in line
     assert "convert_workbook(" in line and argument in line
+
+
+def test_check_names_a_changed_workbook_decision_in_a_file_with_a_byte_order_mark(
+        project: Path) -> None:
+    Path("runs.xlsx").write_bytes(
+        (FIXTURES / "05_pivot_slicer_two_pivots.xlsx").read_bytes())
+    onboarding.convert_workbook("runs.xlsx", database="ops")
+    Project(project).write_decision("mart_dev.pivot", "SOURCE_1", "raw.runs")
+    add_byte_order_mark(project / DEV / "pivot.py")
+
+    [line] = check_lines_of(project, "SOURCE_1")
+
+    assert "raw.runs" in line and "convert_workbook(" in line
 
 
 def test_check_names_a_filter_changed_since_it_was_converted_with_another_choice(

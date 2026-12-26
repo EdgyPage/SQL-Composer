@@ -21,11 +21,14 @@ from __future__ import annotations
 import contextlib
 import csv
 import importlib
+import json
 import sys
+import tokenize
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from conftest import add_byte_order_mark
 
 from sqlglot_composer import equals, notebooks, to_hive
 from sqlglot_composer.project import Project
@@ -781,3 +784,104 @@ def test_change_finds_a_column_the_user_added_to_the_file_since_the_import(
     [alter] = [hive for hive in sent if "ALTER TABLE" in hive]
     assert "CHANGE COLUMN fails failures BIGINT" in alter
     assert '"failures": "bigint"' in (project / FILE).read_text(encoding="utf-8")
+
+
+# --- A file with a byte order mark, or in another encoding (ticket 80) ------------------------
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["unix_lines", "windows_lines"])
+@pytest.mark.parametrize(("asked", "before", "after"), [
+    ({"add_columns": {"fails": "bigint"}}, '"int", "dt"', '"int", "fails": "bigint", "dt"'),
+    ({"rename": {"events": "event_count"}}, '"events": "bigint"', '"event_count": "bigint"'),
+    ({"retype": {"minutes": "bigint"}}, '"minutes": "int"', '"minutes": "bigint"'),
+], ids=["add_columns", "rename", "retype"])
+def test_change_edits_a_file_with_a_byte_order_mark_and_writes_it_without_the_mark(
+        project: Path, asked: dict[str, dict[str, str]], before: str, after: str,
+        newline: str) -> None:
+    text = JOB_DAYS_FILE.replace("\n", newline)
+    (project / FILE).write_bytes(text.encode("utf-8"))
+    add_byte_order_mark(project / FILE)
+    sent: list[str] = []
+
+    _job_days().change(sent.append, **asked)
+
+    assert len([hive for hive in sent if "ALTER TABLE" in hive]) == 1
+    assert (project / FILE).read_bytes() == text.replace(before, after).encode("utf-8")
+
+
+def test_change_leaves_python_the_text_of_a_file_in_the_encoding_it_names(
+        project: Path) -> None:
+    """Written in UTF-8 under a line that names another, each accent would turn into others."""
+    text = f"# -*- coding: cp1252 -*-\n# Les jours de Zoé\n{JOB_DAYS_FILE}"
+    (project / FILE).write_bytes(text.encode("cp1252"))
+
+    _job_days().change(_keeping([]), add_columns={"fails": "bigint"})
+
+    with tokenize.open(project / FILE) as file:
+        written = file.read()
+    assert "# Les jours de Zoé\n" in written
+    assert '"fails": "bigint"' in written
+
+
+def test_change_puts_the_edited_file_in_place_whole(project: Path) -> None:
+    """The ALTER has been sent, so a write that stops halfway must leave the old file. A second
+    name for the old file still holds it only where it was replaced, and never written over."""
+    job_days = _job_days()
+    (project / "the_old_file.py").hardlink_to(project / FILE)
+
+    job_days.change(_keeping([]), add_columns={"fails": "bigint"})
+
+    assert '"fails": "bigint"' in (project / FILE).read_text(encoding="utf-8")
+    assert (project / "the_old_file.py").read_text(encoding="utf-8") == JOB_DAYS_FILE
+
+
+# --- A helper .py beside a Scheduled run's notebook (ticket 80) -------------------------------
+
+HELPER = "scheduled_runs/weekly/helper.py"
+
+
+@pytest.mark.parametrize("code", [
+    IMPORT,
+    "from tables.mart_dev import job_days\n",
+    'from sqlglot_composer import project\n\njob_days = project.load("mart_dev.job_days")\n',
+], ids=["import_of_the_file", "import_from_its_folder", "load_by_name"])
+def test_remove_refuses_while_a_helper_beside_a_run_uses_the_table(
+        project: Path, code: str) -> None:
+    _write_run(project, "from helper import *")
+    _write(project, HELPER, code)
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert HELPER in str(refused.value)
+    assert (project / FILE).is_file()
+
+
+def test_remove_passes_over_a_helper_python_cant_read_and_names_the_other(
+        project: Path) -> None:
+    _write(project, HELPER, IMPORT)
+    unread = project / "scheduled_runs/weekly/older_helper.py"
+    unread.write_bytes(f"# Zoé\n{IMPORT}".encode("cp1252"))  # names no encoding
+
+    with pytest.raises(ValueError) as refused:
+        _job_days().remove()
+
+    assert HELPER in str(refused.value)
+    assert "older_helper.py" not in str(refused.value)
+
+
+@pytest.mark.parametrize("line", [IMPORT, 'days = project.load("mart_dev.job_days")'],
+                         ids=["import", "load_by_name"])
+def test_remove_passes_over_the_notebook_papermill_saved_of_a_past_run(
+        project: Path, line: str) -> None:
+    """It is a record: no scheduler runs it again."""
+    record = project / "scheduled_runs/weekly/runs/2026-09-24.ipynb"
+    record.parent.mkdir(parents=True)
+    notebooks.write_notebook(record, [("code", line)])
+    saved = json.loads(record.read_text(encoding="utf-8"))
+    saved["metadata"]["papermill"] = {"version": "2.6"}
+    record.write_text(json.dumps(saved), encoding="utf-8")
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
