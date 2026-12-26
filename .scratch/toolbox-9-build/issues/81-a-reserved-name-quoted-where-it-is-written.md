@@ -1,7 +1,7 @@
 # A reserved name, quoted where a name is written
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 76, 79
 Size: M
 

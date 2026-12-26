@@ -339,6 +339,9 @@ Tickets that share a file wait on each other through `Blocked by:`; a wave's tic
 
 - 33: the usability round of 9.0, ten scenarios with SQL Builder's five: all pass, B4 at its second run, and what it found is fixed (8179ff3a, c0534950). dev holds 9.0; the export to main is the user's.
 
+- 72 to 81, the refactor sweep: each reader of a file, an import, a comment, a type and a name is one function now, and most fixed a fault.
+- 82 to 94, the messy Upgrade before and after: 2 rounds of testers and 3 replays. The Upgrade proves each table's Hive the same, an old run keeps 8.10's calls and order (ADR 0022), and convert has Hive's own rules for a decimal's type, a UNION ALL's and a stack's (d3e54cef).
+
 ## Resumed (2026-12-22)
 
 The user: "Examine the commits you were not responsible for and assess whether or not you need

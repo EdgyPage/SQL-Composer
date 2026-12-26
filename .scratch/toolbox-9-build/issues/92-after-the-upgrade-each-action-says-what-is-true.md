@@ -1,7 +1,7 @@
 # After the Upgrade, each action says what is true
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 82, 89
 Size: L
 

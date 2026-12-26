@@ -1,7 +1,7 @@
 # A table file with a byte order mark, read alike everywhere
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 73, 78
 Size: S
 

@@ -1,7 +1,7 @@
 # Hive convert still misreads, and the tables it left in 8.10
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 90
 Size: L
 

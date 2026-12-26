@@ -1,7 +1,7 @@
 # What an upgraded Project still loses in production
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 82, 89
 Size: L
 

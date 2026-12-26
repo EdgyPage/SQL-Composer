@@ -1,7 +1,7 @@
 # The messy Upgrade, after: the first round replayed, and a new one
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 84, 85, 86, 87, 88, 89, 90
 Size: L
 

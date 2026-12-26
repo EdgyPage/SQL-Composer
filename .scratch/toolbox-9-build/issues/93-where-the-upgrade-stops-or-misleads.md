@@ -1,7 +1,7 @@
 # Where the Upgrade still stops, or its words mislead
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 91
 Size: L
 

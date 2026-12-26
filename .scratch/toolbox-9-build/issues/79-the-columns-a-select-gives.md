@@ -1,7 +1,7 @@
 # The columns a SELECT gives, and what * stands for
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 74, 76, 77
 Size: L
 

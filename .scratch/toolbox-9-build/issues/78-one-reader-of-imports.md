@@ -1,7 +1,7 @@
 # One reader of what a Project file imports
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 72, 74
 Size: M
 
