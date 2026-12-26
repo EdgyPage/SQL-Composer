@@ -299,6 +299,12 @@ In the order to build them. Each was run by a tester and again by one who tried 
   and save .h5 files in a script that doesn't have the Project on its path.' Have
   upgrade_runs._what_9_lacks also box a call to HDFStore, read_hdf or to_hdf, beside the `import
   tables` it already finds.
+- **Left by 91.** `project.load("mart.reader")` above `connect(...)`, where mart.reader reads a table
+  that asks the warehouse as it is imported: 8.10 sent its write, and 9 stops with "No connection" and
+  no box. `upgrade_runs._why_what_it_reads_may_stop` gives the box for the import: give it for the
+  load too.
+- **Left by 92.** How-to 28 names `convert` alone where `onboarding.convert(...)` is the call, and
+  `tests/test_how_tos.py` fails on it.
 
 ## Done when
 
