@@ -1244,9 +1244,12 @@ def test_the_box_of_moved_hive_files_says_which_file_a_pattern_must_leave_out(
         assert said in box
 
 
+@pytest.mark.parametrize("long_text", [
+    "Pass the connection itself, and nothing else. " * 8, "é" * 150],
+    ids=["a_sentence", "letters_of_two_bytes"])
 def test_a_long_text_in_a_script_is_never_looked_up_as_a_file(
-        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Linux stops at a file's name of over 255 letters, where Windows finds no such file."""
+        old: Path, monkeypatch: pytest.MonkeyPatch, long_text: str) -> None:
+    """Linux stops at a file's name of over 255 bytes, where Windows finds no such file."""
     asked = Path.stat
 
     def as_on_linux(path: Path, **how: bool) -> os.stat_result:
@@ -1254,7 +1257,6 @@ def test_a_long_text_in_a_script_is_never_looked_up_as_a_file(
             raise OSError(errno.ENAMETOOLONG, "File name too long", str(path))
         return asked(path, **how)
 
-    long_text = "Pass the connection itself, and nothing else. " * 8
     for script in ("nightly.py", "building_blocks/words.py"):
         _write(old, script, f"SAID = {long_text!r}\n")
     _add_run(old, "daily", SETUP, f"said = {long_text!r}\n{DAILY}")

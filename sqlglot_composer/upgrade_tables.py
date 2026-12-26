@@ -471,16 +471,18 @@ def _sort_the_others(root: Path, others: dict[str, list[_TableMade]], found: Ref
             step_in_9=_step_to_make_its_file(name))
 
 
-# What the name of a file in references/ is, without its .py. Linux stops at a longer one, as a
-# whole sentence of a script would be.
-_A_FILES_STEM = re.compile(r"\w{1,200}")
+# What the name of a file in references/ is, without its .py. Linux stops at one of more than
+# 255 bytes, as a whole sentence of a script would be, and an accented letter is two or more.
+_A_FILES_STEM = re.compile(r"\w+")
+_LONGEST_STEM_BYTES = 250
 
 
 def is_your_file(stem: str, names: dict[str, str], root: Path) -> bool:
     """Whether references/<stem>.py is a file of the user's that stays there, and so does each
     import of it: no Table reference, and no Database the Project actions wrote. `stem` may be
     any text a script holds."""
-    if stem in names or not _A_FILES_STEM.fullmatch(stem):
+    if (stem in names or not _A_FILES_STEM.fullmatch(stem)
+            or len(stem.encode("utf-8")) > _LONGEST_STEM_BYTES):
         return False
     path = root / project_files.REFERENCE.shown(stem)
     return path.is_file() and not project_files.is_database_module(path)
