@@ -358,8 +358,8 @@ class _Boxes:
             database = self._example_database()
             for _, _, text in reversed(finds_tables):
                 database = self._database_named_in(text) or database
-            sends_hive = any(".hql" in text for _, _, text in finds_tables)
-            line_of_code = _NAME_EACH_HQL if sends_hive else _NAME_EACH_TABLE
+            names_an_hql = any(".hql" in text for _, _, text in finds_tables)
+            line_of_code = _NAME_EACH_HQL if names_an_hql else _NAME_EACH_TABLE
             found.append((number, line,
                           f"{_LAYOUT_CHANGED}{line_of_code.format(database=database)}"))
         return found
@@ -910,7 +910,7 @@ def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> N
         cells = singular_or_plural(len(numbers), "cell", "cells")
         cells += f" {in_words([str(number) for number in numbers])}"
         given_again = _values_given_again(path, text)
-        needs = _import_for_cells(path, numbers, name, text, given_again)
+        needs = _import_for_cells(path, numbers, name, text, given_again, upgrade.root)
         listed.append(f"{notebook}, {cells}, is now {archive}/{notebook}{needs}")
         if given_again:
             example = given_again[0]
@@ -939,24 +939,33 @@ def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> N
         f"{'; '.join(listed)}. {in_their_place}")
 
 
-def _names_defined_in(table_text: str) -> set[str]:
+def _names_a_cell_had(table_text: str, root: Path) -> set[str]:
     """Each name a table's file gives a meaning at its top, or imports from a Building block or
     another table's file: a cell beside the logic had those from it too."""
     names: set[str] = set()
     for statement in ast.parse(table_text).body:
-        module = statement.module or "" if isinstance(statement, ast.ImportFrom) else ""
-        if (not isinstance(statement, (ast.Import, ast.ImportFrom))
-                or module.split(".")[0] in (project.TABLES, project.BLOCKS)):
-            names |= _names_bound_by(statement)
-    return names - {"*"}
+        modules = []
+        if isinstance(statement, ast.ImportFrom):
+            modules = [statement.module or ""]
+        elif isinstance(statement, ast.Import):
+            modules = [alias.name for alias in statement.names]
+        ours = [module for module in modules
+                if module.split(".")[0] in (project.TABLES, project.BLOCKS)]
+        if modules and not ours:
+            continue
+        bound = _names_bound_by(statement)
+        if "*" in bound:
+            bound |= set(upgrade_tables.names_given(ours[0], root))
+        names |= bound - {"*"}
+    return names
 
 
 def _import_for_cells(notebook: Path, numbers: list[int], name: str, table_text: str,
-                      given_again: list[str]) -> str:
+                      given_again: list[str], root: Path) -> str:
     """The imports that give these cells of a table's old notebook what they use of the table's
     file and of 8.x's project, as the end of a sentence; "" where they use neither. A cell gives
     each of `given_again` a value of its own."""
-    names_in_its_file = _names_defined_in(table_text) - set(given_again)
+    names_in_its_file = _names_a_cell_had(table_text, root) - set(given_again)
     used = set()
     for cell in _cells_outside_the_logic(notebook):
         if cell.number in numbers:

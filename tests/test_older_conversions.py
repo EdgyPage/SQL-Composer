@@ -32,7 +32,7 @@ from conftest import project_on_the_path, tree_state
 from converted_scripts import (
     BothRuns, Case, code_of, differences, silent_differences,
 )
-from sqlglot_checks.by_place_hive import ByPlaceHive
+from sqlglot_checks.by_place_hive import ByPlaceHive, Held
 from workflow_warehouse import Warehouse
 
 from sqlglot_composer import Project, notebooks, onboarding, project_log, saved_tables
@@ -755,6 +755,13 @@ def test_the_copy_of_a_history_that_gained_a_column_gives_it_null(
     file.write_text(text, encoding="utf-8")
     saved_tables.forget_written_modules([file])  # As a restarted notebook has.
 
+    [line] = [each for each in Project(project).check(both.ours.query).lines
+              if each.startswith(_file_of(table))]
+    assert "add note" in line
+    assert "admin.add_columns(" in line
+    held = both.ours.tables[table]  # What that ALTER leaves: the oracle sends none.
+    both.ours.tables[table] = Held({**held.data, "note": "string"}, held.partitions,
+                                   [(*row[:-1], None, row[-1]) for row in held.rows])
     line = _lines(project, both.ours.query)[_file_of(table)]
     assert "team_x.day_again has no note, so the copy leaves it NULL" in line
     _run_in_the_workbench(project, _code_of_the_rows(line), both.ours, monkeypatch)

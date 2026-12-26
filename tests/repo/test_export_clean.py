@@ -600,7 +600,7 @@ def test_a_clone_a_gitignore_left_a_file_out_of_says_how_to_commit_it(
 
     assert stopped.returncode != 0
     said = " ".join(stopped.stderr.split())
-    assert "a line of your .gitignore may leave it out" in said
+    assert "a line of your .gitignore may have left it out of the commit" in said
     left_out = "sqlglot_composer/sql_builder/empty.xlsx"
     assert f"git add -f {left_out}" in said
     clone = clone_of(project_repo, "-f", left_out)

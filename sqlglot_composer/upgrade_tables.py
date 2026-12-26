@@ -2055,11 +2055,14 @@ class ProjectImports:
 
 
 def nodes_outside_functions(node: ast.AST) -> Iterator[ast.AST]:
-    """The node and what is in it, except the bodies of functions, which run when called."""
+    """The node and what is in it, except the bodies of functions, a lambda's too, which run
+    when called."""
     yield node
-    body = []
+    body: list[ast.AST] = []
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        body = node.body
+        body = [*node.body]
+    elif isinstance(node, ast.Lambda):
+        body = [node.body]
     for child in ast.iter_child_nodes(node):
         if child not in body:
             yield from nodes_outside_functions(child)

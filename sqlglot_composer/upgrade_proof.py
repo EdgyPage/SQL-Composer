@@ -670,13 +670,18 @@ def call_that_prints_hive(name: str) -> str:
     return f'print(project.table("{name}").hive())'
 
 
+def lines_of_moving_values(name: str, moving: set[tuple[str, str]]) -> list[str]:
+    """What to say of each value of a table's file that couldn't be compared, as it is another
+    each time. There is nothing to do about one: a function that writes it is said apart."""
+    return [f"{possessive(name)} {part} wasn't compared with what it was before, since it "
+            "changes by itself, as the time of day does"
+            for table, part in sorted(moving) if table == name and part not in FUNCTIONS]
+
+
 def lines_not_compared(name: str, before: TableGiven, after: TableGiven,
                        moving: set[tuple[str, str]]) -> list[str]:
-    """What to say of each function whose Hive couldn't be compared, or each name whose value
-    couldn't, and why."""
-    lines = [f"{possessive(name)} {part} wasn't compared with what it was before, since it "
-             "changes by itself, as the time of day does."
-             for table, part in sorted(moving) if table == name and part not in FUNCTIONS]
+    """What to do about each function whose Hive couldn't be compared, and why."""
+    lines = []
     for function in FUNCTIONS:
         old, new = before.hive.get(function), after.hive.get(function)
         shown = f"{possessive(name)} {function}()"

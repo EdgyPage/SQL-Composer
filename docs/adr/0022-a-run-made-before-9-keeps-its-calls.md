@@ -33,7 +33,9 @@ So 9 keeps the calls, and the Upgrade leaves the run's code alone.
   could send an INSERT given after a DELETE before it, and lose the new rows.
 - **They are for old code.** No Template and no how-to but the Upgrade's names them. A new run
   imports its tables from their files. A table's file and a Building block can call them too, and
-  the Upgrade's proof of each table's Hive (ticket 85) runs them as they are.
+  the Upgrade's proof of each table's Hive (ticket 85) runs them as they are. A load in a function
+  of either stays, as it reads the table afresh at each call. One at the top of a table's file runs
+  once, as an import does, so there the Upgrade writes the import.
 
 ## Considered options
 

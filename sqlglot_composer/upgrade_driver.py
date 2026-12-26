@@ -281,6 +281,7 @@ def _check_the_tables(step: upgrades.Upgrade, check: _TableCheck) -> list[str]:
                 stopped[name] = after.stopped
             lines += [line] if line else []
             continue
+        step.changed += upgrade_proof.lines_of_moving_values(name, check.moving)
         not_compared = upgrade_proof.lines_not_compared(name, before, after, check.moving)
         changed = [change for change in upgrade_proof.what_changed(name, before, after)
                    if (change.table, change.part) not in check.moving]
@@ -314,7 +315,8 @@ def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | N
         return ""
     if error is None:
         return (f"{name} wasn't compared with what it gave before, since its old files "
-                f"stopped: {upgrade_proof.error_line(before)}")
+                f"stopped: {upgrade_proof.error_line(before)}. Read its Hive once: "
+                f"{upgrade_proof.call_that_prints_hive(name)}.")
     file = project.table_file_path(name) if is_a_table else name
     _, problem = _where_it_stopped(step.root, error, file)
     if is_the_upgrades:
@@ -324,11 +326,12 @@ def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | N
                 f"or delete it. {problem}")
     if upgrade_proof.uses_the_warehouse(error):
         hive_file = Path(file).with_suffix(".hql")
-        beside = (f", beside {hive_file.as_posix()}, the Hive 8.x last exported"
-                  if (step.root / hive_file).is_file() else "")
+        compare = (f" Compare it with {hive_file.as_posix()}, the Hive 8.x last exported."
+                   if (step.root / hive_file).is_file() else "")
         return (f"{name} wasn't checked, since importing it uses the warehouse, which an "
-                "Upgrade keeps closed. Once admin/workbench.ipynb is connected, read its Hive "
-                f"there{beside}: {upgrade_proof.call_that_prints_hive(name)}. {problem}")
+                "Upgrade keeps closed. Read its Hive once, in admin/workbench.ipynb, below the "
+                f"cell that connects: {upgrade_proof.call_that_prints_hive(name)}.{compare} "
+                f"{problem}")
     return (f"{name} couldn't be imported from the Project's folder, before the Upgrade or "
             "after, so its Hive wasn't compared. If its runs worked, they may still: run one "
             f"once. {problem}")

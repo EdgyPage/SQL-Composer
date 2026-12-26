@@ -299,9 +299,10 @@ First look for these four, which the loop would get wrong without a word:
   change it to `today()` from sqlglot_composer. The loop moves only the Toolbox's `today()`, so
   the others would write the same day on every Run day. The checklist an Upgrade to 9 writes,
   admin/upgrade_9.0.md, names each table's file and Building block that calls one.
-- If your `project.build_run(...)` line gives a Run value one fixed day, as
-  `run_values={"period_end": RUN_DATE}` does, every Run day writes that day. In the loop, write
-  `run_values={"period_end": day}`, or `str(day)` for `day` if your function gives text.
+- If your `project.build_run(...)` line gives a Run value a day itself, as
+  `run_values={"period_end": RUN_DATE}` does, every Run day writes that one day. In the loop,
+  write `run_values={"period_end": day}`. If the function period_end gives text, such as
+  "2026-09-24", write `run_values={"period_end": str(day)}`.
 
 Then add the loop, by hand. Open the notebook in Jupyter:
 
@@ -325,8 +326,8 @@ Then add the loop, by hand. Open the notebook in Jupyter:
    the run stops on a night that none is passed.
 
 3. In place of its Run cell, write a Loop cell, with the line you copied as its
-   `project.build_run(...)` line: your own `leave_out=`, and your own `run_values=`, a fixed day
-   in it changed as above. The empty ones below are the Template's: with `leave_out=[]` the run
+   `project.build_run(...)` line: your own `leave_out=`, and your own `run_values=`, a day in it
+   changed as above. The empty ones below are the Template's: with `leave_out=[]` the run
    writes a table yours leaves alone. Then 4.
 
        # Loop: each Run day built and sent

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from conftest import add_byte_order_mark, project_on_the_path
 
-from sqlglot_composer import Table as TableReference, notebooks
+from sqlglot_composer import Table as TableReference, notebooks, project_making
 from sqlglot_composer.sql_builder.checks import git_hash
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.project import Project
@@ -280,7 +280,9 @@ def test_a_table_whose_write_does_not_build_is_named_with_its_error(root: Path) 
 def test_a_table_that_asks_the_warehouse_before_it_is_connected_needs_no_change(root: Path
                                                                                 ) -> None:
     project = _project(root)
-    _write(root, TEAM_DAYS, 'raise RuntimeError("No connection: call connect(...) first.")\n')
+    # As warehouse.py itself refuses, whose words check() goes by.
+    _write(root, "warehouse.py", project_making.WAREHOUSE_TEXT)
+    _write(root, TEAM_DAYS, 'from warehouse import query\n\nquery("SELECT 1")\n')
     [line] = _lines_naming(project.check(), f"{TEAM_DAYS} doesn't import")
     assert "needs no change" in line
     assert "connect(...), as admin/workbench.ipynb does" in line

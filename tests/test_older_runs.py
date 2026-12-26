@@ -10,6 +10,7 @@ test_upgrade_keeps_each_tables_hive.py tests. What else it finds gets a box in t
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -18,6 +19,7 @@ import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
+from unittest import mock
 
 import how_to_page
 import notebook_runner
@@ -192,10 +194,12 @@ def _boxes_of_runs(checklist: str) -> list[str]:
 
 def _sent_by(notebook: Path, root: Path, monkeypatch: pytest.MonkeyPatch,
              folder: Path | None = None) -> list[str]:
-    """Run a notebook's cells from its own folder, or `folder`: each Statement sent."""
+    """Run a notebook's cells from its own folder, or `folder`: each Statement sent. What a cell
+    sets in os.environ, such as RUN_DAY, goes with it."""
     (root / "sent.txt").unlink(missing_ok=True)
     folder = folder or notebook.parent
-    with monkeypatch.context() as here, project_on_the_path(folder, PROJECT_MODULES):
+    with monkeypatch.context() as here, project_on_the_path(folder, PROJECT_MODULES), (
+            mock.patch.dict(os.environ)):
         here.chdir(folder)
         here.setattr(sys, "path", list(sys.path))
         names: dict[str, object] = {"__name__": "__main__"}
@@ -1410,14 +1414,19 @@ def test_a_cell_that_gives_its_own_day_to_a_function_keeps_that_day_as_its_box_s
     assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.daily", "2026-09-20")]
 
 
+@pytest.mark.parametrize(("line", "day"), [
+    ("from building_blocks.days import last_week", "last_week()"),
+    ("from building_blocks.days import *", "last_week()"),
+    ("import building_blocks.days as days", "days.last_week()"),
+    ("from building_blocks import days", "days.last_week()")])
 def test_a_cell_gets_the_import_of_what_the_logic_took_from_a_building_block(
-        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        old: Path, monkeypatch: pytest.MonkeyPatch, line: str, day: str) -> None:
     _write(old, "building_blocks/days.py", 'def last_week() -> str:\n    return "2026-09-17"\n')
     notebook = old / "tables/mart__daily/mart__daily.ipynb"
     logic = notebooks.read_cells(notebook)[0][1]
     notebooks.write_cell_text(notebook, 1, logic.replace(
-        "import os\n", "import os\nfrom building_blocks.days import last_week\n"))
-    cell = "run_execute(write_days(last_week()), execute)"
+        "import os\n", f"import os\n{line}\n"))
+    cell = f"run_execute(write_days({day}), execute)"
     _add_cell(old, "mart.daily", cell)
     [box] = _boxes_of_table_notebooks(_upgrade(old))
     needed = "\n".join(re.findall(r"`(from tables[^`]+)`", box))
@@ -1707,14 +1716,17 @@ def test_a_load_in_a_run_that_another_file_connects_gets_no_box(
     assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.reader", "2026-09-24")]
 
 
+@pytest.mark.parametrize("a_lambda", [False, True], ids=["in_write", "in_a_lambda"])
 @pytest.mark.parametrize("reads", ["raw.orders", "mart.daily"],
                          ids=["reads_another_table", "reads_the_table_it_loads"])
 def test_a_table_that_loads_another_in_a_function_has_its_day_afresh_at_each_write(
-        old: Path, monkeypatch: pytest.MonkeyPatch, reads: str) -> None:
+        old: Path, monkeypatch: pytest.MonkeyPatch, reads: str, a_lambda: bool) -> None:
     # 8.10 ran the other table's logic at each load. The import once written there gave each
     # write the first one's day.
     imports = "import os\nfrom sqlglot_composer import project\n"
     the_day = 'project.load("mart.daily").the_day()'
+    if a_lambda:
+        imports, the_day = f"{imports}their_day = lambda: {the_day}\n", "their_day()"
     logics = {
         "mart__daily": logic_of("mart.daily", "raw.orders", A_DAY)
         + "\n\ndef the_day() -> str:\n    return DAY\n",

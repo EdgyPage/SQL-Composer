@@ -128,7 +128,7 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   `session_settings()` and `write()` twice, from its old files and from its new one. If one line
   differs, it stops, names the table, shows the line as it was and as it would be, and puts your
   files back. Each table it couldn't compare, such as one whose `write()` asks the warehouse or
-  holds the time now, gets a box: read its Hive once, with the call the box gives.
+  holds the time now, gets a box that says what to do, such as the call that shows its Hive.
 - **Code written in a hurry gives what it gave**: an import below a constant of the same name, a
   trial cell above `# logic`, tables a Building block hands on to each table that imports it, your
   own `days_between` beside the one 9.0 adds, Windows line ends in a cell. A `seed()` an older

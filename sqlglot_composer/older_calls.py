@@ -40,6 +40,7 @@ from .running import (
     write_hivevars_file,
 )
 from .schedule import logs
+from .sql_builder.checks import left_out_of_a_clone
 from .sql_builder.core.shared import counted, in_words, items_of, python_literal
 from .table_logic import TableLogic, marking_what_it_gives, writes_of
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
@@ -245,9 +246,7 @@ def _refuse_no_table_to_write(call: str) -> NoReturn:
     refuse(what=f"{call} found no table to write, so nothing was sent.",
            why="A run that writes nothing would end as one that worked.",
            fix="Check that this copy of your Project holds each table's file, "
-           "tables/<db>/<table>.py. If this is a clone, a line of your .gitignore may have "
-           "left them out of the commit. In the Project you committed from, run this, commit "
-           "and push, then pull here: git add -f tables",
+           f"tables/<db>/<table>.py. {left_out_of_a_clone([project.TABLES])}",
            error=ValueError)
 
 
