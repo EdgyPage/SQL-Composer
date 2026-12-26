@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import re
 import warnings
@@ -29,9 +30,11 @@ from ..project_files import ORIGINAL_DATABASE, TABLE_FILE_ENDS
 from ..lineage.project_lineage import table_files
 from ..project_shared import one_line_message
 from ..running import to_hive
+from ..table_files import saved_table_call
 from .adding import check_sources_import, source_from_warehouse, source_text
 from .carried import (
-    Carried, FileBefore, LogicToday, carry_over, file_before, lines_of, logic_today,
+    Carried, FileBefore, LogicToday, _decision_read, carry_over, file_before, lines_of,
+    logic_today,
 )
 from .older_rows import (
     FromBefore, columns_given_by, line_of_other_columns, lines_of_rows_from_before,
@@ -391,7 +394,7 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
             events = script_events.ScriptEvents(ordered, database)
             events.note_reads()
             earlier = {}
-            guessed_types: set[str] = set()
+            guessed_types = {name for name, columns in types.items() if "" in columns.values()}
             opt_outs: dict[str, list[str]] = {}
             for original in script_events.tables_in_order(ordered):
                 workbook_decision_lines = workbook_decisions.get(names[original])
@@ -577,7 +580,7 @@ def _add_conversion_sources(opened: project.Project, files: WrittenFiles,
             written = write_file(files, relative, source_text(source))
             lines += [written, *notes]
             files.log_lines.append((name, written))
-        types[name] = _known_types(opened.table(name))
+        types[name] = _types_told(opened, name)
     return types
 
 
@@ -733,8 +736,25 @@ def _original_text(writes: list[BatchStatement], database: str) -> str:
 
 
 def _known_types(table: saved_tables.Table) -> dict[str, str]:
-    """The types the Hive reader knows from this Table reference."""
+    """The types this Table reference gives, "" for a column it gives none."""
     return {name: kind or "" for name, kind in table._columns.items()}
+
+
+def _types_told(opened: project.Project, name: str) -> dict[str, str]:
+    """The types a table's file tells the Hive reader: "" too for a column whose Decision line,
+    such as COLUMN_2_TYPE, still waits on you, where the file gives "string" until then."""
+    types = _known_types(opened.table(name))
+    text = (opened.root / table_path(name)).read_text(encoding="utf-8-sig")
+    tree = ast.parse(text)
+    call = saved_table_call(tree, split_table_name(name)[1])
+    for argument in call.keywords if call is not None else []:
+        if argument.arg != "columns" or not isinstance(argument.value, ast.Dict):
+            continue
+        for column, kind in zip(types, argument.value.values):
+            decision = _decision_read(kind)
+            if decision and project.is_decision_open(tree, decision, text):
+                types[column] = ""
+    return types
 
 
 def moves_in_words(moves: list[tuple[int, str, str]]) -> str:
@@ -952,9 +972,11 @@ class _ConversionTable:
                    why="The export needs this table's write().",
                    fix=f"Check the SavedTable call in {relative}, or choose to overwrite "
                    "that file when you convert again.", error=ValueError)
-        types[self.name] = _known_types(table)
+        types[self.name] = _types_told(opened, self.name)
+        self.note_guessed_types(types[self.name])
         if writes_python:
-            change_lines = [*self.what_changed(types[self.name]), *self.what_was_carried(root)]
+            change_lines = [*self.what_changed(_known_types(table)),
+                            *self.what_was_carried(root)]
         if hql in choices:
             if export is None:
                 export = saved_tables.exported_hive(table)
@@ -997,10 +1019,7 @@ class _ConversionTable:
         self.opt_outs += self.carried.opt_outs
         if not self.carried.copied:
             return export
-        table = opened.table(self.name)
-        if not project.open_decision_lines(path, ""):
-            self.guessed_types.discard(self.original)
-        return saved_tables.exported_hive(table)
+        return saved_tables.exported_hive(opened.table(self.name))
 
     def write_python(self, opened: project.Project, types: dict[str, dict[str, str]],
                      query: Callable[[str], pd.DataFrame] | None
@@ -1078,6 +1097,8 @@ class _ConversionTable:
             self.events.keep_the_history(self.original)
         known_target = converting.known_table(self.ordered, self.original)
         converting.write_stars_by_place(pieces, known_target, types)
+        for piece in pieces:
+            converting.cut_folded_rows(piece, types)
         hive = self.events.write_of_pieces(self.original, self.names)
         self.unset_variables = self.events.unset_variables(self.original, hive)
         columns, partitions = self.first_columns(pieces, types, query)

@@ -138,3 +138,48 @@ sqlglot_composer/core/calculations.py:119 (values_type) and :632 (fill_null)
 - `sqlglot_composer/core/calculations.py`, `sqlglot_composer/sql_builder/core/hive_types.py`
 
 ## Comments
+
+- **Tests (2026-12-25).** 53 tests fail on the code before. The seam is `convert`, its files read and its write()s run beside the script by the oracle: the new `tests/test_convert_values_and_types.py` holds each script above (1: values
+  set again, and the refusal; 2: types not told; 3: casts; 4 and 5: both kinds of query). The type rules are cases of `HIVES_TYPES` in `test_converting.py` and `ARITHMETIC` in `test_calculation_types.py`. `project.check()` on an older
+  table: `staged_days`, `staged_whole` and `right_staged` in `test_older_conversions_messy.py`, converted by 8.10 into `converted_by_8_10/messy.json`. Once the table is made again as its line says, `check()` must stop naming it, though
+  its file still reads the variable elsewhere. The oracle has a source with decimals, `sales.prices`, holds a decimal or a double as a number, and `converted_scripts.convert` takes `staging=` and `overwrite=`. A few new cases pass already and
+  hold what is right: a script whose types agree gets no CAST, a day's TRUNC is text, and a double column beside a decimal is a double. No test says whether `COUNT(q)` of a column not told asks: its type is a bigint whatever it reads.
+- **Implementation (2026-12-25).** 1: `converting.rows_folded_into`, by `with_own_values` and `values_set_before`, is the one rule both folds call; the refusal now says "no line above it" sets the variable, as its own script may set it below. `_set_values`
+  compares each CTE of the file with the CTE of its name `convert` makes today, so a table made again is named no more. 2: `COUNT(q)` of a column not told stays a `bigint` and asks nothing, as does any value whose type doesn't depend on `q`'s; a type
+  DESCRIBE gives a query's column is now written as Hive writes it, `decimal(12,2)`. 3: what a value is of is only known once DESCRIBE has answered, so the fold marks its query with the table's types and `cut_folded_rows` writes the casts when the file
+  is built; a query with DISTINCT, a UNION, HAVING or a sort is cast in a SELECT around it, `filled`, as a cast within it could change which rows it gives. 5: `values_type` tells no type for any double beside a decimal but a table's own column, as `+` and
+  `*` do, so a fraction inside an `if_else` counts too. The golden Hive corpus comes out the same, and so do the scripts the convert tests hold but for this ticket's. Outside Files: the ticket's lines in `CHANGES.md`.
+- **Review fixes (2026-12-25).** Each finding is fixed. Spec, in place of what Implementation says of each: `values_type` tells no type beside a decimal only for a fraction typed in, itself or within a calculation such as an `if_else`, so
+  an average of doubles beside a decimal is a `double` again, as before this ticket; and a type DESCRIBE gives is kept as DESCRIBE writes it. The oracle's DESCRIBE wrote `decimal(12, 2)`, where Hive's has no blank, so
+  `tests/sqlglot_checks/by_place_hive.py` was mended. In a query kept whole, `COALESCE(total, AVG(weight))` still asks where a built one tells a `double`, as Settled 5 has the typer use `_may_be_a_typed_fraction`: it asks more, and tells nothing wrong.
+  Standards: `_types_told` calls carried.py's `_decision_read`, by its private name as `_same_type` is called elsewhere, since carried.py isn't in Files: making it public is left undone. `_HiveTyper._source_and_place` is the one lookup of what a
+  column reads, and the three names are changed. `_types_told` also reads a file that starts with a byte order mark.
+- **Finish (2026-12-25).** One test fails, and it isn't a snapshot's: `tests/repo/test_dead_code.py::test_a_private_name_is_reached_from_another_file_only_where_listed`. `conversion.py` imports `_decision_read` from
+  `carried.py`, and that name isn't in the test's `PRIVATE_SEAMS`, where `_same_type`, the case the note above leans on, is listed with its reason. Both mends are outside Files, so neither is made: drop the underscore in `carried.py` and
+  at its one use in `conversion.py`, or add the name and a reason to `PRIVATE_SEAMS`.
+
+## Answer
+
+Each of the five faults is mended where it stood.
+
+1. A staging table folded into the table that reads it keeps the SET values it was filled with. `converting.rows_folded_into` is the one rule both folds call, its refusal too. `project.check()` names an older table that has the reader's
+   value there, and stops naming it once the table is made again.
+2. A column whose type waits on a Decision is told to no later table: each asks for its own, or takes DESCRIBE's type.
+3. Rows folded into a WITH are cast to their staging table's types, only where the value's type isn't told as the same.
+4. In a query kept whole, `TRUNC` of a number or of a value not told asks, `TRUNC` of a day is text, and a bare `DECIMAL` is a `decimal(10,0)`.
+5. A decimal beside a number typed with a point, in a COALESCE, a CASE, an IF, `fill_null`, `if_else` or `first_match`, tells no type, so `convert` asks. A double column beside a decimal is still a double.
+
+Done when:
+
+- **Each script above gives the rows of its original, or a Decision:** holds on sqlglot 30.23.0, in `tests/test_convert_values_and_types.py`, with the type rules in `test_converting.py` and `test_calculation_types.py`.
+- **`project.check()` names an older table the first fault made wrong:** holds, in `tests/test_older_conversions_messy.py`, on tables 8.10 converted.
+- **The Hive corpus and each Example project come out as they do now:** holds on 30.23.0: `tests/test_hive_corpus.py` and `tests/test_example_projects.py` pass, and no file in `example_projects/` changed. At 30.34.0 it waits on the
+  whole suite.
+
+The ticket stays open for these:
+
+- **The test in Finish above fails,** and will fail the whole suite until one of its two mends is made.
+- **The whole suite hasn't run,** at the pin or at the newest sqlglot. It runs once, after this wave is merged, and writes `tests/snapshot/known.txt` and `known-30.34.0.txt`. Until then each test that shows new Hive ends in "doesn't
+  know": 105 errors in this ticket's four test files run with the Hive corpus, all of that kind. The finish ran `tests/repo` and the convert test files too, with no other failure seen, but `test_older_conversions.py` was cut off by its
+  time limit at about 81%, and the run holding `test_convert_scripts.py`, `test_convert_work_scripts.py` and `test_convert_workbook.py` at about 92%.
+- **No beginner reader has run,** though the refusal for a variable no line above sets has new words, `project.check()` has a new line, and `convert` asks for more types.

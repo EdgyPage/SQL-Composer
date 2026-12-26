@@ -4,9 +4,10 @@ ticket 10).
 `common_type` is the one type Hive gives values together: a CASE's, an if_else's or a
 COALESCE's, or a column of Statements stacked with UNION ALL. `calculated_type` is the type of
 a +, -, * or /, and `aggregate_type` a count's, a sum's or another aggregate's (Toolbox 9,
-ticket 75). `hive_type_name` writes a type as Hive names it. `is_type_change_allowed` says
-whether Hive 3 lets a column's type change, as admin.change_column asks (Toolbox 8.11,
-ticket 04). Each reads type names alone, with nothing of the Toolbox's own.
+ticket 75). `hive_type_name` writes a type as Hive names it, and `type_with_its_sizes` one a
+column is made with. `is_type_change_allowed` says whether Hive 3 lets a column's type change,
+as admin.change_column asks (Toolbox 8.11, ticket 04). Each reads type names alone, with nothing
+of the Toolbox's own.
 """
 
 from __future__ import annotations
@@ -143,6 +144,21 @@ def hive_type_name(hive_type: str | None) -> str:
     lowered = lowered.replace("double precision", "double")
     word = _type_word(lowered)
     return _TYPE_NAMES.get(word, word) + lowered[len(word):]
+
+
+def type_with_its_sizes(hive_type: str) -> str:
+    """A type as Hive names it, a decimal with the sizes Hive gives one written without them:
+    decimal(10,0) for DECIMAL or NUMERIC, and decimal(12,0) for DECIMAL(12)."""
+    name = hive_type_name(hive_type)
+    if _type_word(name) != "decimal":
+        return name
+    whole, fraction = _decimal_digits(name)
+    return f"decimal({whole + fraction},{fraction})"
+
+
+def is_text_or_day(hive_type: str | None) -> bool:
+    """Whether a type is text, a date or a timestamp: what Hive's day functions read."""
+    return _type_group(hive_type_name(hive_type)) in ("string", "day")
 
 
 def _type_word(hive_type: str) -> str:

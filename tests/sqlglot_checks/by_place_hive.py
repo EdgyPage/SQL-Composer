@@ -25,6 +25,7 @@ Row = tuple[object, ...]
 # How sqlite3 compares a column of each type, so an INT's 9 equals '09', as in Hive.
 AFFINITIES = {"string": "TEXT", "bigint": "INTEGER", "int": "INTEGER"}
 BITS = {"tinyint": 8, "smallint": 16, "int": 32, "bigint": 64}  # a whole-number type's
+WITH_A_FRACTION = ("decimal", "double", "float")  # how each such type starts
 
 
 @dataclass
@@ -78,6 +79,11 @@ SOURCES = {
                             [(1, "Ann"), (2, "Bo"), (3, "Cy")]),
     "sales.refunds": Held({"order_id": "bigint", "amount": "bigint"}, {"dt": "string"},
                           [(1, 3, "2026-09-24"), (2, 21, "2026-09-23")]),
+    # What is left of a price over 20 is 9, 10 or 7: as text, 9 is the largest.
+    "sales.prices": Held({"id": "bigint", "price": "decimal(10,2)", "rate": "decimal(10,2)",
+                          "total": "decimal(24,2)", "weight": "double", "code": "string"}, {},
+                         [(1, 29, 4, 100, 1.5, "8"), (2, 30, 8, None, 2.5, "9"),
+                          (3, 47, 2, 300, None, "10")]),
 }
 
 # Statements that change no rows.
@@ -341,7 +347,8 @@ _COMPARED = {exp.EQ: operator.eq, exp.NEQ: operator.ne, exp.LT: operator.lt,
 
 
 def _types(columns: list[exp.Expression]) -> dict[str, str]:
-    return {column.name.lower(): column.args["kind"].sql("hive").lower()
+    """Each column's type as Hive's DESCRIBE writes it, decimal(12,2) with no blank in it."""
+    return {column.name.lower(): column.args["kind"].sql("hive").lower().replace(", ", ",")
             for column in columns if isinstance(column, exp.ColumnDef)}
 
 
@@ -360,7 +367,18 @@ def as_type(value: object, kind: str) -> object:
         # A fraction is cut, and a number too large for its type wraps, as Hive's CAST does.
         half = 2 ** (BITS[kind] - 1)
         return (int(str(value).partition(".")[0]) + half) % (2 * half) - half
+    if kind.startswith(WITH_A_FRACTION):
+        # Held as a number, so the largest of them is by number and not by text.
+        return value if isinstance(value, (int, float)) else _number_in(str(value))
     return str(value)
+
+
+def _number_in(text: str) -> int | float | None:
+    """The number a text holds, or None, as Hive's CAST gives NULL."""
+    for kind in (int, float):
+        with contextlib.suppress(ValueError):
+            return kind(text)
+    return None
 
 
 def _grouping_sets_as_unions(tree: exp.Expression) -> exp.Expression:

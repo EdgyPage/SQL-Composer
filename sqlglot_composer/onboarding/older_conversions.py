@@ -584,6 +584,19 @@ def _stacks_in(tree: exp.Expression) -> list[list[exp.Select]]:
                               exp.SetOperation)]
 
 
+def _variables_left_in(file: exp.Expression, today: exp.Expression) -> set[str]:
+    """Each variable a CTE of a file reads where the CTE of its name that convert makes today
+    has a value in its place: the one its staging table was filled with."""
+    read_today = {cte.alias.lower(): hive_variables_in(sql_text(cte.this))
+                  for cte in today.find_all(exp.CTE)}
+    found: set[str] = set()
+    for cte in file.find_all(exp.CTE):
+        name = cte.alias.lower()
+        if name in read_today:
+            found |= hive_variables_in(sql_text(cte.this)).keys() - read_today[name].keys()
+    return found
+
+
 def _without_backticks(value: exp.Expression) -> str:
     """A value as Hive, each name as it is said."""
     plain = value.copy()
@@ -1033,27 +1046,40 @@ class _Compared:
         return f"{split_table_name(self.name)[0]}.{split_table_name(dev)[1]}"
 
     def _set_values(self) -> list[str]:
-        """A SET value the file spells otherwise than its script, or gives to a query that has
-        another there."""
+        """A SET value the file spells otherwise than its script, or gives to a query, a folded
+        staging table's too, that has another there."""
         found = []
         pieces = self.effect.pieces()
-        first = self.reading.effects.values_set_before(pieces[0])
-        for name, value in first.items():
+        first_values = self.reading.effects.values_set_before(pieces[0])
+        for name, value in first_values.items():
             sent = self.today.values_set().get(name, "")
             if sent and sent != value and "".join(sent.split()) == "".join(value.split()):
                 found.append(f"it sets {name.removeprefix('hiveconf:')} to {sent}, where your "
                              f"script sets {value}")
-        if self.today.kept_whole and len(pieces) == 1:
-            return found
-        still_read = hive_variables_in(self.today.hive)
+        still_read = set(hive_variables_in(self.today.hive))
         for piece in pieces[1:]:
-            values = self.reading.effects.values_set_before(piece)
-            for name in hive_variables_in(piece.text):
-                if name in still_read and values.get(name) != first.get(name):
-                    found.append(
-                        f"it gives {name.removeprefix('hiveconf:')} the value "
-                        f"{first.get(name)} everywhere, where your script gives the write at "
-                        f"{piece.where()} the value {values.get(name)}")
+            found += self._other_value_lines(piece, first_values, still_read)
+        for piece in pieces:
+            for each in piece.folded:
+                found += self._other_value_lines(each, first_values,
+                                                 _variables_left_in(self.file, piece.tree))
+        return found
+
+    def _other_value_lines(self, write: BatchStatement, first_values: dict[str, str],
+                           variables_read: set[str]) -> list[str]:
+        """A line for each variable a write of the script reads, of `variables_read`, those the
+        file reads, that the script gives another value there than the file does: the one of
+        `first_values`, those set before the table's first write."""
+        found = []
+        values = self.reading.effects.values_set_before(write)
+        for name in hive_variables_in(write.text):
+            if name in variables_read and values.get(name) != first_values.get(name):
+                here = "no value"
+                if name in first_values:
+                    here = f"the value {first_values[name]} everywhere"
+                found.append(
+                    f"it gives {name.removeprefix('hiveconf:')} {here}, where your script "
+                    f"gives the write at {write.where()} the value {values.get(name)}")
         return found
 
     def _values_set_twice(self) -> list[str]:

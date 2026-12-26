@@ -31,7 +31,8 @@ from sqlglot.optimizer.scope import Scope, traverse_scope
 from ..core.describe import Description
 from ..sql_builder.core.engine import sort_array_class
 from ..sql_builder.core.hive_types import (
-    NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name,
+    NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name, is_ordered,
+    is_text_or_day, type_with_its_sizes,
 )
 from ..core.script_tags import (
     TAG,
@@ -1981,6 +1982,10 @@ def _is_renamed(old: str, new: str, always: bool) -> bool:
     return bool(new) and (always or old != new.lower())
 
 
+# The clauses that sort a query's rows or spread them over Hive's workers.
+_SORTS = ("order", "sort", "cluster", "distribute")
+
+
 def _sort_by_new_names(query: exp.Expression, was: list[str], names: list[str],
                        text: str, always: bool) -> None:
     """Have what sorts or spreads a query's rows read each column by its new name, and, with
@@ -1989,7 +1994,7 @@ def _sort_by_new_names(query: exp.Expression, was: list[str], names: list[str],
     by_name = {old: exp.column(name_in_hive(new)) for old, new in zip(was, names, strict=True)
                if old and _is_renamed(old, new, always)}
     order = query.args.get("order")
-    for clause in ("order", "sort", "cluster", "distribute"):
+    for clause in _SORTS:
         _read_outputs_again(query.args.get(clause), by_name, was, names)
     for each in list(order.expressions if order is not None else []):
         number = each.this if isinstance(each, exp.Ordered) else each
@@ -2431,6 +2436,9 @@ READ_AT = "read_at"
 AS_IT_WAS = "as_it_was"
 # Whether script_events.py has worked out where that read finds its rows.
 SETTLED = "settled"
+# What a query folded into a statement that reads its table holds in its tree's meta: the type
+# of each column of that table, which cut each value saved there.
+_CUT_TO = "cut_to"
 
 
 @dataclass(frozen=True)
@@ -3190,22 +3198,30 @@ def _selects_written_out(piece: BatchStatement, types: dict[str, dict[str, str]]
                          ) -> dict[int, exp.Select]:
     """Each SELECT of a write that has a `*`, by its id, as sqlglot writes it out from `types`;
     none where it can't."""
-    with_stars = {}
-    for select in list(piece.tree.find_all(exp.Select)):
-        if any(is_star(item) for item in select.expressions):
-            number = str(len(with_stars))
-            with_stars[number] = select
-            select.meta["with_star"] = number
     # A `*` written out reads the columns by the names Hive gives them in the script.
-    typed = _typed_query(piece, types, names_proposed=False) if with_stars else None
-    written_out = {}
-    for select in typed.find_all(exp.Select) if typed is not None else []:
-        number = select.meta.get("with_star")
-        if number is not None and not any(is_star(item) for item in select.expressions):
-            written_out[id(with_stars[number])] = select
-    for select in with_stars.values():
-        del select.meta["with_star"]
-    return written_out
+    _, typed = _typed_parts(piece, _selects_with_a_star(piece.tree), types)
+    return {select_id: select for select_id, select in typed.items()
+            if not _gives_a_star(select)}
+
+
+def _typed_parts(piece: BatchStatement, parts: list[exp.Expression],
+                 types: dict[str, dict[str, str]]
+                 ) -> tuple[exp.Expression | None, dict[int, exp.Expression]]:
+    """A write's query as _typed_query types it, None where it can't, and each of `parts`,
+    queries within it, as it is there, by its own id."""
+    if not parts:
+        return None, {}
+    for number, part in enumerate(parts):
+        part.meta["part"] = number
+    typed = _typed_query(piece, types, names_proposed=False)
+    found = {}
+    for query in typed.find_all(exp.Query) if typed is not None else []:
+        number = query.meta.get("part")
+        if number is not None:
+            found[id(parts[number])] = query
+    for part in parts:
+        del part.meta["part"]
+    return typed, found
 
 
 def selects_with_unknown_stars(piece: BatchStatement, types: dict[str, dict[str, str]]
@@ -4104,18 +4120,29 @@ def types_by_place(statement: BatchStatement, types: dict[str, dict[str, str]]
     """Each column a write's query gives, in order, each `*` written out: its name, the one
     convert proposes where it has none, or Hive's where convert proposes none, as in a UNION;
     and its type, "" where nothing tells it. None at all when sqlglot can't read the query."""
+    return [(name, kind) for name, kind, _ in _typed_columns(statement, types)]
+
+
+def _typed_columns(statement: BatchStatement, types: dict[str, dict[str, str]]
+                   ) -> list[tuple[str, str, bool]]:
+    """Each column as types_by_place gives it, and whether it reads one whose type isn't told,
+    "" in `types`."""
     typed = _typed_query(statement, types, names_proposed=True)
     if typed is None:
         return []
-    kinds = []
-    given = _HiveTyper(typed, types).types_given_by(typed)
-    for select, kind in zip(typed.selects, given, strict=True):
+    kinds, reads_untold = [], []
+    typer = _HiveTyper(typed, types)
+    given = typer.types_given_by(typed)
+    for place, (select, kind) in enumerate(zip(typed.selects, given, strict=True)):
+        is_untold = typer.reads_an_untold_type(typed, place)
         if isinstance(select, exp.Aliases):  # EXPLODE(sizes) AS (size, runs)
             kinds += [""] * len(select.aliases)
+            reads_untold += [is_untold] * len(select.aliases)
         else:
             kinds.append("" if kind in (None, _NULLS_TYPE) else kind)
+            reads_untold.append(is_untold)
     names = [name.lower() for name in output_names(typed)]
-    return list(zip(names, kinds, strict=True))
+    return list(zip(names, kinds, reads_untold, strict=True))
 
 
 def read_as_one(pieces: list[BatchStatement]) -> BatchStatement:
@@ -4136,11 +4163,26 @@ def read_as_one(pieces: list[BatchStatement]) -> BatchStatement:
     return replace(pieces[0], tree=inserts[0], kind=INSERT)
 
 
+def types_of_untold_reads(statement: BatchStatement, types: dict[str, dict[str, str]]
+                          ) -> dict[str, str]:
+    """Each column a write's query gives that reads one whose type isn't told, "" in `types`,
+    itself or through a query it reads: its name, and the type Hive gives it whatever that one
+    is, as a count is a bigint, or "" where that type decides it. Every column, "", of a query
+    that reads such a table and that sqlglot can't type."""
+    tables = {table.name.lower() for table in statement.tree.find_all(exp.Table)}
+    if not any("" in columns.values() for name, columns in types.items()
+               if split_table_name(name)[1] in tables):
+        return {}
+    typed = _typed_columns(statement, types)
+    if not typed:
+        return dict.fromkeys(selected_columns(statement), "")
+    return {name: kind for name, kind, is_untold in typed if is_untold}
+
+
 # Hive's name for the type of a NULL typed in, which goes with any other.
 _NULLS_TYPE = "void"
 # The type of each of these whatever it reads, where sqlglot says another.
-_TYPES_WHATEVER_READ = {exp.Null: _NULLS_TYPE, exp.LastDay: "string",
-                        exp.TimestampTrunc: "string"}
+_TYPES_WHATEVER_READ = {exp.Null: _NULLS_TYPE, exp.LastDay: "string"}
 # What gives a value as it reads it, a Window by the function it is over.
 _GIVES_WHAT_IT_READS = (exp.Paren, exp.Alias, exp.Lag, exp.Lead, exp.FirstValue, exp.LastValue,
                         exp.Nullif, exp.IgnoreNulls, exp.RespectNulls, exp.Window)
@@ -4160,15 +4202,24 @@ class _HiveTyper:
         self.types = types
         self.scopes = {id(scope.expression): scope for scope in traverse_scope(query)}
         self.given: dict[int, list[str | None]] = {}  # each query's, by its id
+        # Whether each column reads a type not told, by its query's id and its place there.
+        self.untold: dict[tuple[int, int], bool] = {}
 
     def types_given_by(self, query: exp.Expression) -> list[str | None]:
         """The type of each column a query gives, in order; None for one nothing tells."""
         query = query.unnest()
         if id(query) not in self.given:
-            self.given[id(query)] = self._worked_out(query)
+            found = self.types_before_a_cut(query)
+            cut_to = query.meta.get(_CUT_TO)
+            if cut_to and len(query.named_selects) == len(found):
+                found = [cut_to.get(name.lower(), kind)
+                         for name, kind in zip(query.named_selects, found, strict=True)]
+            self.given[id(query)] = found
         return self.given[id(query)]
 
-    def _worked_out(self, query: exp.Expression) -> list[str | None]:
+    def types_before_a_cut(self, query: exp.Expression) -> list[str | None]:
+        """types_given_by, but of a query folded from a staging table, before that table's own
+        types cut its values."""
         if isinstance(query, exp.SetOperation):
             first, second = (self.types_given_by(side) for side in (query.this,
                                                                     query.expression))
@@ -4191,7 +4242,7 @@ class _HiveTyper:
             return self._type_of_the_one_picked(value, scope)
         if type(value) in _CALCULATIONS:
             return self._type_of_a_calculation(value, scope)
-        if isinstance(value, (*_AGGREGATES, *_OF_ONE_NUMBER)):
+        if isinstance(value, (*_AGGREGATES, *_OF_ONE_NUMBER, exp.TimestampTrunc)):
             return self._type_of_a_function(value, scope)
         return _type_alone(value)
 
@@ -4200,15 +4251,51 @@ class _HiveTyper:
         query in brackets gives."""
         if isinstance(column, exp.Subquery):
             return self.types_given_by(column)[0]
-        source = scope.sources.get(column.table)
-        name = column.name.lower()
+        source, place = self._source_and_place(column, scope)
         if isinstance(source, exp.Table):
-            return hive_type_name(self._columns_of(source).get(name)) or None
-        if isinstance(source, Scope) and isinstance(source.expression, _QUERIES):
-            names = [each.lower() for each in source.expression.named_selects]
-            if name in names:
-                return self.types_given_by(source.expression)[names.index(name)]
+            return hive_type_name(self._columns_of(source).get(column.name.lower())) or None
+        if source is not None:
+            return self.types_given_by(source)[place]
         return _type_sqlglot_tells(column)
+
+    def _source_and_place(self, column: exp.Column, scope: Scope
+                          ) -> tuple[exp.Expression | None, int | None]:
+        """The table, or the query, a column is from, and its place among the columns that query
+        gives: None for a table's, and both None where nothing tells what it is from."""
+        source = scope.sources.get(column.table)
+        if isinstance(source, exp.Table):
+            return source, None
+        if isinstance(source, Scope) and isinstance(source.expression, _QUERIES):
+            names = [name.lower() for name in source.expression.named_selects]
+            if column.name.lower() in names:
+                return source.expression, names.index(column.name.lower())
+        return None, None
+
+    def reads_an_untold_type(self, query: exp.Expression, place: int) -> bool:
+        """Whether the column a query gives at `place` reads, itself or through another query, a
+        table's column whose type isn't told."""
+        query = query.unnest()
+        if place >= len(query.selects):
+            return False  # A UNION of SELECTs with more and fewer columns, which Hive refuses.
+        if (id(query), place) not in self.untold:
+            if isinstance(query, exp.SetOperation):
+                found = any(self.reads_an_untold_type(side, place)
+                            for side in (query.this, query.expression))
+            else:
+                found = any(self._is_untold(column)
+                            for column in query.selects[place].find_all(exp.Column))
+            self.untold[id(query), place] = found
+        return self.untold[id(query), place]
+
+    def _is_untold(self, column: exp.Column) -> bool:
+        """Whether a column is one whose type isn't told, or a query's that reads one."""
+        scope = self.scopes.get(id(column.find_ancestor(exp.Select)))
+        if scope is None:
+            return False
+        source, place = self._source_and_place(column, scope)
+        if isinstance(source, exp.Table):
+            return self._columns_of(source).get(column.name.lower()) == ""
+        return source is not None and self.reads_an_untold_type(source, place)
 
     def _columns_of(self, table: exp.Table) -> dict[str, str]:
         """A table's columns and their types; none for one not known, or one named without its
@@ -4228,7 +4315,12 @@ class _HiveTyper:
             picked = [value.args["true"], value.args.get("false")]
         else:
             picked = [value.this, *value.expressions]
-        types = [self.type_of(each, scope) for each in picked if each is not None]
+        picked = [each for each in picked if each is not None]
+        types = [self.type_of(each, scope) for each in picked]
+        decimals = [kind for kind in types if (kind or "").startswith("decimal")]
+        for each, kind in zip(picked, types, strict=True):
+            if decimals and self._may_be_a_typed_fraction(each, kind, scope, decimals[0]):
+                return None
         if isinstance(value, (exp.Greatest, exp.Least)):
             # Hive compares numbers and text, and numbers and days, by rules of their own.
             words = {(kind or "").partition("(")[0] for kind in types}
@@ -4240,8 +4332,8 @@ class _HiveTyper:
         """The type of a +, -, *, / or %."""
         sides = [value.this, value.expression]
         left, right = [self.type_of(each, scope) for each in sides]
-        if (self._may_be_a_typed_fraction(sides[0], scope, right)
-                or self._may_be_a_typed_fraction(sides[1], scope, left)):
+        if (self._may_be_a_typed_fraction(sides[0], left, scope, right)
+                or self._may_be_a_typed_fraction(sides[1], right, scope, left)):
             return None
         kind = calculated_type(_CALCULATIONS[type(value)], left, right)
         if isinstance(value, exp.Mod) and (kind or "").startswith("decimal"):
@@ -4249,26 +4341,29 @@ class _HiveTyper:
         return kind
 
     def _type_of_a_function(self, value: exp.Expression, scope: Scope) -> str | None:
-        """The type of a SUM, an AVG, a MIN or a MAX, or of a number rounded or with its sign
-        changed, by the type it reads."""
+        """The type of a SUM, an AVG, a MIN or a MAX, of a number rounded or with its sign
+        changed, or of a TRUNC, by the type it reads."""
         read = value.this
         if isinstance(read, exp.Distinct):
             [read] = read.expressions
         kind = self.type_of(read, scope)
         if kind is None or kind == _NULLS_TYPE:
             return None
+        if isinstance(value, exp.TimestampTrunc):
+            # Hive's TRUNC gives a day's month as text, and cuts a number to fewer digits.
+            return "string" if is_text_or_day(kind) else None
         if isinstance(value, tuple(_AGGREGATES)):
             return aggregate_type(type(value).__name__, kind)
         return _type_of_one_number(value, kind)
 
-    def _may_be_a_typed_fraction(self, side: exp.Expression, scope: Scope,
+    def _may_be_a_typed_fraction(self, side: exp.Expression, kind: str | None, scope: Scope,
                                  beside: str | None) -> bool:
-        """Whether a side of a calculation is told as a double beside a decimal, and may be a
-        fraction typed in, such as 1.5, which Hive reads as a decimal. A table's own column and
-        a CAST are doubles."""
+        """Whether a side of a calculation, or one of the values a CASE picks from, of type
+        `kind`, is told as a double beside a decimal, and may be a fraction typed in, such as
+        1.5, which Hive reads as a decimal. A table's own column and a CAST are doubles."""
         side = side.unnest()
         if (not (beside or "").startswith("decimal") or isinstance(side, exp.Cast)
-                or self.type_of(side, scope) != "double"):
+                or kind != "double"):
             return False
         return not (isinstance(side, exp.Column)
                     and isinstance(scope.sources.get(side.table), exp.Table))
@@ -4291,7 +4386,7 @@ def _type_alone(value: exp.Expression) -> str | None:
     """The type of a value that is the same whatever it reads, as a CAST's, a count's or a
     typed one's."""
     if isinstance(value, exp.Cast):
-        return hive_type_name(sql_text(value.to))
+        return type_with_its_sizes(sql_text(value.to))
     if isinstance(value, exp.Literal) and value.is_int:
         return _type_of_a_whole_number(int(value.this))
     if isinstance(value, (exp.Quantile, exp.ApproxQuantile)):
@@ -4501,8 +4596,9 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
     that reads it, and its write and each other statement of the table nothing. The last is
     folded first, so a staging table read by another's query is folded into what that one
     is folded into. A table one of them can't take, one sqlglot didn't read as an INSERT or a
-    CREATE, or one holding a CTE of a name the fold needs, is kept, and its note says why. The
-    tables folded, and those kept that it couldn't fold."""
+    CREATE, or one holding a CTE of a name the fold needs, is kept, and its note says why. Its
+    query keeps the value each variable had when it ran. The tables folded, and those kept that
+    it couldn't fold."""
     folded, unfoldable = [], []
     if found is None:
         found = staging_tables(statements)
@@ -4516,12 +4612,15 @@ def fold_staging(statements: list[BatchStatement], choices: dict[str, str],
         readers = [each for each in readers_after(statements, writer)
                    if each.kind != NOTHING and not is_among(each, later)]
         query = writer.tree.expression
-        rows = query_written(writer)
         if not all(_is_foldable_into(reader, table, query) for reader in readers):
             writer.note = KEPT
             unfoldable.append(table)
             continue
+        own_values = values_set_before(statements, writer)
+        known = known_table(statements, table)
         for reader in readers:
+            rows = rows_folded_into(reader, writer, own_values,
+                                    values_set_before(statements, reader), known)
             for reads in _reads_by_reader(reader, table, database):
                 fold_rows_into(reader, reads, rows, database)
             reader.folded.append(writer)
@@ -4619,6 +4718,126 @@ def _tell_apart_from_ctes(tables: list[exp.Table], ctes: set[str], database: str
             table.set("db", exp.to_identifier(database))
 
 
+def earlier_in_script(statements: list[BatchStatement], statement: BatchStatement
+                      ) -> list[BatchStatement]:
+    """The statements before one in the same script."""
+    return [each for each in statements[:statements.index(statement)]
+            if each.script == statement.script]
+
+
+def values_set_before(statements: list[BatchStatement], statement: BatchStatement
+                      ) -> dict[str, str]:
+    """The value each SET line before a statement, in its script, gives, by its namespace and
+    name, each variable it reads filled in."""
+    values: dict[str, str] = {}
+    for each in earlier_in_script(statements, statement):
+        setting = variable_set(each.text) if each.kind == SETTING else None
+        if setting is not None:
+            values[setting[0]] = with_variables_filled_in(setting[1], values)
+    return values
+
+
+def with_own_values(text: str, write: BatchStatement, holder: BatchStatement,
+                    own: dict[str, str], holders_values: dict[str, str]) -> str:
+    """A write's Hive as it goes into the write of another, `holder`, whose SET lines are sent
+    first: each of its `own` values, as values_set_before gives them, that `holders_values`
+    has otherwise is written in. Refused where only the other's script gives a variable it
+    reads a value by then."""
+    for name, written in hive_variables_in(text).items():
+        if name not in own and name in holders_values:
+            raise ConversionRefused(
+                f"{write.where()} reads {written}, which no line above it in {write.script} "
+                f"sets. In one write() with {holder.where()}, it would take the value "
+                f"{holder.script} sets", what=f"can't put the writes at {holder.where()} and "
+                f"{write.where()} in one Statement",
+                fix=f"In a copy of {write.script}, add a SET {name}=... line above that "
+                "one, with the value it runs with. Then convert the copies")
+    return with_variables_filled_in(text, {name: value for name, value in own.items()
+                                           if holders_values.get(name) != value})
+
+
+def rows_folded_into(holder: BatchStatement, write: BatchStatement, own: dict[str, str],
+                     holders_values: dict[str, str], known: Description | None) -> exp.Insert:
+    """A write's rows as an INSERT to fold into another's, `holder`, with the values its own
+    script gave it, as with_own_values writes them in; and, for an INSERT, marked to be cut to
+    the types of the table it fills, `known`, where its CREATE or DESCRIBE gives them
+    (cut_folded_rows)."""
+    rows = query_written(write)
+    text = tags_as_written(sql_text(rows))
+    filled = with_own_values(text, write, holder, own, holders_values)
+    if filled != text:
+        rows = with_marks_of(filled, rows)
+    if write.kind == INSERT and known is not None:
+        rows.expression.unnest().meta[_CUT_TO] = {
+            column: type_with_its_sizes(kind) for column, kind in known.columns.items()
+            if kind and is_ordered(kind)}  # Hive casts nothing to an array, a map or a struct.
+    return rows
+
+
+def cut_folded_rows(piece: BatchStatement, types: dict[str, dict[str, str]]) -> None:
+    """Have a CAST cut each value of a staging table folded into a write as the table's own type
+    cut it, as a BIGINT made 3 of 3.75. A value told, by `types`, each table's columns by its
+    name, to be of that type already gets none, so the Hive stays small."""
+    folded = [query for query in piece.tree.find_all(exp.Query) if query.meta.get(_CUT_TO)]
+    typed, parts = _typed_parts(piece, folded, types)
+    typer = _HiveTyper(typed, types) if typed is not None else None
+    for query in folded:
+        cut_to = query.meta.pop(_CUT_TO)
+        part = parts.get(id(query), query)
+        names = [name.lower() for name in output_names(part)]
+        own = typer.types_before_a_cut(part) if typer is not None else []
+        if len(own) != len(names):
+            own = [None] * len(names)
+        casts = {name: cut_to[name] for name, kind in zip(names, own, strict=True)
+                 if name in cut_to and kind not in (cut_to[name], _NULLS_TYPE)}
+        if casts:
+            _cast_columns(query, names, casts, piece.tree)
+
+
+def _cast_columns(query: exp.Expression, names: list[str], casts: dict[str, str],
+                  tree: exp.Expression) -> None:
+    """Have a query of a write's `tree` give each column `casts` names, of its `names`, as the
+    type it has there: by a CAST in its SELECT, or, where which rows it gives may depend on the
+    value before, as with DISTINCT, in a SELECT around it."""
+    if not _can_be_cast_in_place(query):
+        query = _put_a_select_around(query, names, tree)
+    items = []
+    for name, item in zip(names, query.expressions, strict=True):
+        if name in casts:
+            kind = exp.DataType.build(casts[name], dialect="hive")
+            item = exp.alias_(exp.Cast(this=item.unalias().copy(), to=kind), name_in_hive(name))
+        items.append(item)
+    query.set("expressions", items)
+
+
+def _put_a_select_around(query: exp.Expression, names: list[str], tree: exp.Expression
+                         ) -> exp.Select:
+    """Put a SELECT of each column of a query, its `names`, in the query's place in `tree`, the
+    query a subquery of it, named as nothing else there is."""
+    taken = {each.alias_or_name.lower()
+             for each in tree.find_all(exp.Table, exp.Subquery, exp.CTE)}
+    alias, number = "filled", 1
+    while alias in taken:
+        number += 1
+        alias = f"filled_{number}"
+    around = exp.select(*[exp.column(name_in_hive(name), table=alias) for name in names])
+    query.replace(around)
+    subquery = exp.Subquery(this=query, alias=exp.TableAlias(this=exp.to_identifier(alias)))
+    return around.from_(subquery, copy=False)
+
+
+def _can_be_cast_in_place(query: exp.Expression) -> bool:
+    """Whether a CAST of a SELECT's values changes them alone, and not which rows it gives."""
+    if not isinstance(query, exp.Select):
+        return False  # A UNION's branches have one type together, before the table's.
+    if any(query.args.get(clause) for clause in ("distinct", "having", *_SORTS)):
+        return False
+    group = query.args.get("group")
+    if group is not None and _numbers_of_places(group):
+        return False
+    return not any(is_star(item) or item.find(exp.UDTF) for item in query.expressions)
+
+
 def query_of(write: BatchStatement) -> exp.Expression | None:
     """The query of a write: an INSERT's, a CREATE ... AS's, or the one it is; None for one
     sqlglot can't read."""
@@ -4651,11 +4870,12 @@ def _insert_of(table: exp.Table, query: exp.Expression, partitions: list[str]) -
 
 
 def with_marks_of(hive: str, marked: exp.Insert) -> exp.Insert:
-    """An INSERT's Hive, read, each table marked as the same one in `marked` is, the INSERT it
-    was before its SET values were written in."""
+    """An INSERT's Hive, read, each table and query marked as the same one in `marked` is, the
+    INSERT it was before its SET values were written in."""
     [tree] = trees_of(hive)
-    for table, was in zip(tree.find_all(exp.Table), marked.find_all(exp.Table), strict=True):
-        table.meta.update(was.meta)
+    kinds = (exp.Table, exp.Query)
+    for part, was in zip(tree.find_all(*kinds), marked.find_all(*kinds), strict=True):
+        part.meta.update(was.meta)
     return tree
 
 

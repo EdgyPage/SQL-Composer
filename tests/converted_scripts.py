@@ -102,21 +102,24 @@ def _with_rows(case: Case) -> ByPlaceHive:
     return hive
 
 
-def convert(case: Case, *, described: bool = True, database: str = "default") -> str:
+def convert(case: Case, *, described: bool = True, database: str = "default",
+            staging: dict[str, str] | None = None,
+            overwrite: dict[str, str] | None = None) -> str:
     """Convert the case in the Project folder's admin/, and give back what convert printed.
-    With `described`, DESCRIBE answers for the tables there before the script."""
+    With `described`, DESCRIBE answers for the tables there before the script. `staging` and
+    `overwrite` are the user's answers, as convert takes them."""
     case = case.as_converted()
     hive = _with_rows(case) if described else ByPlaceHive()
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
         if list(case.files) == ["given.hql"]:
             onboarding.convert("minutes", case.files["given.hql"], query=hive.query,
-                               database=database)
+                               database=database, staging=staging, overwrite=overwrite)
         else:
             for name, text in case.files.items():
                 Path(name).write_text(text, encoding="utf-8")
             onboarding.convert("minutes", files=list(case.files), query=hive.query,
-                               database=database)
+                               database=database, staging=staging, overwrite=overwrite)
     return printed.getvalue()
 
 

@@ -12,7 +12,9 @@ import datetime
 from typing import TYPE_CHECKING
 
 from .conditions import Condition
-from ..sql_builder.core.hive_types import aggregate_type, common_type, is_widest
+from ..sql_builder.core.hive_types import (
+    aggregate_type, common_type, hive_type_name, is_widest,
+)
 from .refusals import (
     guard_unsafe_regrouping,
     refuse,
@@ -119,13 +121,35 @@ def _aggregate_column(name: str, kind: str, column: object, where: object, *,
 def values_type(values: list[object]) -> str | None:
     """The one type Hive 3.1.3 gives a CASE's values, its THENs and ELSE as the user gave them,
     or a COALESCE's (hive_types.common_type): a Python None, a NULL, goes with any; None where
-    a column's type is untold, or Hive has none for them."""
+    a column's type is untold, Hive has none for them, or a fraction may be typed in beside a
+    decimal."""
+    if _has_a_typed_fraction_beside_a_decimal(values):
+        return None
     types = []
     for value in values:
         if value is None:
             continue
         types.append(_value_type(value))
     return common_type(types)
+
+
+def _has_a_typed_fraction_beside_a_decimal(values: list[object]) -> bool:
+    """Whether one of a CASE's or a COALESCE's values is a decimal, and another may be a
+    fraction typed in, such as 0.5. Hive 3 reads that as a decimal, whose digits may widen the
+    other's, where literal_type says a double."""
+    has_a_decimal = any(hive_type_name(_value_type(value)).startswith("decimal")
+                        for value in values)
+    return has_a_decimal and any(_may_be_a_typed_fraction(value) for value in values)
+
+
+def _may_be_a_typed_fraction(value: object) -> bool:
+    """Whether a value told as a double is a fraction typed in, or a calculation that holds
+    one, such as if_else(is_late, 0.5, 1)."""
+    if hive_type_name(_value_type(value)) != "double":
+        return False
+    if not isinstance(value, Column):
+        return True
+    return any(typed.parts.get("is_float") for typed in value._tree.find_all("Literal"))
 
 
 def _value_type(value: object) -> str | None:
@@ -643,9 +667,10 @@ def fill_null(column: Column, value: Column | str | int | float | datetime.date)
     column = need_column(column, call)
     other = _as_column(value, call)
     kind = values_type([column, value])
-    if kind is None:
+    if kind is None and not _has_a_typed_fraction_beside_a_decimal([column, value]):
         # Hive 3 refuses a COALESCE it has no one type for, as for True and a number, which
         # the Toolbox doesn't refuse yet (ticket 10's Settled 4); it keeps the column's type.
+        # A decimal filled with 0.5 isn't one of those: Hive may give a wider decimal for it.
         kind = column._type or other._type
         is_one_untold = column._type is None or is_untold_calculation(other)
         if is_one_untold and kind and not is_widest(kind):
