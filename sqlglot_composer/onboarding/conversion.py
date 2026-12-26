@@ -382,8 +382,7 @@ def save_conversion(root: Path, ordered: list[BatchStatement], names: dict[str, 
         opened = project.Project(root)
         action, _, _ = call.partition("(")
         with put_back_written_files(root, action, in_words(list(names.values()))) as files:
-            imported = [table_path(name) for name in [*sources, *names.values()]]
-            saved_tables.forget_written_modules(root / path for path in imported)
+            _forget_table_modules(opened, [*sources, *names.values()])
             before = _files_before(opened, names, choices)
             had, named = _columns_before(opened, before), _rows_from_before(root, list(before))
             lines += archive_replaced(files, [
@@ -514,8 +513,9 @@ def _source_files_to_add(root: Path, sources: list[str], names: dict[str, str]) 
     check_sources_import(sources, "convert a copy of your script that reads the view in its "
                          "place")
     paths = []
+    opened = project.Project(root)
     for source in sources:
-        relative = table_path(source)
+        relative = table_path(_name_in_its_file(opened, source))
         if source in names.values():
             refuse(what=f"convert would save a table as {source}, also a source.",
                    why="The two tables need different files.",
@@ -572,7 +572,8 @@ def _add_conversion_sources(opened: project.Project, files: WrittenFiles,
     """Use existing sources as they are, adding only those absent from the Project."""
     types = {}
     for name in sources:
-        relative = table_path(name)
+        name_in_file = _name_in_its_file(opened, name)
+        relative = table_path(name_in_file)
         path = opened.root / relative
         if not path.is_file():
             source, notes = _source_to_add(name, path, relative, query, call,
@@ -580,8 +581,33 @@ def _add_conversion_sources(opened: project.Project, files: WrittenFiles,
             written = write_file(files, relative, source_text(source))
             lines += [written, *notes]
             files.log_lines.append((name, written))
-        types[name] = _types_told(opened, name)
+        types[name] = _types_told(opened, name_in_file)
     return types
+
+
+def _name_in_its_file(opened: project.Project, name: str) -> str:
+    """A table's name as its file spells it: Hive reads any capitals, and Python imports a file
+    by its own. As it is given for one with no file yet."""
+    return project.name_its_file_has(opened, name) or name
+
+
+def _forget_table_modules(opened: project.Project, tables: list[str]) -> None:
+    """Have the next import of each of these tables read its file."""
+    saved_tables.forget_written_modules(
+        opened.root / table_path(_name_in_its_file(opened, name)) for name in tables)
+
+
+def _import_by_its_file(opened: project.Project, line: str) -> str:
+    """An import of a table, such as from tables.ops.job_runs import job_runs as r, by the name
+    its file has, such as ops.Job_Runs, in an upgraded Project."""
+    _, module, _, short, *alias = line.split()
+    name = module.removeprefix("tables.")
+    name_in_file = _name_in_its_file(opened, name)
+    if name_in_file == name:
+        return line
+    short_in_file = split_table_name(name_in_file)[1]
+    return (f"from tables.{name_in_file} import {short_in_file} "
+            f"{' '.join(alias or ['as', short])}")
 
 
 def _source_to_add(name: str, path: Path, relative: str,
@@ -886,8 +912,9 @@ class _ConversionTable:
                      f"it, as your script does: written second, {self.name} would get the new "
                      "rows. A Scheduled run writes a table before those that read it, so call "
                      "these two write()s yourself. To change what it reads: ")
-            imports = [each for each in self.converted.table_imports
-                       if each.startswith(f"from tables.{read} import ")]
+            opened = project.Project(self.files.root)
+            imports = [each for each in self.converted.table_imports if each.startswith(
+                f"from tables.{_name_in_its_file(opened, read)} import ")]
             if not imports:
                 lines.append(f"{line}in {relative}, write {dev} in place of {read}.")
                 continue
@@ -1184,6 +1211,9 @@ class _ConversionTable:
         """The table's editable logic, with the Decisions its query needs."""
         short = split_table_name(self.name)[1]
         converted = self.converted
+        opened = project.Project(self.files.root)
+        converted.table_imports = [_import_by_its_file(opened, line)
+                                   for line in converted.table_imports]
         imports = set(converted.names)
         if converted.tag_is_quoted:
             imports.update({"run_value", "script_tag_answers", "tag_text", "TAGS"})

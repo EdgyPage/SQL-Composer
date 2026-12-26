@@ -211,15 +211,21 @@ doesn't work in 9, go back, as the next part says.
 ### To go back, only if you need to
 
 Goal: the Project as it was, on the Toolbox it had. Copy anything you wrote since the Upgrade to
-another folder first: going back takes it out.
+another folder first, admin/log.csv too if you want its new lines: going back takes them out.
 
 Put your files back in the one way that fits what you did in step 1 and since:
 
 - If you committed the Project in step 1 and nothing since, run `git restore .` in its folder.
   That alone leaves 9's new files, which stop 8.x and your next Upgrade. Run `git clean -nd` to
   list them, read the list, then run `git clean -fd` to delete them.
-- If you committed the Project in step 1, and the Upgrade too, run `git revert` with the
-  Upgrade's commit.
+- If you committed the Project in step 1, and the Upgrade too, make the files what they were
+  before the Upgrade's commit. This works whatever you ran, committed or merged since. Run
+  these in the Project's folder, with the commit's letters and digits, which `git log --oneline`
+  lists, in place of `<commit>`:
+  `git restore --source=<commit>~1 --staged --worktree .` puts back every file Git had then.
+  `git clean -nd` lists what Git has no copy of. Read the list, then run `git clean -fd` to
+  delete it. `git commit -m "Go back to the Toolbox from before the Upgrade"` saves it all as a
+  new commit.
 - If you copied the folder in step 1, put the copy in the Project's place.
 
 Then, whichever you did, delete the `sqlglot_composer` folder, copy in the older download's,

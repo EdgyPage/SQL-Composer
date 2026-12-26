@@ -451,6 +451,18 @@ def test_a_total_needs_a_decision_then_the_users_own_logic_before_any_send(
         assert reopened.check().ok
 
 
+def test_a_change_that_waits_says_the_runs_over_its_tables_stop_meanwhile(
+        project: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    _file(project.root, FINAL).write_text(_group_by_job(), encoding="utf-8")
+    change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
+    capsys.readouterr()
+    change.run(_query, lambda hive: None, days=DAYS)
+    meanwhile = ("Until this is finished or cancelled, a Scheduled run that writes these "
+                 "tables stops.")
+    assert meanwhile in " ".join(capsys.readouterr().out.split())
+    assert meanwhile in " ".join(" ".join(project.check().lines).split())
+
+
 def test_swapped_callbacks_name_the_column_change_before_it_edits_any_file(
         project: Project) -> None:
     change = project.change_column("status", "string", from_table=FIRST, to=FINAL)
@@ -1648,7 +1660,12 @@ def test_a_failed_day_speaks_of_the_column_change_and_never_of_a_days_cell(
         project: Project, capsys: pytest.CaptureFixture[str]) -> None:
     _fail_the_second_table_on_the_first_day(project)
     printed = capsys.readouterr().out
-    assert "Days cell" not in printed and "Scheduled run" not in printed
+    # The one line on Scheduled runs says what the waiting change does to them (ticket 92).
+    meanwhile = ("Until this is finished or cancelled, a Scheduled run that writes these "
+                 "tables stops.\n")
+    assert printed.count(meanwhile) == 1
+    assert "Days cell" not in printed
+    assert "Scheduled run" not in printed.replace(meanwhile, "")
     failed = next(line for line in printed.splitlines() if "The SELECT was wrong." in line)
     assert "column change" in failed.lower() and "2026-09-23" in failed
     assert 'change.run(query, execute, days=["2026-09-23"])' in printed

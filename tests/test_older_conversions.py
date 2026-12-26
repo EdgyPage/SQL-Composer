@@ -33,6 +33,7 @@ from converted_scripts import (
     BothRuns, Case, code_of, differences, silent_differences,
 )
 from sqlglot_checks.by_place_hive import ByPlaceHive
+from workflow_warehouse import Warehouse
 
 from sqlglot_composer import Project, onboarding, project_log
 from sqlglot_composer.onboarding import converting, older_conversions
@@ -620,9 +621,10 @@ def _code_in(line: str, starts: str) -> str:
     return "\n".join(each.removeprefix("    ") for each in lines[first:])
 
 
-def _run_in_the_workbench(project: Path, code: str, hive: ByPlaceHive,
-                          monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run lines to copy after the workbench's first cell, which has these two names."""
+def _run_in_the_workbench(project: Path, code: str, hive: ByPlaceHive | Warehouse,
+                          monkeypatch: pytest.MonkeyPatch) -> str:
+    """Run lines to copy after the workbench's first cell, which has these two names, and give
+    what they printed."""
     monkeypatch.setitem(sys.modules, "warehouse", SimpleNamespace(execute=hive.execute))
     monkeypatch.setitem(sys.modules, "first_cell", SimpleNamespace(
         project=Project(project), query=hive.query))
@@ -630,8 +632,10 @@ def _run_in_the_workbench(project: Path, code: str, hive: ByPlaceHive,
     (project / "admin/next_cell.py").write_text(
         f"from first_cell import project, query\n{code}\n", encoding="utf-8")
     monkeypatch.delitem(sys.modules, "next_cell", raising=False)
-    with contextlib.redirect_stdout(io.StringIO()):
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
         importlib.import_module("next_cell")
+    return printed.getvalue()
 
 
 def _rows_line(project: Path, name: str) -> str:
@@ -926,3 +930,46 @@ def test_the_line_of_a_swapped_table_says_both_sides(project: Path) -> None:
             "    job_id | mins             | job_id\n"
             "    mins   | job_id           | mins\n") in line
     assert "the original, team_x.swapped, holds what your script puts there" in line
+
+
+# --- A right table whose columns are being changed --------------------------------------------
+
+
+def _accept_its_decisions(project: Path, name: str) -> None:
+    """Accept each value convert proposed for a table, by deleting its TODO comment."""
+    path = project / _file_of(name)
+    path.write_text(re.sub(r" *# TODO: .*", "", path.read_text(encoding="utf-8")),
+                    encoding="utf-8")
+
+
+def _lines_about(project: Path, name: str) -> list[str]:
+    return [line for line in Project(project).check().lines
+            if line.startswith(_file_of(name))]
+
+
+def test_a_table_renamed_but_for_its_select_is_named_for_that_alone(project: Path) -> None:
+    """Making it again from its script, or silencing its check for good, isn't what it needs."""
+    name = _dev("right_day")
+    _accept_its_decisions(project, name)
+    assert _lines_about(project, name) == []
+    with contextlib.redirect_stdout(io.StringIO()):
+        Project(project).table(name).change(lambda hive: None, rename={"mins": "minutes"})
+    [line] = _lines_about(project, name)
+    assert "its write() doesn't build" in line
+    assert "minutes" in line
+    assert SETTLED not in line
+    assert "onboarding.convert(" not in line
+
+
+def test_a_table_a_column_change_waits_on_is_not_said_to_be_unchecked(project: Path) -> None:
+    """The change's own lines come first, and say what to do."""
+    name = _dev("right_day")
+    _accept_its_decisions(project, name)
+    with contextlib.redirect_stdout(io.StringIO()):
+        change = Project(project).change_column("cost", "bigint", from_table=name, to=name)
+        change.run(lambda hive: pd.DataFrame(), lambda hive: None, days=["2026-09-24"],
+                   same_rows_each_day=[name])
+    said = Project(project).check().lines
+    assert said[0].startswith("Column cost still waits.")
+    about_the_table = [line for line in said if line.startswith(_file_of(name))]
+    assert not [line for line in about_the_table if SETTLED in line]

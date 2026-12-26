@@ -324,6 +324,10 @@ the Derived table `runs_per_job` gives back as its argument, rather than importi
 building_blocks/runs_per_job.py: the file that reads both imports both, builds `runs_per_job`
 once and hands it in.
 
+After you edit a block, export each Saved table that reads it, such as with
+`project.table("mart_dev.job_days").export()`: until then the table's `.hql`, which
+[Save a table](#save_a_table) makes, holds the logic from before, and `project.check()` names it.
+
 To take a block away again, `project.remove_block("runs_per_job")` moves its file to
 `admin/removed/`, once nothing imports it, as
 [Keep the Project in order](#keep_the_project_in_order) shows.
