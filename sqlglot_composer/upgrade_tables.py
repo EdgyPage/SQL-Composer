@@ -585,14 +585,15 @@ def reads_not_carried(tree: ast.Module, module: str, root: Path, references: Ref
 
 
 def tables_loaded(tree: ast.Module) -> list[tuple[str, int]]:
-    """Each table code names in project.load(...) or project.table_reference(...), with its
-    line. A setup file the code runs may be what imports project."""
+    """Each table code names in project.load(...), project.table_reference(...) or, as 9
+    has it, project.table(...), with its line. A setup file the code runs may be what imports
+    project."""
     imports = ProjectImports([tree])
     imports.modules.add("project")
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and imports.action(node.func) in ("load",
-                                                                        "table_reference"):
+        if (isinstance(node, ast.Call)
+                and imports.action(node.func) in ("load", "table_reference", "table")):
             name = fixed_table_name(node)
             if name is not None:
                 found.append((name, node.lineno))

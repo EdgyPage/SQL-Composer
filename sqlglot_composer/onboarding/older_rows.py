@@ -16,11 +16,15 @@ added or changed since then needs no drop where an ALTER would do.
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import keyword
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
+
+import pandas as pd
 
 from . import converting, script_events
 from .carried import SETTLED_BY, LogicToday, logic_today
@@ -29,14 +33,14 @@ from ..column_changes import (
     DROP_AND_CREATE, PAST_DAYS, ToRun, alters_to_run, drop_and_create_to_run, how_they_differ,
     is_in_a_column_change, one_write_gives_every_row, still_has_its_columns,
 )
-from ..core.describe import Description
+from ..core.describe import Description, describe_table
 from ..core.tables import Table
 from ..project_log import (
     ACTION, ROWS_FROM_BEFORE, LoggedStatement, logged_rows, statements_that_reached_hive,
     tables_written, what_it_does,
 )
 from ..sql_builder.core.shared import (
-    escaped_literal, in_words, python_literal, split_table_name,
+    escaped_literal, in_words, python_literal, singular_or_plural, split_table_name,
 )
 
 # What convert writes in the log: the original the script writes; for a prod copy, the dev table
@@ -46,6 +50,10 @@ _NOTED = re.compile(rf"{ROWS_FROM_BEFORE}(?: Its original is (?P<original>[\w.]+
                     r"(?: Its columns were (?P<columns>\{.*\}), and its Partitions "
                     r"(?P<partitions>\[.*\])\.)?")
 _DROPS_A_TABLE = re.compile(r"\s*DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?P<table>[\w.]+)")
+
+
+def _no_columns_of(original: str) -> None:
+    """The columns of an original where there is no query to ask: None."""
 
 
 class _MadeAgain(NamedTuple):
@@ -89,19 +97,41 @@ def columns_given_by(table: Table) -> Description:
     return Description(table._name, columns, partitioned_by=table._partitioned_by)
 
 
+def columns_of_originals(query: Callable[[str], pd.DataFrame] | None
+                         ) -> Callable[[str], Description | None]:
+    """What DESCRIBE gives of an original, asked once for each; None where it gives nothing,
+    or with no `query` to ask with."""
+
+    @functools.cache
+    def described(original: str) -> Description | None:
+        if query is None:
+            return None
+        try:
+            return describe_table(original, query, "project.check(query)")
+        # Your query can raise any type, and the lines to copy stop at that table too.
+        except Exception:  # noqa: BLE001
+            return None
+
+    return described
+
+
 def line_of_other_columns(table: saved_tables.SavedTable, held: Description, original: str,
-                          otherwise: str = "") -> str:
+                          otherwise: str = "",
+                          columns_of: Callable[[str], Description | None] = _no_columns_of
+                          ) -> str:
     """What to do about a table the warehouse holds with other columns than its file gives: the
     ALTERs to run, or, where none would do, how to make it again, `otherwise` saying before the
-    lines to copy what else may be right. "" where it has the same, and for a table of a column
-    change left half done, which sends its own ALTERs."""
+    lines to copy what else may be right, and `columns_of` giving the columns of its original.
+    "" where it has the same, and for a table of a column change left half done, which sends
+    its own ALTERs."""
     differences = how_they_differ(held, table)
     if not differences or is_in_a_column_change(table):
         return ""
     to_run = alters_to_run(table, held, differences)
     if to_run is None:
         to_run = _to_write_again(table, original, first=set(), differences=differences,
-                                 is_whole=one_write_gives_every_row(table, is_empty=True))
+                                 is_whole=one_write_gives_every_row(table, is_empty=True),
+                                 columns_of=columns_of)
         to_run = to_run._replace(why=f"{to_run.why}{otherwise}")
     return to_run.in_words()
 
@@ -121,11 +151,13 @@ class _Waiting(NamedTuple):
 
 
 def lines_of_rows_from_before(root: Path, tables: list[Table],
-                              in_warehouse: dict[str, Description | None] | None = None
+                              in_warehouse: dict[str, Description | None] | None = None,
+                              columns_of: Callable[[str], Description | None] = _no_columns_of
                               ) -> list[str]:
     """A line for each table made again whose rows are still those from before, with what to
     run. `in_warehouse` has the columns DESCRIBE gives of a table, by its name, where it was
-    asked, None for one that isn't there, which has no rows; the log tells of any other."""
+    asked, None for one that isn't there, which has no rows; the log tells of any other.
+    `columns_of` gives the columns of an original."""
     made_again = _tables_made_again(root)
     described = in_warehouse or {}
     if not made_again:
@@ -155,7 +187,7 @@ def lines_of_rows_from_before(root: Path, tables: list[Table],
         original = made_again[table._name].original
         first = _tables_read(logic_today(table)) & names - {table._name}
         to_run = _to_write_again(table, original, is_whole=is_whole, first=first,
-                                 differences=differences)
+                                 differences=differences, columns_of=columns_of)
         ends = _what_ends_it(original, is_whole=is_whole, is_dropped=bool(differences))
         lines.append(f"{made_line} The rows saved before stay as they are until they are "
                      f"written again, and this line stays until {ends}. If they are right as "
@@ -284,10 +316,12 @@ def _drops_the_table(hive: str, name: str) -> bool:
 
 
 def _to_write_again(table: saved_tables.SavedTable, original: str, *, is_whole: bool,
-                    first: set[str], differences: list[str]) -> ToRun:
+                    first: set[str], differences: list[str],
+                    columns_of: Callable[[str], Description | None]) -> ToRun:
     """What puts the rows a table holds right. `is_whole` says that one write() replaces every
-    row; `first` names the tables it reads whose rows are from before too; and `differences`
-    how the warehouse's table isn't as the file has it: it is then dropped and made again."""
+    row; `first` names the tables it reads whose rows are from before too; `differences`
+    how the warehouse's table isn't as the file has it: it is then dropped and made again; and
+    `columns_of` gives the columns of its original."""
     other_columns = ""
     if differences:
         to_drop = drop_and_create_to_run(table, differences)
@@ -301,11 +335,31 @@ def _to_write_again(table: saved_tables.SavedTable, original: str, *, is_whole: 
     emptied = DROP_AND_CREATE if differences else _lines_that_empty(table)
     if not original:
         return _days_again(table, history, emptied)
+    added = _columns_it_lacks(table, columns_of(original))
+    without = ""
+    if added:
+        without = (f" {original} has no {in_words(added)}, so the copy leaves "
+                   f"{singular_or_plural(len(added), 'it', 'them')} NULL.")
     return ToRun(f"{history} Start it afresh from the original, {original}, which holds what "
                  "your script gave on each day: every row is replaced, so any extra ones go "
-                 f"with it. If {original} is no longer filled, then write the days since, as "
-                 f"{PAST_DAYS} shows.",
-                 _copy_of_the_original(table, original, emptied))
+                 f"with it.{without} If {original} is no longer filled, then write the days "
+                 f"since, as {PAST_DAYS} shows.",
+                 _copy_of_the_original(table, original, emptied, added))
+
+
+def _columns_it_lacks(table: saved_tables.SavedTable, original: Description | None
+                      ) -> list[str]:
+    """The columns a table's file has gained that its original, as DESCRIBE gives it, hasn't
+    got. None where the original has one the file doesn't: it may be the same column by another
+    name, which a NULL would lose."""
+    if original is None:
+        return []
+    theirs = {name.lower() for name in original.columns}
+    ours = {name.lower() for name in table._columns}
+    if not theirs <= ours:
+        return []
+    return [name for name in table._columns
+            if name.lower() not in theirs and name not in table._partitioned_by]
 
 
 def _one_write(table: saved_tables.SavedTable, first: set[str], other_columns: str) -> ToRun:
@@ -343,13 +397,18 @@ def _lines_that_name(table: saved_tables.SavedTable, emptied: list[str]) -> list
     return [] if named in emptied else [named]
 
 
-def _copy_of_the_original(table: saved_tables.SavedTable, original: str, emptied: list[str]
-                          ) -> list[str]:
-    """The lines that replace a table's rows with those of the original: all that can stop
-    stands above the first line that takes a row out."""
+def _copy_of_the_original(table: saved_tables.SavedTable, original: str, emptied: list[str],
+                          added: list[str]) -> list[str]:
+    """The lines that replace a table's rows with those of the original, NULL in each column of
+    `added`, which it hasn't got: all that can stop stands above the first line that takes a
+    row out."""
     columns = ", ".join(f"{escaped_literal(name)}: {python_literal(kind)}"
-                        for name, kind in table._columns.items())
-    selected = ", ".join(map(_read_from_the_original, table._columns))
+                        for name, kind in table._columns.items() if name not in added)
+    selected = ", ".join(
+        f"AS(unchecked_column({python_literal(f'CAST(NULL AS {kind})')}), "
+        f"{escaped_literal(name)})" if name in added else _read_from_the_original(name)
+        for name, kind in table._columns.items())
+    for_added = ["from sqlglot_composer import AS, unchecked_column"] if added else []
     partitions = ", ".join(map(escaped_literal, table._partitioned_by))
     read, given = "FROM(original)", "table"
     if table._partitioned_by:
@@ -357,7 +416,7 @@ def _copy_of_the_original(table: saved_tables.SavedTable, original: str, emptied
     if table._key:
         given = "table, unproven_key=True"  # A Table reference of the original declares no Key.
     lines = ["from sqlglot_composer import FROM, INSERT_OVERWRITE, LIMIT, SELECT, Table, "
-             "run_execute, run_query, statement",
+             "run_execute, run_query, statement", *for_added,
              f"original = Table({python_literal(original)}, columns={{{columns}}}"
              + (f", partitioned_by=[{partitions}])" if partitions else ")"),
              f"columns = SELECT({selected})",

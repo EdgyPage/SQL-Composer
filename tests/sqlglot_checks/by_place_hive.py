@@ -13,6 +13,7 @@ import operator
 import re
 import sqlite3
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 import pandas as pd
 import sqlglot
@@ -26,6 +27,19 @@ Row = tuple[object, ...]
 AFFINITIES = {"string": "TEXT", "bigint": "INTEGER", "int": "INTEGER"}
 BITS = {"tinyint": 8, "smallint": 16, "int": 32, "bigint": 64}  # a whole-number type's
 WITH_A_FRACTION = ("decimal", "double", "float")  # how each such type starts
+OF_A_LENGTH = re.compile(r"(?:var)?char\((\d+)\)")
+
+
+def _hive_as_it_is() -> sqlglot.Dialect:
+    """sqlglot's Hive, but for the length of a VARCHAR(3) or a CHAR(3), which it drops from a
+    CAST, as Spark cuts nothing there; Hive does."""
+    hive = type(sqlglot.Dialect.get_or_raise("hive"))()
+    hive.parser_class = type("KeepsLengths", (hive.parser_class,),
+                             {"_parse_types": sqlglot.Parser._parse_types})
+    return hive
+
+
+_HIVE = _hive_as_it_is()
 
 
 @dataclass
@@ -150,12 +164,12 @@ class ByPlaceHive:
         text = re.sub(r"(?i)\)\s*PURGE\s*$", ")", text)
         if_there_is_none = re.compile(r"(?i)(PARTITION\s*\([^)]*\))\s*IF\s+NOT\s+EXISTS")
         if re.match(r"(?i)\s*INSERT\s", text) and if_there_is_none.search(text):
-            tree = sqlglot.parse_one(if_there_is_none.sub(r"\1", text), read="hive")
+            tree = sqlglot.parse_one(if_there_is_none.sub(r"\1", text), read=_HIVE)
             held, filled, replaced = self._rows_to_insert(tree)
             if not any(held.partition_of(row) in replaced for row in held.rows):
                 self._land(held, filled, replaced)
             return
-        self._run(sqlglot.parse_one(text, read="hive"))
+        self._run(sqlglot.parse_one(text, read=_HIVE))
 
     def _look_at_the_views(self) -> None:
         """Have each view hold what its SELECT gives now; one whose table is gone is as it
@@ -299,7 +313,9 @@ class ByPlaceHive:
         held.rows = kept + filled
 
     def _select(self, query: exp.Expression) -> tuple[list[str], list[Row]]:
-        tree = _grouping_sets_as_unions(query.copy())
+        tree = _each_copy_kept(_grouping_sets_as_unions(query.copy()))
+        _cut_to_lengths(tree)
+        _work_out_decimals(tree)
         with contextlib.closing(sqlite3.connect(":memory:")) as database:
             database.create_function("YEAR", 1, _year_of)
             derived = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
@@ -333,8 +349,8 @@ class ByPlaceHive:
 
     def query(self, hive: str, hidden: str = "") -> pd.DataFrame:
         """Answer the DESCRIBE convert sends, for each table but `hidden`, or a SELECT."""
-        if re.match(r"\s*SELECT\b", hive):
-            names, rows = self._select(sqlglot.parse_one(self._filled_in(hive), read="hive"))
+        if re.match(r"\s*(?:SELECT|WITH)\b", hive):
+            names, rows = self._select(sqlglot.parse_one(self._filled_in(hive), read=_HIVE))
             return pd.DataFrame(rows, columns=names)
         known = [Table(name, held.columns, partitioned_by=list(held.partitions))
                  for name, held in self.tables.items() if name != hidden]
@@ -370,7 +386,8 @@ def as_type(value: object, kind: str) -> object:
     if kind.startswith(WITH_A_FRACTION):
         # Held as a number, so the largest of them is by number and not by text.
         return value if isinstance(value, (int, float)) else _number_in(str(value))
-    return str(value)
+    of_a_length = OF_A_LENGTH.fullmatch(kind)
+    return str(value)[:int(of_a_length[1])] if of_a_length else str(value)
 
 
 def _number_in(text: str) -> int | float | None:
@@ -379,6 +396,65 @@ def _number_in(text: str) -> int | float | None:
         with contextlib.suppress(ValueError):
             return kind(text)
     return None
+
+
+def _cut_to_lengths(tree: exp.Expression) -> None:
+    """Write each CAST to a VARCHAR(n) or a CHAR(n), which sqlite3 doesn't cut, as the first n
+    characters of its text."""
+    def of_a_length() -> list[exp.Cast]:
+        return [cast for cast in tree.find_all(exp.Cast)
+                if cast.to.this in exp.DataType.TEXT_TYPES and cast.to.expressions]
+
+    while casts := of_a_length():
+        length = casts[0].to.expressions[0].this.copy()
+        casts[0].replace(exp.func("SUBSTR", exp.cast(casts[0].this.copy(), "text"),
+                                  exp.Literal.number(1), length))
+
+
+def _work_out_decimals(tree: exp.Expression) -> None:
+    """Write each +, - or * of typed numbers alone as the number Hive 3 makes of it, a decimal,
+    where sqlite3 has only a float: 1 - 0.07 is 0.93."""
+    for node in list(tree.find_all(exp.Add, exp.Sub, exp.Mul)):
+        value = _decimal_of(node)
+        if value is not None:
+            node.replace(exp.Literal.number(f"{value:f}"))
+
+
+def _decimal_of(node: exp.Expression) -> Decimal | None:
+    """The value of typed numbers alone, or None where a part is anything else."""
+    if isinstance(node, exp.Literal):
+        return None if node.is_string else Decimal(node.this)
+    if isinstance(node, exp.Paren):
+        return _decimal_of(node.this)
+    if type(node) not in _WORKED_OUT:
+        return None
+    left, right = _decimal_of(node.this), _decimal_of(node.expression)
+    return None if left is None or right is None else _WORKED_OUT[type(node)](left, right)
+
+
+_WORKED_OUT = {exp.Add: operator.add, exp.Sub: operator.sub, exp.Mul: operator.mul}
+
+
+def _each_copy_kept(tree: exp.Expression) -> exp.Expression:
+    """`tree` with an EXCEPT ALL or an INTERSECT ALL, which sqlite3 lacks, over rows that are
+    each numbered among their copies, so that a row there three times is three rows."""
+    for both in list(tree.find_all(exp.Except, exp.Intersect)):
+        if both.args.get("distinct"):
+            continue
+        names = both.this.named_selects
+        numbered = type(both)(this=_with_copies_numbered(both.this),
+                              expression=_with_copies_numbered(both.expression), distinct=True)
+        kept = exp.select(*names).from_(numbered.subquery("numbered"))
+        if both is tree:
+            return kept
+        both.replace(kept)
+    return tree
+
+
+def _with_copies_numbered(query: exp.Expression) -> exp.Expression:
+    names = ", ".join(query.named_selects)
+    return exp.select(*query.named_selects, f"ROW_NUMBER() OVER (PARTITION BY {names}) AS copy"
+                      ).from_(query.copy().subquery("rows_of_it"))
 
 
 def _grouping_sets_as_unions(tree: exp.Expression) -> exp.Expression:

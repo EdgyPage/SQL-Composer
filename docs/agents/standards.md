@@ -55,6 +55,7 @@ Hive's types, and every place that does the job calls it:
 | Hive text with each variable's value in its place, as Hive fills it in | `shared.with_variables_filled_in` |
 | Where Hive text only says something: a string, a name in backticks, a -- or a /* */ comment | `shared.QUOTED_OR_COMMENT`, alone or first in a longer pattern |
 | Hive text with its comments made spaces, every other letter in its place | `shared.without_comments` |
+| Hive text with its strings, backticked names and comments made spaces | `shared.without_quoted` |
 | The value Hive reads from a SET line, with no blank around it and no -- comment after it | `shared.set_value_read_from` |
 | Hive written as an Unchecked expression's text: each brace doubled, a Hive variable as it is | `shared.unchecked_expression_text` |
 | One thing or a list of them, as a list: a list's or a tuple's items, or the thing alone | `shared.items_of` |

@@ -40,6 +40,7 @@ import pandas as pd
 
 from . import TOOLBOX_VERSION, _PRODUCT, lineage, scheduled_runs, unchecked
 from .sql_builder import checks
+from .core import kinds
 from .core.describe import describe_table
 from .core.refusals import refuse
 from .core.run_values import stand_ins
@@ -50,7 +51,7 @@ from .decision_types import PLACEHOLDER_WORD, TableKind, TableWrite
 from .notebooks import cell_as_written, write_notebook
 from .project_files import (
     BUILDING_BLOCK, SCHEDULED_RUN, blocks_read, bytes_to_write, found_or_refused, python_text,
-    text_to_edit, working_folder,
+    table_notebook, table_stem, text_to_edit, working_folder,
 )
 from .project_log import (  # noqa: F401 - other files read the log's names from here too
     ACTION, KNOWN_BY, LOG, LOG_COLUMNS, SENT, WHERE_A_PROJECT_IS, LoggedSend,
@@ -62,6 +63,7 @@ from .schedule import logs
 from . import column_changes, saved_tables, upgrades
 from .lineage import project_lineage
 from .lineage.graph import names_in_a_loop, tables_in_a_loop
+from .running import statement_tree
 from .project_databases import DATABASES, DATABASES_TEXT, read_database_settings
 from .project_making import (
     WAREHOUSE, WAREHOUSE_TEXT, check_block_name, check_no_block_imports,
@@ -76,6 +78,8 @@ from .upgrade_driver import (
     older_conversion_lines, other_version_line, put_back_unfinished_upgrade, upgrade_in,
 )
 from .upgrade_notebooks import ADMIN_NOTEBOOKS
+from .upgrade_runs import run_trees
+from .upgrade_tables import modules_read, tables_loaded
 
 # How a warehouse says a table isn't there: Hive's "Table not found", also its error 10001,
 # Spark's TABLE_OR_VIEW_NOT_FOUND, Impala's "Could not resolve path" and SQLite's
@@ -588,6 +592,10 @@ class Project:
         - a prod copy edited by hand since `promote()` wrote it;
         - a pasted Toolbox folder that differs from its download;
         - a file that is a copy of another table's under a new name, which is no table;
+        - each file of a Scheduled run that imports or loads a table with no file, where the
+          run would stop;
+        - an unchecked_column(...) or unchecked_condition(...) whose text needs brackets round
+          it, as Hive reads the operator in it with what stands beside it;
         - each table file that doesn't import, or whose `write()` stops with an error before
           it gives its Hive, with the error;
         - tables that read each other in a loop, so none can be written first. A table that
@@ -653,7 +661,8 @@ class Project:
                  + upgrades.marks_in(self.root, upgrades.MARK_LINE) + converted_lines
                  + decision_lines + _changed_workbook_lines(changed_choices) + hql_lines
                  + saved_tables.edited_prod_copy_lines(self.root)
-                 + self._copied_file_lines() + import_lines + unbuilt_and_loop_lines
+                 + self._copied_file_lines() + import_lines + self._run_lines()
+                 + unbuilt_and_loop_lines
                  + _pasted_toolbox_lines(self.root / _TOOLBOX_FOLDER))
         ok = not lines
         if query is not None:
@@ -686,8 +695,9 @@ class Project:
 
     def _unbuilt_and_loop_lines(self, files: project_lineage.TableFiles) -> list[str]:
         """A line for each Saved table whose write() doesn't build, such as one that reads a
-        column its source no longer has, and one for each value its file gives that would match
-        no row; then the lines naming a loop: among the writes that do build, or among the
+        column its source no longer has, one for each value its file gives that would match
+        no row, and one for each Unchecked piece that needs brackets round its text; then the
+        lines naming a loop: among the writes that do build, or among the
         files whose imports stop each other. Stand-ins take each Run value's place, so nothing
         is read from the warehouse. A table that waits on you has its own line already."""
         waiting = column_changes.tables_waiting(self.root)
@@ -708,6 +718,9 @@ class Project:
                     settings = logic.session_settings
                     problems += logic.hivevar_problems(
                         built, settings() if settings is not None else None)
+                    for write in built:
+                        if kinds.is_a_query(write):
+                            problems += unchecked.missing_brackets(statement_tree(write))
                 # Whatever stops one table's write(), the others are still checked.
                 except Exception as error:  # noqa: BLE001
                     # An open Decision line may be all that stops it, and has its own line.
@@ -737,6 +750,32 @@ class Project:
                 changing.append(relative)
         unchecked_starts = tuple(f"{relative}{_NOT_CHECKED}" for relative in changing)
         return [line for line in converted_lines if not line.startswith(unchecked_starts)]
+
+    def _run_lines(self) -> list[str]:
+        """A line for each file of a Scheduled run, its notebook or a .py file beside one, that
+        imports a table with no file, or loads one by name."""
+        lines = []
+        for relative, tree in run_trees(self.root):
+            # A name with no Database has no file to look for: the run's own load refuses it.
+            named = [name for name, _ in tables_loaded(tree) if split_table_name(name)[0]]
+            for module in modules_read(list(ast.walk(tree)), upgrades.module_of(relative)):
+                package, *names = module.split(".")
+                if package == TABLES and len(names) > 1:
+                    named.append(".".join(names[:2]))
+            gone = [name for name in dict.fromkeys(named) if not self._has_a_file(name)]
+            if gone:
+                files = in_words([table_file_path(name) for name in gone])
+                lines.append(
+                    f"{relative} needs {in_words(gone)}, and "
+                    f"{files} {singular_or_plural(len(gone), 'is', 'are')} not there, so the "
+                    "run would stop before it sends anything. Read another table there, or "
+                    "put the file back: remove() and convert move one to admin/removed/.")
+        return lines
+
+    def _has_a_file(self, name: str) -> bool:
+        """Whether a table a run names has its file, or, in a Project of 8.x, its notebook."""
+        return any((self.root / path).is_file()
+                   for path in (table_file_path(name), table_notebook(table_stem(name))))
 
     def _older_hql_lines(self, files: project_lineage.TableFiles) -> list[str]:
         """A line naming each `.hql` that isn't its table's Hive as the files have it now: the

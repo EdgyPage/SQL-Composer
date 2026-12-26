@@ -11,6 +11,7 @@ user's is, and read back the report the user sees.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 from collections.abc import Iterator
@@ -19,7 +20,7 @@ from pathlib import Path
 import pytest
 from conftest import add_byte_order_mark, project_on_the_path
 
-from sqlglot_composer import Table as TableReference
+from sqlglot_composer import Table as TableReference, notebooks
 from sqlglot_composer.sql_builder.checks import git_hash
 from sqlglot_composer.core.describe import StandIn
 from sqlglot_composer.project import Project
@@ -697,3 +698,184 @@ def test_check_reads_a_tables_file_in_the_encoding_it_names(root: Path) -> None:
         f"# -*- coding: cp1252 -*-\n# Les jours de Zoé\n{text}".encode("cp1252"))
 
     assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")
+
+
+# A Scheduled run that needs a table whose file is gone (ticket 94)
+
+RUN = "scheduled_runs/nightly/nightly.ipynb"
+HELPER = "scheduled_runs/nightly/helper.py"
+NEEDS_GONE_DAYS = {
+    "import_of_the_file": "from tables.mart_dev.gone_days import gone_days\n",
+    "import_of_its_write": "from tables.mart_dev.gone_days import write as gone_days\n",
+    "import_from_its_folder": "from tables.mart_dev import gone_days\n",
+    # As a run made before 9 does.
+    "load_by_name": 'daily = project.load("mart_dev.gone_days")\n',
+    "read_by_name": 'daily = project.table_reference("mart_dev.gone_days")\n',
+    # As a run of 9 does, whose project is Project(".").
+    "table_by_name": 'daily = project.table("mart_dev.gone_days")\n',
+}
+
+
+def _write_run(root: Path, *cells: str) -> None:
+    (root / RUN).parent.mkdir(parents=True)
+    notebooks.write_notebook(root / RUN, [("code", cell) for cell in cells])
+
+
+@pytest.mark.parametrize("needs", NEEDS_GONE_DAYS.values(), ids=NEEDS_GONE_DAYS)
+def test_a_run_that_needs_a_table_with_no_file_is_named_with_the_table(root: Path, needs: str
+                                                                       ) -> None:
+    project = _project(root)
+    _write_run(root, "%matplotlib inline", needs)
+    report = project.check()
+    assert not report.ok
+    [line] = _lines_naming(report, RUN)
+    assert "mart_dev.gone_days" in line or "tables/mart_dev/gone_days.py" in line
+
+
+def test_a_helper_beside_a_run_that_needs_a_table_with_no_file_is_named(root: Path) -> None:
+    project = _project(root)
+    _write_run(root, "from helper import *")
+    _write(root, HELPER, NEEDS_GONE_DAYS["import_of_the_file"])
+    report = project.check()
+    assert not report.ok
+    [line] = _lines_naming(report, HELPER)
+    assert "gone_days" in line
+
+
+def test_a_run_whose_tables_all_have_a_file_is_not_named(root: Path) -> None:
+    """Nor for a comment."""
+    project = _project(root)
+    _write_run(root, "from tables.mart_dev.team_days import team_days",
+               "from tables.ops import job_events",
+               "def statements():\n"
+               '    # project.load("mart_dev.gone_days").write()\n'
+               '    return {"team_days": project.load("mart_dev.team_days").write()}\n')
+    report = project.check()
+    assert report.ok, str(report)
+
+
+def _write_run_papermill_saved(root: Path) -> None:
+    """A run that needs a table with no file, with papermill's mark, as after a run."""
+    _write_run(root, NEEDS_GONE_DAYS["import_of_the_file"])
+    saved = json.loads((root / RUN).read_text(encoding="utf-8"))
+    saved["metadata"]["papermill"] = {"version": "2.6"}
+    (root / RUN).write_text(json.dumps(saved), encoding="utf-8")
+
+
+def test_the_notebook_papermill_saved_of_a_past_run_is_not_named(root: Path) -> None:
+    """It is a record, which no scheduler runs again."""
+    project = _project(root)
+    _write_run_papermill_saved(root)
+    (root / RUN).rename((root / RUN).with_name("nightly_2026-09-24.ipynb"))
+    report = project.check()
+    assert report.ok, str(report)
+
+
+def test_the_runs_own_notebook_is_named_even_where_papermill_saved_over_it(root: Path) -> None:
+    """The scheduler runs it again the next day, as is_saved_output says."""
+    project = _project(root)
+    _write_run_papermill_saved(root)
+    [line] = _lines_naming(project.check(), RUN)
+    assert "gone_days" in line
+
+
+# An Unchecked piece whose text has an operator at its top, beside another piece (ticket 94)
+
+ODD_DAYS = "tables/mart_dev/odd_days.py"
+ODD_DAYS_FILE = '''"""mart_dev.odd_days - the minutes of each job of one day."""
+from sqlglot_composer import (
+    AS, FROM, INSERT_OVERWRITE, SELECT, WHERE, SavedTable, Statement, all_of, any_of, equals,
+    statement, unchecked_column, unchecked_condition,
+)
+from tables.ops.job_events import job_events
+
+odd_days = SavedTable("mart_dev.odd_days", columns={"job_id": "bigint", "minutes": "int"},
+                      location="/data/your_team/dev/odd_days")
+KIND = "rebuilt"
+WRITE = None
+
+
+def write() -> Statement:
+    return statement(
+        INSERT_OVERWRITE(odd_days),
+        SELECT(job_events.job_id, AS(<minutes>, "minutes")),
+        FROM(job_events),
+        WHERE(<where>),
+    )
+'''
+MINUTES = "job_events.minutes"
+OF_THE_DAY = 'equals(job_events.dt, "2026-09-24")'
+AN_OR = """unchecked_condition("{id} RLIKE '7' OR {minutes} = 1", id=job_events.job_id,
+                                minutes=job_events.minutes)"""
+ONE_MORE = 'unchecked_column("{minutes} + 1", minutes=job_events.minutes)'
+HOURS = 'unchecked_column("{minutes} DIV 60", minutes=job_events.minutes)'
+THE_DAY_OR = ("job_events.dt = '2026-09-24' AND job_events.job_id RLIKE '7' "
+              "OR job_events.minutes = 1")
+# The minutes column, the WHERE, what is sent of them, and the text to write in its place.
+WITHOUT_BRACKETS = {
+    "an_or_in_a_where": (MINUTES, f"{OF_THE_DAY}, {AN_OR}", THE_DAY_OR,
+                         "{id} RLIKE '7' OR {minutes} = 1"),
+    "an_or_in_all_of": (MINUTES, f"all_of({OF_THE_DAY}, {AN_OR})", THE_DAY_OR,
+                        "{id} RLIKE '7' OR {minutes} = 1"),
+    "a_sum_taken_away": (f"100 - {ONE_MORE}", OF_THE_DAY, "100 - job_events.minutes + 1",
+                         "{minutes} + 1"),
+    "a_division_multiplied": (f"60 * {HOURS}", OF_THE_DAY, "60 * job_events.minutes DIV 60",
+                              "{minutes} DIV 60"),
+}
+# Hive reads each of these as it is meant.
+RIGHT_WITHOUT_BRACKETS = {
+    "an_or_alone": (MINUTES, f"{AN_OR}, reads_all_partitions=True"),
+    "an_or_in_any_of": (MINUTES, f"{OF_THE_DAY}, any_of({OF_THE_DAY}, {AN_OR})"),
+    "an_and_in_a_where": (MINUTES, f"{OF_THE_DAY}, {AN_OR.replace(' OR ', ' AND ')}"),
+    "an_operator_alone": (HOURS, OF_THE_DAY),
+    "an_operator_compared": (MINUTES, f"{OF_THE_DAY}, equals({HOURS}, 1)"),
+    "a_division_added_to": (f"{HOURS} + 1", OF_THE_DAY),
+    "an_operator_in_a_call": (
+        f"60 * {HOURS.replace('{minutes} DIV 60', 'nvl({minutes} DIV 60, 0)')}", OF_THE_DAY),
+}
+
+
+def _with_odd_days(root: Path, minutes: str, where: str) -> Project:
+    """The Project of `_project`, and mart_dev.odd_days, written by hand."""
+    project = _project(root)
+    text = ODD_DAYS_FILE.replace("<minutes>", minutes).replace("<where>", where)
+    if where.endswith(", reads_all_partitions=True"):
+        text = text.replace(", reads_all_partitions=True", "").replace(
+            "FROM(job_events)", "FROM(job_events, reads_all_partitions=True)")
+    _write(root, ODD_DAYS, text)
+    return project
+
+
+def _closed_up(hive: str) -> str:
+    """Without its blanks and line ends, which the Hive's layout chooses."""
+    return "".join(hive.split())
+
+
+@pytest.mark.parametrize("name", WITHOUT_BRACKETS)
+def test_an_unchecked_piece_that_needs_brackets_keeps_the_hive_it_gives(root: Path, name: str
+                                                                        ) -> None:
+    """As a table that writes it now must."""
+    minutes, where, sent, _ = WITHOUT_BRACKETS[name]
+    _with_odd_days(root, minutes, where)
+    assert _closed_up(sent) in _closed_up(Project(root).table("mart_dev.odd_days").hive())
+
+
+@pytest.mark.parametrize("name", WITHOUT_BRACKETS)
+def test_an_unchecked_piece_that_needs_brackets_is_named_with_where_they_go(
+        root: Path, name: str) -> None:
+    minutes, where, sent, text = WITHOUT_BRACKETS[name]
+    report = _with_odd_days(root, minutes, where).check()
+    assert not report.ok
+    [line] = [each for each in report.lines if ODD_DAYS in each]
+    assert _closed_up(sent) in _closed_up(line)
+    assert f'"({text})"' in line
+
+    mended = [each.replace(f'"{text}"', f'"({text})"') for each in (minutes, where)]
+    report = _with_odd_days(root, *mended).check()
+    assert report.ok, str(report)
+
+
+@pytest.mark.parametrize("name", RIGHT_WITHOUT_BRACKETS)
+def test_an_unchecked_piece_that_needs_no_brackets_is_not_named(root: Path, name: str) -> None:
+    report = _with_odd_days(root, *RIGHT_WITHOUT_BRACKETS[name]).check()
+    assert report.ok, str(report)

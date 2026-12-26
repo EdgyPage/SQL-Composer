@@ -1,7 +1,8 @@
 """The tables a Toolbox before 9 converted, read again beside their scripts.
 
 An older `convert` turned some scripts into a write() that does something else to the table: it
-adds where the script replaces, or puts a value in another column. The Upgrade to 9 keeps each
+adds where the script replaces, puts a value in another column, or has lost a piece of the Hive,
+such as the length of a CAST to VARCHAR(10). The Upgrade to 9 keeps each
 batch's record and scripts in admin/removed/. `lines_to_settle` reads each script again as
 `convert` reads one now, and names each table whose file still does what the older Conversion
 got wrong. It reads files alone, and sends nothing, but for one thing: given your `query`, as
@@ -21,8 +22,9 @@ import ast
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from operator import itemgetter
 from pathlib import Path
 from typing import NamedTuple
@@ -30,28 +32,30 @@ from typing import NamedTuple
 import pandas as pd
 
 from sqlglot import exp
+from sqlglot.errors import SqlglotError
 
 from . import converting, script_events
 from .carried import SETTLED_BY, LogicToday, logic_today
 from .conversion import dict_as_python, statements_to_convert
 from .converting import BatchStatement
 from .older_rows import (
-    FromBefore, columns_given_by, is_right_as_it_is, line_of_other_columns,
-    lines_of_rows_from_before,
+    FromBefore, columns_given_by, columns_of_originals, is_right_as_it_is,
+    line_of_other_columns, lines_of_rows_from_before,
 )
 from .scripts import conversion_plan
 from .. import project, saved_tables
 from ..core.describe import Description, describe_table
 from ..sql_builder.core.hive_types import (
     NUMBER_RANKS, WHOLE_NUMBERS, hive_type_name, is_ordered, is_type_change_allowed,
+    type_with_its_sizes,
 )
 from ..sql_builder.core.shared import (
     counted, hive_variables_in, in_words, python_literal, singular_or_plural, split_table_name,
     with_article,
 )
 from ..core.tables import Table
-from ..sql_builder.core.writing import sql_text
-from ..project_files import table_notebook, table_stem
+from ..sql_builder.core.writing import is_an_operator, sql_text
+from ..project_files import files_importing, runs_loading, table_notebook, table_stem
 from ..project_log import logged_rows
 from ..project_shared import one_line_message
 from ..upgrade_files import (
@@ -61,6 +65,10 @@ from ..upgrade_files import (
 
 # The file, beside an Upgrade's batches, that keeps what DESCRIBE gave of their originals.
 DESCRIBED = "described.json"
+
+# The folder of a batch's own that holds the scripts it was given as text, or a copy you put
+# there.
+SCRIPTS = "scripts"
 
 # batch.md's line for a statement: its script, its line there and its first words.
 _STATEMENT_LINE = re.compile(
@@ -88,6 +96,26 @@ class _NotRead(Exception):
     def __init__(self, why: str, make_again: str = "") -> None:
         super().__init__(why)
         self.make_again = make_again
+
+
+@dataclass(frozen=True)
+class _Gone:
+    """A script that isn't where its batch.md, `listed_in`, says: its `path` there, and that
+    folder where it isn't there either, "" where it is. A copy in the batch's own folder,
+    `copy_into`, is read too."""
+
+    path: str
+    folder: str
+    listed_in: str
+    copy_into: str
+
+
+class _ScriptsGone(_NotRead):
+    """That the scripts a batch was made from, `gone`, were moved away."""
+
+    def __init__(self, gone: tuple[_Gone, ...]) -> None:
+        super().__init__(f"{in_words([each.path for each in gone])} can't be found")
+        self.gone = gone
 
 
 class _ColumnsNotTold(_NotRead):
@@ -224,7 +252,10 @@ class _OlderBatch:
             contents.append(self._batch_list().encode())
             for name in self._scripts_listed():
                 path = self._path_of(name)
-                contents += [path.as_posix().encode(), path.read_bytes()]
+                if path is None:
+                    contents.append(repr(self._gone(name)).encode())
+                else:
+                    contents += [path.as_posix().encode(), path.read_bytes()]
         except _NotRead as why:
             contents.append(str(why).encode())
         return hashlib.sha256(repr(contents).encode()).hexdigest()
@@ -243,7 +274,11 @@ class _OlderBatch:
 
     def _read_again(self) -> _Reading:
         texts, paths = [], []
-        for name, first_words in self._scripts_listed().items():
+        listed = self._scripts_listed()
+        gone = tuple(self._gone(name) for name in listed if self._path_of(name) is None)
+        if gone:
+            raise _ScriptsGone(gone)
+        for name, first_words in listed.items():
             path = self._path_of(name)
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             if not _holds_the_same_statements(text, first_words):
@@ -304,21 +339,41 @@ class _OlderBatch:
             listed[script] = [words for _, words in statements]
         return listed
 
-    def _path_of(self, name: str) -> Path:
+    def _path_of(self, name: str) -> Path | None:
         """Where a script is now: in the batch's own folder, or the path batch.md's first
-        paragraph gives, which the Upgrade may have moved to the archive."""
-        kept = self.folder / "scripts" / name
+        paragraph gives, which the Upgrade may have moved to the archive. None where it is in
+        neither."""
+        kept = self.folder / SCRIPTS / name
         if kept.is_file():
             return kept
         sentence = self._batch_list().partition("\n## ")[0]
-        for found in re.finditer(re.escape(name) + r"(?=[,.;\s]|$)", sentence):
+        for found in _places_of(name, sentence):
             for before in _BEFORE_A_PATH.finditer(sentence, 0, found.end()):
                 written = sentence[before.end():found.end()]
                 for path in (self.archive / written, self.root / written):
                     if path.is_file():
                         return path
-        raise _NotRead(f"its script, {name}, isn't where "
-                       f"{self._shown(self.folder / BATCH_LIST)} says")
+        return None
+
+    def _gone(self, name: str) -> _Gone:
+        """A script _path_of doesn't find, with the path batch.md's first paragraph gives it:
+        what stands there after the script before it, or after the colon."""
+        sentence = self._batch_list().partition("\n## ")[0]
+        ends = []  # where each other script's path ends
+        for each in self._scripts_listed():
+            if each != name:
+                ends += [found.end() for found in _places_of(each, sentence)]
+        written = name
+        for found in _places_of(name, sentence):
+            colon = sentence.find(": ", 0, found.end())
+            start = max([colon, *[end for end in ends if end <= found.start()]])
+            before = re.compile(r":?,?;?\s*(?:and\s+)?").match(sentence, start)
+            written = sentence[before.end():found.end()]
+        folders = [(root / written).parent for root in (self.archive, self.root)]
+        is_there = any(folder.is_dir() for folder in folders)
+        return _Gone(written, "" if is_there else Path(written).parent.as_posix(),
+                     self._shown(self.folder / BATCH_LIST),
+                     f"{self._shown(self.folder / SCRIPTS)}/")
 
     def _shown(self, path: Path) -> str:
         if path.is_relative_to(self.root):
@@ -411,6 +466,11 @@ class _OlderBatch:
         if not path.is_file():
             return ""
         return path.read_text(encoding="utf-8")
+
+
+def _places_of(name: str, sentence: str) -> Iterator[re.Match[str]]:
+    """Each place batch.md's first paragraph names a script, at its path's end."""
+    return re.finditer(re.escape(name) + r"(?=[,.;\s]|$)", sentence)
 
 
 def _what_and_why(refusal: Exception) -> str:
@@ -618,6 +678,220 @@ def _is_moved(in_script: _Value, made: _Value | None, today: _Value) -> bool:
     return today.reads_the_same_as(made)
 
 
+# --- Hive an older convert misread -----------------------------------------------------------
+
+# The operators the older convert wrote in Python, whose brackets Python kept.
+_WROTE_IN_PYTHON = (exp.Add, exp.Sub, exp.Mul, exp.Div)
+
+
+def _joins_values(node: exp.Expression | None) -> bool:
+    """Whether a part of a query is an operator, but for AND and OR, which join conditions."""
+    return is_an_operator(node) and not isinstance(node, exp.Connector)
+
+
+def _tree_to_compare(node: exp.Expression) -> exp.Expression:
+    """A part of a query to compare with another: each name in small letters with no table's
+    before it, and no brackets, as the tree itself says what they group."""
+    tree = _without_tables(node)
+    for name in tree.find_all(exp.Identifier):
+        name.set("this", name.this.lower())
+        name.set("quoted", False)
+    while isinstance(tree, exp.Paren):
+        tree = tree.this.copy()
+    for brackets in list(tree.find_all(exp.Paren)):
+        brackets.replace(brackets.this)
+    return tree
+
+
+def _with_brackets_lost(node: exp.Expression) -> exp.Expression:
+    """A calculation as Hive reads it with no brackets round each part the older convert kept as
+    Hive, which Python dropped."""
+    text = node.copy()
+    in_its_text: set[int] = set()  # brackets inside a part kept as Hive, which has them still
+    for brackets in list(text.find_all(exp.Paren)):
+        inner = brackets.unnest()
+        if (id(brackets) in in_its_text or isinstance(inner, _WROTE_IN_PYTHON)
+                or not _joins_values(inner)):
+            continue
+        in_its_text.update([id(each) for each in inner.find_all(exp.Paren)])
+        brackets.replace(inner)
+    try:
+        [select] = converting.read_hive(f"SELECT {sql_text(text)}")
+    except SqlglotError:
+        return node
+    return select.expressions[0]
+
+
+def _sorted_by(ordered: exp.Ordered) -> tuple[exp.Expression, bool]:
+    """What one part of an ORDER BY sorts by, a number there as the column at that place, and
+    whether it sorts down."""
+    by, select = ordered.this, ordered.parent.parent
+    if isinstance(by, exp.Literal) and by.is_int and isinstance(select, exp.Select):
+        for item in select.expressions[int(by.this) - 1:int(by.this)]:
+            by = exp.column(item.alias_or_name)
+    return _tree_to_compare(by), bool(ordered.args.get("desc"))
+
+
+def _chooses_rows(ordered: exp.Ordered) -> bool:
+    """Whether an ORDER BY changes which rows a query gives, or a value in one: a window's, or
+    one with a LIMIT."""
+    order = ordered.parent
+    return (isinstance(order.parent, exp.Window)
+            or order.parent is not None and order.parent.args.get("limit") is not None)
+
+
+class _Misread:
+    """What one write of a script says that an older convert lost, `script` and `file` the
+    trees of the script's write and of what the file's write() sends. A loss is said only where
+    the file has the older convert's reading, and nowhere the script's: where you put it right,
+    it isn't said."""
+
+    def __init__(self, script: exp.Expression, file: exp.Expression, where: str) -> None:
+        self.script = script
+        self.file = file
+        self.where = f"your script, at {where},"
+
+    def faults(self) -> list[str]:
+        """Each as a sentence's middle."""
+        return [*self._casts(), *self._brackets(), *self._nulls(), *self._last_values(),
+                *self._numbers_worked_out(), *self._long_numbers(), *self._lookups(),
+                *self._repeats()]
+
+    def _casts(self) -> list[str]:
+        """CAST(x AS VARCHAR(3)), sent as CAST(x AS STRING), which cuts nothing."""
+        found = []
+        sent = {_tree_to_compare(each) for each in self.file.find_all(exp.Cast)}
+        for cast in self.script.find_all(exp.Cast):
+            if not converting.cuts_text(cast):
+                continue
+            uncut = cast.copy()
+            uncut.set("to", exp.DataType.build("text"))
+            if _tree_to_compare(uncut) in sent and _tree_to_compare(cast) not in sent:
+                found.append(f"it casts {sql_text(cast.this)} to a STRING, which cuts nothing, "
+                             f"where {self.where} casts it to {sql_text(cast.to)}, which cuts "
+                             "it")
+        return found
+
+    def _brackets(self) -> list[str]:
+        """20 * (x DIV 20), sent as 20 * x DIV 20."""
+        found = []
+        wholes: dict[int, exp.Expression] = {}
+        for brackets in self.script.find_all(exp.Paren):
+            whole = brackets.parent
+            while _joins_values(whole) or isinstance(whole, exp.Paren):
+                if _joins_values(whole):
+                    wholes[id(whole)] = whole
+                whole = whole.parent
+        if not wholes:
+            return []
+        sent = {_tree_to_compare(each) for each in self.file.walk() if _joins_values(each)}
+        for whole in wholes.values():
+            lost = _with_brackets_lost(whole)
+            if _tree_to_compare(lost) in sent and _tree_to_compare(whole) not in sent:
+                found.append(f"it works out {sql_text(lost)}, where {self.where} has the "
+                             f"brackets of {sql_text(whole)}")
+        return found
+
+    def _nulls(self) -> list[str]:
+        """ORDER BY x NULLS LAST, sent as ORDER BY x."""
+        found = []
+        sent: dict[tuple[exp.Expression, bool], set[str]] = {}
+        for ordered in self.file.find_all(exp.Ordered):
+            sent.setdefault(_sorted_by(ordered), set()).add(converting.nulls_moved(ordered))
+        for ordered in self.script.find_all(exp.Ordered):
+            moved = converting.nulls_moved(ordered)
+            if moved and _chooses_rows(ordered) and sent.get(_sorted_by(ordered)) == {""}:
+                found.append(f"it sorts by {sql_text(ordered.this)} without the {moved} "
+                             f"{self.where} has, so it may keep another row")
+        return found
+
+    def _last_values(self) -> list[str]:
+        """LAST_VALUE(x) with an ORDER BY and no ROWS, sent with the whole group's ROWS."""
+        found = []
+        sent: dict[exp.Expression, set[bool]] = {}
+        for window in self.file.find_all(exp.Window):
+            sent.setdefault(_tree_to_compare(window.this), set()).add(
+                converting.stops_at_its_row(window))
+        for window in self.script.find_all(exp.Window):
+            if (converting.stops_at_its_row(window)
+                    and sent.get(_tree_to_compare(window.this)) == {False}):
+                found.append(f"its {sql_text(window.this)} gives the last value of the whole "
+                             f"group, where {self.where} gives no ROWS, which stops at the row "
+                             "itself")
+        return found
+
+    def _numbers_sent(self) -> set[str]:
+        return {each.this for each in self.file.find_all(exp.Literal) if not each.is_string}
+
+    def _numbers_worked_out(self) -> list[str]:
+        """1 - 0.07, sent as 0.9299999999999999."""
+        found, sent = [], self._numbers_sent()
+        for node in self.script.walk():
+            if not converting.works_out_decimals(node):
+                continue
+            value = converting.value_worked_out(node)
+            if value is None:
+                continue
+            in_python, exactly = value
+            written = repr(abs(in_python))
+            if written in sent and Decimal(written) != abs(exactly):
+                found.append(f"it has {written}, as Python works it out, where {self.where} "
+                             f"has {sql_text(node)}, which Hive works out exactly")
+        return found
+
+    def _long_numbers(self) -> list[str]:
+        """90000000000000000.25, sent as 9e+16."""
+        found, sent = [], self._numbers_sent()
+        for number in self.script.find_all(exp.Literal):
+            if not converting.is_not_a_float(number):
+                continue
+            written = repr(float(number.this))
+            if written in sent and number.this not in sent:
+                found.append(f"it has {written}, where {self.where} has {number.this}")
+        return found
+
+    def _lookups(self) -> list[str]:
+        """A CASE that names one value twice, sent with what its last WHEN gives."""
+        found = []
+        sent: dict[exp.Expression, list[dict[object, str]]] = {}
+        for case in self.file.find_all(exp.Case):
+            if converting.is_a_lookup(case):
+                gives = {value: sql_text(whens[0][1])
+                         for value, whens in converting.whens_by_value(case).items()}
+                sent.setdefault(_column_of_lookup(case), []).append(gives)
+        for case in self.script.find_all(exp.Case):
+            if not converting.is_a_lookup(case):
+                continue
+            for value, whens in converting.whens_by_value(case).items():
+                (first, gives), (last, gives_last) = whens[0], whens[-1]
+                in_file = {each.get(value) for each in sent.get(_column_of_lookup(case), [])}
+                right, wrong = sql_text(gives), sql_text(gives_last)
+                if right != wrong and wrong in in_file and right not in in_file:
+                    found.append(
+                        f"its CASE gives {wrong} for {sql_text(first)}, where {self.where} has "
+                        f"two WHENs for it, {sql_text(first)} and then {sql_text(last)}: Hive "
+                        f"takes the first, which gives {right}")
+        return found
+
+    def _repeats(self) -> list[str]:
+        """EXCEPT ALL and INTERSECT ALL, sent as EXCEPT and INTERSECT."""
+        found = []
+        sent = list(self.file.find_all(exp.Except, exp.Intersect))
+        for node in self.script.find_all(exp.Except, exp.Intersect):
+            alike = [each for each in sent if type(each) is type(node)]
+            if (converting.keeps_repeats(node) and alike
+                    and not any(map(converting.keeps_repeats, alike))):
+                kind = node.key.upper()
+                found.append(f"it has {kind}, which gives each row once, where {self.where} "
+                             f"has {kind} ALL, which counts its repeats")
+        return found
+
+
+def _column_of_lookup(case: exp.Case) -> exp.Expression:
+    """What a CASE that is_a_lookup looks up."""
+    return _tree_to_compare(case.this or case.args["ifs"][0].this.this)
+
+
 # --- What differs ----------------------------------------------------------------------------
 
 
@@ -656,7 +930,16 @@ class _Compared:
                 *self._other_columns(), *self._columns_left_out(), *self._other_types(),
                 *self._own_rows(),
                 *self._other_rows_read(), *self._tables_read_past_a_use(), *self._set_values(),
-                *self._values_set_twice()]
+                *self._values_set_twice(), *self._misread_hive()]
+
+    def _misread_hive(self) -> list[str]:
+        """Each piece of its script's Hive the older convert misread, and the file still has
+        so."""
+        found = []
+        for piece in self.effect.pieces():
+            if piece.tree is not None:
+                found += _Misread(piece.tree, self.file, piece.where()).faults()
+        return list(dict.fromkeys(found))
 
     def _first_emptying(self) -> script_events.Emptying | None:
         """What empties the Partitions the first write fills, or the table."""
@@ -798,20 +1081,29 @@ class _Compared:
         described = self._original_described()
         held = {} if described is None else _own_columns(described)
         kind_of_write = self.effect.pieces()[0].kind
+        in_script, numbers_typed = self._types_in_the_script(), self._numbers_typed()
         found = []
-        for (name, kind), saved, original in zip(
-                given.items(), _beside(given, self._types_in_the_script()),
-                _beside(given, held), strict=True):
+        for (name, kind), its_name, name_there in zip(
+                given.items(), _names_beside(given, in_script), _names_beside(given, held),
+                strict=True):
             if not kind:
                 continue  # A type the file leaves out.
-            if not original and kind_of_write != converting.INSERT:
+            saved, original = in_script.get(its_name, ""), held.get(name_there, "")
+            typed = numbers_typed.get(its_name, ())
+            are_held = bool(typed) and _holds_numbers(kind, typed)
+            if are_held and (not original or _holds_numbers(original, typed)):
+                continue  # Each row holds the number typed, here and there.
+            # The type `saved` gives a number typed is a guess, which only the original settles.
+            is_guessed = bool(typed) and kind_of_write not in (converting.INSERT,
+                                                               converting.QUERY)
+            if not original and kind_of_write != converting.INSERT and not is_guessed:
                 original = saved  # The table a CREATE ... AS makes has its query's types.
-            if original and _saves_other_values(kind, original, saved,
-                                                rows_matched=self.rows_matched):
+            if original and (are_held or _saves_other_values(
+                    kind, original, saved, rows_matched=self.rows_matched)):
                 found.append(f"{name} is {with_article(kind)} here and "
                              f"{with_article(original)} there")
             is_told = original or saved and _holds(kind, saved)
-            if not is_told and hive_type_name(kind) in WHOLE_NUMBERS:
+            if not is_told and (is_guessed or hive_type_name(kind) in WHOLE_NUMBERS):
                 self._note_type_not_told(name, kind, is_described=described is not None)
         if not found:
             return []
@@ -833,6 +1125,28 @@ class _Compared:
         partitions = converting.insert_partitions(written)
         return {name: kind for name, kind in converting.types_by_place(written, types)
                 if name not in partitions}
+
+    def _numbers_typed(self) -> dict[str, tuple[str, ...]]:
+        """The numbers typed with a point that each column of the rows the script writes is
+        given, as in 1.5 AS fee; none for one a SELECT gives anything else."""
+        given: dict[str, list[exp.Expression]] = {}
+        for piece in self.effect.pieces():
+            if piece.tree is None:
+                continue
+            selects = converting.selects_stacked(converting.query_of(piece))
+            names = converting.names_given_by(selects[0]) if selects else []
+            for select in selects:
+                items = select.expressions
+                if len(items) != len(names):
+                    return {}  # A SELECT * gives more columns than it has items.
+                for name, item in zip(names, items, strict=True):
+                    given.setdefault(name.lower(), []).append(item.unalias())
+        typed = {}
+        for name, items in given.items():
+            typed[name] = ()
+            if all(map(converting.is_typed_decimal, items)):
+                typed[name] = tuple([item.this for item in items])
+        return typed
 
     def _note_type_not_told(self, name: str, kind: str, *, is_described: bool) -> None:
         """Keep that a column of whole numbers may be given a fraction: DESCRIBE of the original
@@ -1131,12 +1445,24 @@ def _own_columns(table: Description) -> dict[str, str]:
             if name.lower() not in partitions}
 
 
-def _beside(given: dict[str, str], others: dict[str, str]) -> list[str]:
-    """The type in `others` of each column of a file, `given`: by its name, or, where they have
-    as many columns by other names, by its place, as Hive fills a table; "" for none there."""
+def _names_beside(given: dict[str, str], others: dict[str, str]) -> list[str]:
+    """The name each column of a file, `given`, has in `others`: its own, or, where they have
+    as many columns by other names, the one at its place, as Hive fills a table."""
     if set(given) != set(others) and len(given) == len(others):
-        return list(others.values())
-    return [others.get(name, "") for name in given]
+        return list(others)
+    return list(given)
+
+
+def _holds_numbers(kind: str, numbers: tuple[str, ...]) -> bool:
+    """Whether a column of type `kind` holds each number typed with a point, digit for digit."""
+    if _word_of(kind) == "double":
+        return all(Decimal(repr(float(number))) == Decimal(number) for number in numbers)
+    if _word_of(kind) != "decimal":
+        return False
+    digits, places = map(int, re.findall(r"\d+", type_with_its_sizes(kind)))
+    values = [Decimal(number) for number in numbers]
+    return all(value == round(value, places) and value < 10 ** (digits - places)
+               for value in values)
 
 
 def _holds(kind: str, value: str) -> bool:
@@ -1290,17 +1616,23 @@ def _tables_with_no_record(root: Path) -> set[str]:
 
 class _Said(NamedTuple):
     """What reading a table says: its line, "" for a table that is right; or `original`, the
-    table whose columns' order it waits for, which one line says of them all. `is_a_note` is of
-    a table that does what its script does, but for what `convert` says of one today too."""
+    table whose columns' order it waits for, which one line says of them all; or `gone`, its
+    scripts that were moved away, which one line says of all their tables. `is_a_note` is of
+    a table that does what its script does, but for what `convert` says of one today too.
+    `read_instead` is what to read in place of a table convert makes no more, whose line ends
+    with how to remove it."""
 
     line: str
     original: str = ""
     is_a_note: bool = False
+    gone: tuple[_Gone, ...] = ()
+    read_instead: str = ""
 
 
 class ToSettle(NamedTuple):
     """What waits for you among the tables an older convert made: a line for each, but one for
-    all that wait for their columns' order; and how many tables that is."""
+    all that wait for their columns' order, and one for all whose script or folder of scripts
+    was moved away; and how many tables that is."""
 
     lines: list[str]
     count: int
@@ -1325,7 +1657,10 @@ def lines_to_settle(root: Path, tables: list[Table],
     if waiting and query is not None:
         stopped = _ask_for_columns(root, waiting, query)
         said = _read_beside_their_scripts(root, tables)
-    lines = [each.line for each in said.values() if each.line]
+    lines = [f"{each.line} {_how_to_remove(root, name, each.read_instead)}"
+             if each.read_instead else each.line for name, each in said.items() if each.line]
+    lines += _lines_of_scripts_gone({name: each.gone for name, each in said.items()
+                                     if each.gone})
     waiting_files = {project.table_file_path(name): each.original
                      for name, each in said.items() if each.original}
     if waiting_files:
@@ -1333,11 +1668,12 @@ def lines_to_settle(root: Path, tables: list[Table],
     count = sum(any(each) for each in said.values())
     right = {name for name, each in said.items() if each.is_a_note or not any(each)}
     in_warehouse = _columns_in_the_warehouse(root, tables, right, query)
-    rows = lines_of_rows_from_before(root, tables, in_warehouse)
+    columns_of = columns_of_originals(query)
+    rows = lines_of_rows_from_before(root, tables, in_warehouse, columns_of)
     named = {line.partition(" ")[0] for line in rows}
     others = _lines_of_other_columns(root, tables, {
         name: held for name, held in in_warehouse.items()
-        if held is not None and project.table_file_path(name) not in named})
+        if held is not None and project.table_file_path(name) not in named}, columns_of)
     return ToSettle([*lines, *rows, *others], count + len(rows) + len(others))
 
 
@@ -1364,9 +1700,10 @@ def _columns_in_the_warehouse(root: Path, tables: list[Table], right: set[str],
 
 
 def _lines_of_other_columns(root: Path, tables: list[Table],
-                            in_warehouse: dict[str, Description]) -> list[str]:
+                            in_warehouse: dict[str, Description],
+                            columns_of: Callable[[str], Description | None]) -> list[str]:
     """A line for each table of `in_warehouse`, as DESCRIBE gives it, whose file gives other
-    columns, with what to run."""
+    columns, with what to run. `columns_of` gives the columns of an original."""
     by_name = {table._name: table for table in tables}
     converted = _tables_converted(root, by_name) if in_warehouse else {}
     lines = []
@@ -1374,7 +1711,7 @@ def _lines_of_other_columns(root: Path, tables: list[Table],
         what_to_do = line_of_other_columns(
             by_name[name], held, _original_of(converted.get(name)) or "",
             " If the warehouse has the right columns, correct that file instead. If both are "
-            f"right as they are, add the line {SETTLED_BY} = True to it.")
+            f"right as they are, add the line {SETTLED_BY} = True to it.", columns_of)
         if what_to_do:
             lines.append(f"{project.table_file_path(name)}: {what_to_do}")
     return lines
@@ -1423,6 +1760,49 @@ def _ask_for_columns(root: Path, originals: list[str], query: Callable[[str], pd
         for archive in _archives(root):
             _keep_answer(archive, given)
     return stopped
+
+
+def _lines_of_scripts_gone(tables: dict[str, tuple[_Gone, ...]]) -> list[str]:
+    """A line for the tables of each script that was moved away, or of each folder of scripts
+    that was, `tables` each with its scripts: where to put them back."""
+    alike: dict[tuple[str, ...], list[str]] = {}
+    for name, gone in tables.items():
+        where = tuple(dict.fromkeys(each.folder or each.path for each in gone))
+        alike.setdefault(where, []).append(name)
+    lines = []
+    for names in alike.values():
+        gone: list[_Gone] = []
+        for name in names:
+            gone += [each for each in tables[name] if each not in gone]
+        lines.append(_line_of_scripts_gone(list(map(project.table_file_path, names)), gone))
+    return lines
+
+
+def _line_of_scripts_gone(files: list[str], gone: list[_Gone]) -> str:
+    """One such line, of the tables' `files` and their scripts."""
+    weren_t = singular_or_plural(len(files), "wasn't", "weren't")
+    them = singular_or_plural(len(files), "it", "them")
+    is_right = singular_or_plural(len(files), "the table is", "the tables are")
+    tail = (f"If you have {singular_or_plural(len(gone), 'it', 'them')} no more and {is_right} "
+            f"right, add the line {SETTLED_BY} = True to "
+            f"{singular_or_plural(len(files), 'that file', 'each file')}.")
+    if len(gone) == 1:
+        [script] = gone
+        its = singular_or_plural(len(files), "its", "their")
+        return (f"{in_words(files)} {weren_t} checked against the script an older Toolbox "
+                f"converted {them} from: {its} script, {script.path}, isn't where "
+                f"{script.listed_in} says. Put the script back there, or a copy of it in "
+                f"{script.copy_into}, then run project.check() again: it checks {them} then. "
+                f"{tail}")
+    copies = "; ".join(f"{Path(each.path).name} in {each.copy_into}" for each in gone)
+    missing = f"the scripts {in_words([each.path for each in gone])} aren't"
+    folders = {each.folder for each in gone}
+    if len(folders) == 1 and "" not in folders:
+        missing = f"the folder their scripts were in, {folders.pop()}, isn't"
+    return (f"{in_words(files)} {weren_t} checked against the scripts an older Toolbox "
+            f"converted {them} from: {missing} there any more. To have {them} checked, put the "
+            f"scripts back there, or put a copy of each here: {copies}. Then run "
+            f"project.check() again. {tail}")
 
 
 def _line_of_those_waiting(files: dict[str, str], stopped: dict[str, str]) -> str:
@@ -1490,6 +1870,8 @@ def _said_of(name: str, relative: str, made: _Converted | None, today: LogicToda
         return _line_of_faults(name, relative, made, today)
     except _ColumnsNotTold as waits:
         return _Said("", waits.original)
+    except _ScriptsGone as moved:
+        return _Said("", gone=moved.gone)
     # Whatever stops one table's reading, the Upgrade and the other tables go on.
     except Exception as error:  # noqa: BLE001
         why = error
@@ -1498,6 +1880,11 @@ def _said_of(name: str, relative: str, made: _Converted | None, today: LogicToda
                            f"{one_line_message(error).rstrip('.')}")
     line = (f"{relative} wasn't checked against the script an older Toolbox converted "
             f"it from: {why}. {_KEEP}")
+    if isinstance(why, _MadeUnderAnother):
+        table = f"project.table({python_literal(why.instead)})"
+        return _Said(f"{line} {why.make_again}\n{_IN_THE_WORKBENCH}, create and write "
+                     f"{why.instead}: {table}.create(execute), then {table}.write(execute). "
+                     f"Keep {relative} until then.", read_instead=why.instead)
     if why.make_again:
         line = (f"{line} {why.make_again}\n{_ROWS_STAY}, and project.check() then says what to "
                 "run.")
@@ -1520,7 +1907,7 @@ def _line_of_faults(name: str, relative: str, made: _Converted, today: LogicToda
     by_name = {dev: original for original, dev in reading.names.items()}
     original = by_name.get(made.made_as)
     if original is None:
-        raise _NotRead(_why_not_written(made, reading), make_again)
+        raise _why_not_written(made, reading, make_again)
     file = converting.one_insert(today.hive)
     if today.why_not or file is None:
         raise _NotRead(today.why_not or "its write() isn't one INSERT", make_again)
@@ -1556,8 +1943,8 @@ def _line_of_faults(name: str, relative: str, made: _Converted, today: LogicToda
     if not any(each.kind in converting.MAKES and each.table == original
                for each in reading.reads.ordered):
         return _Said(f"{line} The call below makes no {name} any more, as the tables that "
-                     "read it hold its rows in their own query: once they are made again, "
-                     f"delete that file. {make_again}")
+                     f"read it hold its rows in their own query. {make_again}\nWait until "
+                     "those tables are made again and written.", read_instead="another table")
     return _Said(f"{line} {make_again}\n{_ROWS_STAY}, and that call prints what to run for "
                  "them.")
 
@@ -1569,7 +1956,28 @@ def _matched_its_original(compare: str) -> bool:
             and "The Statement and the original give different rows" not in compare)
 
 
-def _why_not_written(made: _Converted, reading: _Reading) -> str:
+def _how_to_remove(root: Path, name: str, read_in_its_place: str) -> str:
+    """The last step for a table convert makes no more, after which nothing is left without it:
+    first what reads it reads `read_in_its_place`. Then remove() takes its file away, and stops
+    while anything still reads it."""
+    readers = [each.relative_to(root).as_posix() for each in dict.fromkeys([
+        *files_importing(root, f"{project.TABLES}.{name}"), *runs_loading(root, name)])]
+    first = "Run"
+    if readers:
+        first = f"In {in_words(readers)}, read {read_in_its_place} in place of {name}. Then run"
+    return (f"{first} project.table({python_literal(name)}).remove(), which moves its file to "
+            "admin/removed/, or stops and names what still reads it.")
+
+
+class _MadeUnderAnother(_NotRead):
+    """That convert makes a table as `instead` now, which its script renames it to."""
+
+    def __init__(self, why: str, make_again: str, instead: str) -> None:
+        super().__init__(why, make_again)
+        self.instead = instead
+
+
+def _why_not_written(made: _Converted, reading: _Reading, make_again: str) -> _NotRead:
     """Why the script no longer makes a table: most often, it builds it under a temporary
     name, which convert now passes over."""
     original = made.batch.originals()[made.made_as]
@@ -1578,7 +1986,7 @@ def _why_not_written(made: _Converted, reading: _Reading) -> str:
             renamed = converting.full_table_name(each.tree.find(exp.AlterRename).this,
                                                  reading.scripts.database)
             last = reading.names.get(renamed, renamed)
-            return (f"at {each.where()}, its script renames {original} to {renamed}, so "
-                    f"convert now makes {last} in its place. Once that one is made, delete "
-                    "this file")
-    return f"its script writes no {made.made_as}"
+            return _MadeUnderAnother(
+                f"at {each.where()}, its script renames {original} to {renamed}, so convert "
+                f"now makes {last} in its place", make_again, last)
+    return _NotRead(f"its script writes no {made.made_as}", make_again)

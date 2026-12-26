@@ -35,7 +35,7 @@ from converted_scripts import (
 from sqlglot_checks.by_place_hive import ByPlaceHive
 from workflow_warehouse import Warehouse
 
-from sqlglot_composer import Project, onboarding, project_log
+from sqlglot_composer import Project, notebooks, onboarding, project_log, saved_tables
 from sqlglot_composer.onboarding import converting, older_conversions
 
 FROZEN = Path(__file__).parent / "converted_by_8_10" / "project.json"
@@ -395,6 +395,14 @@ def test_a_table_whose_script_is_gone_or_changed_isnt_said_to_be_right(project: 
                      lines[_file_of(_dev("right_set"))])
 
 
+def test_two_tables_of_one_script_that_is_gone_are_one_line(project: Path) -> None:
+    _archived(project, f"{CONVERT}/emptied_after.hql").unlink()
+    files = [_file_of(_dev(name)) for name in IN_TURN["emptied_after"]]
+    lines = [line for line in Project(project).check().lines if "emptied_after.hql" in line]
+    assert len(lines) == 1, "\n".join(lines)
+    assert [file for file in files if file not in lines[0]] == []
+
+
 @pytest.mark.parametrize(("old", "new"), [
     ("", "ALTER TABLE team_x.right_day DROP IF EXISTS PARTITION (dt<'2026-09-23');\n"),
     ("WHERE dt='2026-09-24'", "WHERE dt='2026-09-24' AND mins > 1"),
@@ -539,6 +547,43 @@ def test_a_table_its_script_renames_is_made_under_its_last_name(project: Path) -
     assert (project / _file_of(_dev("renamed_in"))).is_file()
     (project / file).unlink()
     assert file not in _lines(project)
+
+
+def _read_it_in(project: Path, relative: str, table: str) -> None:
+    """Have a file of the Project read the table, a run as one made before 9 does, by name."""
+    path = project / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if relative.startswith("scheduled_runs/"):
+        cell = (f'def statements():\n    return [project.load("{table}").write()]\n')
+        notebooks.write_notebook(path, [("code", cell)])
+    else:
+        path.write_text(f"from tables.{table} import {table.split('.')[1]}\n", encoding="utf-8")
+
+
+def test_no_step_of_a_renamed_tables_line_leaves_a_run_without_its_table(project: Path) -> None:
+    """The file is taken away last, by the call that names what still reads it, once each of
+    those reads the new table."""
+    old, new = _dev("renamed_new"), _dev("renamed_in")
+    readers = ["scheduled_runs/nightly/nightly.ipynb", "building_blocks/longest_jobs.py"]
+    for relative in readers:
+        _read_it_in(project, relative, old)
+    line = _lines(project)[_file_of(old)]
+    assert "delete this file" not in line
+    removes = re.escape(f'project.table("{old}").remove()')
+    for relative in readers:
+        assert re.search(rf"\bcreate\b.*\bwrite\b.*{re.escape(relative)}.*{removes}", line,
+                         re.DOTALL), line
+
+    hive = _query_of("renamed_in")
+    with contextlib.redirect_stdout(io.StringIO()):
+        _convert_as_said(line, hive)
+        Project(project).table(new).create(hive.execute)
+        Project(project).table(new).write(hive.execute)
+        for relative in readers:
+            _read_it_in(project, relative, new)
+        Project(project).table(old).remove()
+    assert not (project / _file_of(old)).exists()
+    assert not [line for line in Project(project).check().lines if readers[0] in line]
 
 
 def test_a_table_two_batches_may_have_made_is_unchecked(project: Path) -> None:
@@ -691,6 +736,32 @@ def test_what_the_line_says_to_run_puts_the_saved_rows_right(
 
 # Each keeps rows of the writes before: a daily write mends its own day alone.
 HISTORIES = ["day_again", "emptied_after", "replaces", "leaves_old"]
+
+
+def test_the_copy_of_a_history_that_gained_a_column_gives_it_null(
+        project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A column you add once the table is made again, before its rows are: its original hasn't
+    got it, so the copy can't read it there."""
+    both, table = _made_again_after_two_runs(project, "day_again")
+    file = project / _file_of(table)
+    text = file.read_text(encoding="utf-8")
+    for old, new in {
+        '        "mins": "bigint",\n': '        "mins": "bigint",\n        "note": "string",\n',
+        "            runs.mins,\n": '            runs.mins, AS(runs.team, "note"),\n',
+        "from sqlglot_composer import (\n": "from sqlglot_composer import (\n    AS,\n",
+    }.items():
+        assert text.count(old) == 1, text
+        text = text.replace(old, new)
+    file.write_text(text, encoding="utf-8")
+    saved_tables.forget_written_modules([file])  # As a restarted notebook has.
+
+    line = _lines(project, both.ours.query)[_file_of(table)]
+    assert "team_x.day_again has no note, so the copy leaves it NULL" in line
+    _run_in_the_workbench(project, _code_of_the_rows(line), both.ours, monkeypatch)
+    original = both.ours.tables["team_x.day_again"].rows
+    assert sorted(both.ours.tables[table].rows) == sorted(
+        (job_id, mins, None, dt) for job_id, mins, dt in original)
+    assert _file_of(table) not in _lines(project, both.ours.query)
 
 
 def _made_again_after_two_runs(project: Path, name: str) -> tuple[BothRuns, str]:

@@ -231,6 +231,12 @@ In the order to build them. Each was run by a tester and again by one who tried 
   the query stand in for the original's where the column is a bare literal with a point: leave
   it untold. With query given, DESCRIBE the original as is already done for tables with no
   CREATE TABLE. No need for "seems to" wording once that is done.
+- **Left by 92** (coordinator, 2026-12-26): for a History table made again that gained a column before its
+  rows were written again, `project.check(query)` gives an ALTER that works, then a copy that reads the
+  new column of the original, which hasn't got it: it stops at its first query, with nothing changed. In
+  `older_rows.py`, the copy leaves out, as NULL, a column the original lacks, and the test runs the
+  printed lines. And the line `promote()` gives for a Scheduled run that takes `table_reference(...)` is
+  run by a test as printed.
 
 ## Done when
 
@@ -250,3 +256,61 @@ In the order to build them. Each was run by a tester and again by one who tried 
 - `tools/copilot_sources/` (file 07) with `copilot/` written again, the how-to on Unchecked pieces, `worked_examples/how_to/28_*.py` step 5, `CHANGES.md`
 
 ## Comments
+
+- **Tests (2026-12-26).** 83 tests fail on the code before, each as the behaviour is missing. The seams: `convert`, its write()s run beside the script by the oracle (`tests/test_convert_misreads.py`); and a Project 8.10 made, upgraded and read by
+  `project.check()`, each line it prints run as printed (`tests/test_older_conversions_misread.py`, on the new `converted_by_8_10/misread.json`, 13 wrong tables and 8 right ones). The two new lines of `check()` are in `test_project_check.py`, the unset
+  variable in `test_build_run.py`, the renamed table's steps and one lost script's two tables in `test_older_conversions.py`, and the docs in `test_docs_on_9.py`. The verifier's fixes, on a scratch copy, pass 25 of the 34 convert tests that fail; the
+  other nine are the kept statements, the step for repeats, and 1 beside 1.0. Those fixes also keep a write's ORDER BY with no LIMIT whole, which a test that passes now holds. The oracle (`by_place_hive.py`) now cuts a cast to VARCHAR(n) or CHAR(n),
+  works typed decimals out exactly, runs EXCEPT ALL and INTERSECT ALL, and answers a compare. Not tested: the words of `CHANGES.md`, and "delete that file" for a table `convert` no longer makes, as no 8.10 Project held gives that line. Outside Files:
+  `tests/workers.py` lists the new fixture.
+- **Implementation (2026-12-26).** Every fix above is built but one, and all the tests phase's tests pass; what is left of those runs is snapshot errors, for the new Hive and messages. What the ticket left open: a statement sqlglot reads and can't write (NAMED_STRUCT,
+  STRUCT), or that stops the Toolbox with an error of its own (`grouping__id`), is kept in the script's own words, only its tables named as in dev; where one write() stacks or folds it, its table is left out and named, and the others convert. HAVING on a SELECT's name is
+  written as the calculation it names. `01` is 1, but `PARTITION (month=01)` keeps '01'. A decimal Python would write as 1e-05 stays as typed too. A bare `1.5 AS fee` needs no DESCRIBE: a decimal column that holds the number typed is right. For repeats, the step prints the
+  table's rows UNION ALL each INSERT's SELECT. `scheduled_runs.py` keeps what `statements()` prints, so a run made before 9 isn't warned twice, as `saved_tables.py` isn't in Files. An Unchecked piece is named only where brackets change how Hive groups it.
+  **Not built:** the test of `promote()`'s line for a run that takes `table_reference(...)`. That line came with ticket 92, and this branch starts before 91 and 92 merged: `older_rows.py` and `project.py` will meet 92's changes in the merge.
+  **A test I changed:** `test_the_notebook_papermill_saved_of_a_past_run_is_not_named` gave the run's own notebook papermill's mark, which `is_saved_output` says is still the run, as `remove()` reads it. It now checks that that one is named, and a copy beside it isn't.
+  I added tests for a gained column's copy, the own words after a WITH and a USE, a table left out, and `month=01`. How-to 28 had `convert` in backticks, which `test_how_tos.py` already refused. Outside Files: `docs/main/how_to.html` and `examples.html`, by their tools.
+- **Review fixes (2026-12-26).** `_beside` is `_names_beside`, which gives names, so no TypeVar; `_in_plain_words` is `_tree_to_compare`; `_untold` is `_no_columns_of`. `check()`'s lines of a run read its code with `upgrade_runs.run_trees`,
+  `upgrade_tables.modules_read` and `upgrade_tables.tables_loaded`, so a run's `project.table_reference(...)` of a table with no file is named too, and its `project.table(...)` no longer is (below). A number typed with a point is held beside the original's type
+  first, where DESCRIBE told it: an int or a string there is named, a decimal or a double that holds the number isn't. Where the original isn't told and the file's type cuts the number, the original is asked by DESCRIBE, no more called a double.
+  The papermill test is two: the copy of a past run isn't named, as the tests phase had it, and the run's own notebook is.
+  Declined or left, each with why:
+  - *`_without_quoted` made one function in `shared.py`:* it holds, but `shared.py` and `docs/agents/standards.md`, whose table needs the row, aren't in Files. Left for the maintainer.
+  - *`tables_loaded` reads no `project.table("...")`,* as 8.x had none: adding "table" beside "load" there is one word in `upgrade_tables.py`, which isn't in Files. Left for the maintainer.
+  - *The scripts in `tests/converted_scripts.py`:* that file is what runs a script beside its Conversion, and holds no script. `test_convert_events.py`, `test_convert_work_scripts.py` and `test_convert_made_scripts.py` each hold their own, and so does `test_convert_misreads.py`, run by its oracle.
+  - *`promote()`'s line for a run that takes `table_reference(...)`:* 92's line isn't on this branch, so its test is owed once 92 and this ticket are merged.
+  - *The run's own notebook with papermill's mark isn't named:* papermill can save over it, and the scheduler runs it again the next day, so it would stop. `is_saved_output` said so before this ticket.
+  - *File 07's Objective:* the file is 8,992 characters of its 9,000, and with "someone else wrote" back it is 9,011. The line under it still says "when the user pastes Hive or has scripts to convert".
+- **Finish (2026-12-26).** `tests/sqlglot_checks/`, which no phase had run whole, found an f-string handed to sqlglot in `converting._tables_to_rename`: it now builds the name with `name_in_hive`, and the tests of the script's own words pass on it. The same file still
+  fails one test, `test_only_the_edition_files_read_hive_or_name_its_dialect`, for `dialect="hive"` in `converting._cast_columns`. Ticket 90 wrote that line, and `toolbox-9` holds it too, so it is left for the maintainer. No beginner reader's report is in this worktree.
+
+## Answer
+
+convert gives the script's rows for each shape above, or keeps the smallest right piece as Hive, and `project.check()` names each table an older convert made with the same fault.
+
+1. **Casts.** `CAST(x AS VARCHAR(n))` and `CHAR(n)` keep their length, in converted columns, in Hive kept whole, in an `unchecked_column` and in the original a compare sends.
+2. **Kept as Hive, with a REVIEWED line where the whole query stays:** a bracketed piece inside a calculation, `NULLS FIRST` and `NULLS LAST` against Hive's default, `LAST_VALUE` with no frame, `EXCEPT ALL` and `INTERSECT ALL`, and arithmetic on decimals typed in the script.
+   A CASE that names a value twice takes its first WHEN, with 1 and 1.0 one value.
+3. **A statement convert can't write** (NAMED_STRUCT, `grouping__id`) stays in the script's own words, its tables named as in dev. Where one `write()` would stack or fold it, its table is left out and named with its file and line. The others convert. A script that adds rows and then
+   takes out the repeats is told what to read in the table's place.
+4. **Older tables.** The Upgrade and `check()` name each table with one of these faults, and the call that makes it again. A script moved since is one line, with where to put it back. A number typed with a point is no more called a double. A History table's copy gives NULL for a
+   column the original lacks.
+5. **Runs.** The line for a renamed table creates and writes the new one, moves each reader over, then calls `remove()`. `check()` names each run that needs a table with no file. A `write()` imported from a table's file is refused for a variable nothing sets, or warned about in a
+   run made before 9.
+6. **Unchecked pieces** keep the Hive they give today. `check()` names each that needs brackets, with the line it sends, and the docstrings, how-to 03, Copilot file 07 and `CHANGES.md` say to write them.
+
+Done when:
+
+- **Each script gives its rows, or a Decision or REVIEWED line:** holds on sqlglot 30.23.0. The scripts are in `tests/test_convert_misreads.py`, not `converted_scripts.py`, as the Comments say.
+- **Each table 8.10 converted wrong is named, and the lines, run as printed, give the script's rows:** holds, in `tests/test_older_conversions_misread.py`. 13 wrong tables are named, and the lines of 11 are run.
+  The oracle can't show the other two: a float holds neither number of one, and the other is a query alone, with no original to hold beside it.
+- **A right table is named by none of it:** holds. The 8 right tables there get no line, both Example projects say "Nothing to do", and the frozen Projects of 8.10 and 8.13, upgraded, get only their KIND Decisions.
+- **The Hive corpus changes only where a fault was in it:** holds on 30.23.0, where no line of it changed. At 30.34.0 it waits on the whole suite.
+
+The ticket stays open for these:
+
+- **The whole suite hasn't run,** at the pin or at the newest sqlglot. It runs once, after this wave is merged, and writes the snapshots. Until then each test that shows new Hive or a new message ends in "doesn't know". Of the tests near the change, the finish saw no other failure but
+  ticket 90's above. Its run of nine other convert test files was cut off by its time limit at about 93%, with no failure by then.
+- **`promote()`'s line for a run that takes `table_reference(...)`** has no test that runs it as printed. Ticket 92 wrote the line, and isn't on this branch.
+- **No beginner reader has run,** though `convert`, `check()`, three docstrings and two how-tos have new words.
+- **Two edits outside Files,** in the Review fixes above: `_without_quoted` in `shared.py`, and "table" beside "load" in `upgrade_tables.tables_loaded`.

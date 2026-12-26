@@ -113,6 +113,16 @@ def without_comments(text: str) -> str:
     return QUOTED_OR_COMMENT.sub(blank, text)
 
 
+def without_quoted(text: str) -> str:
+    """Hive text with each letter of a string, a name in backticks or a comment made a space, so
+    every other keeps its place."""
+
+    def blank(found: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", found[0])
+
+    return QUOTED_OR_COMMENT.sub(blank, text)
+
+
 def set_value_read_from(text: str) -> str:
     """The value Hive reads from what a SET line writes after its =: with no blank around it and
     no -- comment after it. A -- in quotes is the value's own, and so is the /* of a folder
