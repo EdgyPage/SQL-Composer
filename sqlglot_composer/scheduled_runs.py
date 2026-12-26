@@ -793,8 +793,9 @@ def _refuse_given(call: str, gave: str, given: object) -> NoReturn:
 def _logic_for_run(table: str, this_project: project.Project,
                    project_tables: list[str]) -> saved_tables.Logic | None:
     """The logic, from its own file, of a Saved table a run writes for what reads it; None for
-    any other table, and for one whose file says another job writes it."""
-    if table not in project_tables:
+    any other table, and for one whose file says another job writes it. Capitals make no
+    difference, as in Hive: tables/ops/jobs.py can hold OPS.jobs."""
+    if project.in_small_letters(table) not in map(project.in_small_letters, project_tables):
         return None
     found = this_project.table(table)
     # found.logic is the column when the table has one by that name.

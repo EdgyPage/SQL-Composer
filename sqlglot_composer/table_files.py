@@ -109,10 +109,13 @@ def read_reference(path: Path, *, table_file: bool = False
                    ) -> tuple[ast.Module, str, dict[str, ast.expr], dict[str, object]] | None:
     """Read a Table reference or table file without running it. Give its tree, the name
     assigned the table, the call's arguments and its values written out. In 9 the assignment
-    and table must match the file, so an unfinished copy can't replace another table's rows.
+    and table must match the file, whatever the table's capitals, so an unfinished copy can't
+    replace another table's rows.
     A Decision line's name is read as its value, as importing the file does: a column written
     COLUMN_1_NAME or "sum_minutes" is the answer, or the proposed name until there is one.
     Return None if the file doesn't parse or the name and columns aren't written out."""
+    from . import project  # it imports this file
+
     try:
         tree = ast.parse(python_text(path))
     except (SyntaxError, ValueError):
@@ -133,7 +136,8 @@ def read_reference(path: Path, *, table_file: bool = False
         return None
     if not isinstance(values.get("name"), str) or not isinstance(values.get("columns"), dict):
         return None
-    if table_file and values["name"] != table_name_from_file(path):
+    if table_file and (project.in_small_letters(values["name"])
+                       != project.in_small_letters(table_name_from_file(path))):
         return None
     return tree, variable, arguments, values
 

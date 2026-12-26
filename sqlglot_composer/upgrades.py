@@ -37,12 +37,14 @@ from .notebooks import (read_cells, read_cells_if_readable,
                         write_cell_text, write_notebook)
 from .project_templates import CONNECT_LINES, CONNECT_PLACEHOLDER
 from .core.refusals import refuse
-from .sql_builder.core.shared import counted, in_words, singular_or_plural
+from .sql_builder.core.shared import (
+    counted, in_words, singular_or_plural, split_table_name,
+)
 from .project_files import (
     BUILDING_BLOCK, COPY_FOLDERS, PROJECT_PARTS, REFERENCE, REGISTRY, SCHEDULED_RUN,
     TABLE_FOLDER, UNFINISHED, FilesBefore, PythonFile, Registry, code_files, files_under,
     project_log, python_text, read_python, table_name_of_stem, table_notebook,
-    table_references,
+    table_references, table_stem,
 )
 from .project_log import PROJECT_VERSION
 from .project_shared import record_after_a_change
@@ -148,6 +150,8 @@ class Upgrade:
         # Each table that didn't work in 8.x either, each Building block, by its path, and
         # each Table notebook whose Table reference 9 can't carry, by its path.
         self.never_worked: set[str] = set()
+        # Each table whose create() and write() both stopped in 8.x too.
+        self.never_built: set[str] = set()
         # Each table whose logic asked the closed warehouse as it was imported, which
         # upgrade_driver finds; and what stands in for its file while a table that reads it is
         # compared: the text the file would have without its logic, by the table's name.
@@ -1499,15 +1503,18 @@ def _tables_the_registry_listed(root: Path) -> list[str] | None:
     return Registry(root).in_force(TABLE_FOLDER)
 
 
-def _tables_for_9(root: Path, never_worked: set[str]) -> _TablesFor9:
+def _tables_for_9(upgrade: Upgrade) -> _TablesFor9:
     """Plan each new table and collect only the outputs of its own old folder. Refuse, before
     anything is written, naming every file at once that a table or a Scheduled run that works
     needs and that can't be carried."""
     from . import project, upgrade_admin, upgrade_tables
 
-    references = upgrade_tables.read_references(root)
-    planning = _Planning(root, never_worked, references, {}, [], set())
+    root = upgrade.root
+    planning = _Planning(root, upgrade.never_worked, upgrade.never_built,
+                         upgrade.archive.relative_to(root).as_posix(),
+                         upgrade_tables.read_references(root), {}, [], set())
     names = planning.references.names
+    _stop_for_one_file_of_two_tables(planning)
     _stop_for_tables_that_worked(planning)
     _read_logics(planning)
     texts = _plan_table_texts(planning, _is_seed_read(root, planning.logics.values()))
@@ -1555,12 +1562,15 @@ def _tables_for_9(root: Path, never_worked: set[str]) -> _TablesFor9:
 
 
 class _Planning(NamedTuple):
-    """The step to 9 while it is planned: what references/ holds; each table's logic, by its
-    Table reference's name; each file that stops the Upgrade; and each table and file it leaves
-    as it is."""
+    """The step to 9 while it is planned: each table that never worked in 8.x, and each whose
+    create() and write() both stopped there; the folder of admin/removed/ it archives in; what
+    references/ holds; each table's logic, by its Table reference's name; each file that stops
+    the Upgrade; and each table and file it leaves as it is."""
 
     root: Path
     never_worked: set[str]
+    never_built: set[str]
+    archive: str
     references: References
     logics: dict[str, str]
     stops: list[CannotCarry]
@@ -1570,6 +1580,23 @@ class _Planning(NamedTuple):
         """Leave a file as it is, with what the checklist says of it."""
         self.left.add(relative)
         self.references.box_texts[relative] = box_text
+
+
+def _stop_for_one_file_of_two_tables(planning: _Planning) -> None:
+    """Stop where two Table references name one Hive table, OPS.jobs and ops.jobs, as a disk
+    that tells capitals apart can hold: both would be the one file, tables/ops/jobs.py."""
+    from . import project
+
+    stems: dict[str, str] = {}
+    for stem, name in planning.references.names.items():
+        file = project.table_file_path(name)
+        first = stems.setdefault(file, stem)
+        if first != stem:
+            planning.stops.append(CannotCarry(
+                REFERENCE.shown(stem), f"It names the table {REFERENCE.shown(first)} names, in "
+                "other capitals.", "Keep one of the two files, and write its name in each "
+                "import of the other", "A Database's folder is in small letters in 9, so both "
+                f"tables would be {file}."))
 
 
 def _stop_for_tables_that_worked(planning: _Planning) -> None:
@@ -1647,8 +1674,9 @@ def _read_logics(planning: _Planning) -> None:
 
 def _plan_table_texts(planning: _Planning, keeps_seed: bool) -> dict[str, str]:
     """The text of each table's new file, by its Table reference's name. What can't be carried
-    of a table that never worked in 8.x is left, its logic first. The others are then read
-    again, as one may have read what was left."""
+    of a table that never worked in 8.x is left, its logic first, and one whose create() and
+    write() never worked gets no file: what works and reads it stops the Upgrade with its
+    problem. The others are then read again, as one may have read what was left."""
     from . import upgrade_tables
 
     references = planning.references
@@ -1672,6 +1700,10 @@ def _plan_table_texts(planning: _Planning, keeps_seed: bool) -> dict[str, str]:
                         REFERENCE.shown(stem), notebook)]
             if name in planning.never_worked:
                 _leave_what_never_worked(planning, stem, name, problems[0])
+                is_one_left = True
+            elif name in planning.never_built:
+                del references.names[stem]
+                references.not_carried[stem] = problems[0]
                 is_one_left = True
             else:
                 stops += problems
@@ -1756,7 +1788,7 @@ def _plan_block_texts(planning: _Planning, texts: dict[str, str]) -> dict[str, P
             planning.stops.extend(_problems_of_code(planning, relative, module_of(relative),
                                                     python_text(root / relative)))
     tables = {project.table_file_path(names[stem]): text for stem, text in texts.items()}
-    loop: list[str] = []
+    loops: list[list[str]] = []
     # Where a table's file would import itself through a block that hands on its Database's
     # tables, each block keeps only the tables it reads: a table's file imports its own.
     for hands_on in (True, False):
@@ -1768,10 +1800,11 @@ def _plan_block_texts(planning: _Planning, texts: dict[str, str]) -> dict[str, P
             planned[relative] = written
             if written != file.text:
                 blocks[relative] = file._replace(text=written)
-        loop = upgrade_tables.loop_of_imports(planned)
-        if not loop:
+        loops = upgrade_tables.loops_of_imports(planned)
+        if not loops:
             return blocks
-    planning.stops.append(upgrade_tables.stop_of_a_loop(loop, _files_of_a_loop(planning, loop)))
+    planning.stops.extend(upgrade_tables.stop_of_a_loop(loop, _files_of_a_loop(planning, loop))
+                          for loop in loops)
     return {}
 
 
@@ -1781,7 +1814,7 @@ def _files_of_a_loop(planning: _Planning, loop: list[str]) -> list[str]:
     from . import upgrade_tables
 
     names = planning.references.names
-    stems = {f"tables.{name}": stem for stem, name in names.items()}
+    stems = {upgrade_tables.table_module(name): stem for stem, name in names.items()}
     files = []
     for module, imported in zip(loop, [*loop[1:], loop[0]], strict=True):
         if module not in stems:
@@ -1840,13 +1873,14 @@ def _sort_blocks(planning: _Planning, files: list[Path], needed: set[str]
 
 def _leave_what_nothing_needs(planning: _Planning) -> list[str]:
     """Leave each table that can't be carried, as no table and no Scheduled run that works
-    needs it, and say so. The files of one whose name Python can't import, its Table reference
-    and its Table folder, go to admin/removed/ with the others, and are given back."""
-    archived = []
+    needs it, and say so. The files of one whose name Python can't import, or whose create()
+    and write() never worked, its Table reference and its Table folder, go to admin/removed/
+    with the others, and are given back."""
+    archived = _take_out_what_never_built(planning)
     for stem, stop in planning.references.not_carried.items():
-        if stop.file in planning.left:
-            continue
         notebook = table_notebook(stem)
+        if stop.file in planning.left or notebook in planning.left:
+            continue
         has_a_notebook = notebook != stop.file and (planning.root / notebook).is_file()
         planning.left.add(notebook)
         step = f"To have it in 9: {stop.step_in_9}.{_line_of_your_readers(stop)}"
@@ -1868,6 +1902,39 @@ def _leave_what_nothing_needs(planning: _Planning) -> list[str]:
         planning.references.box_texts[stop.file] = (
             f"{stop.problem} No other table and no Scheduled run that works reads it, so 9 has "
             f"no file for it: {where} {step}")
+    return archived
+
+
+def _take_out_what_never_built(planning: _Planning) -> list[str]:
+    """The files of each table that can't be carried, whose create() and write() never worked
+    in 8.x: they go to admin/removed/, with what the checklist says of them."""
+    from . import project
+
+    archived = []
+    for name in sorted(planning.never_built):
+        stem = table_stem(name)
+        stop = planning.references.not_carried.get(stem)
+        if stop is None:
+            continue
+        reference, notebook = REFERENCE.shown(stem), table_notebook(stem)
+        folder = Path(notebook).parent.as_posix()
+        archived += [reference, *(path.relative_to(planning.root).as_posix()
+                                  for path in files_under(planning.root / folder))]
+        script = f"{folder}/conversion/{STATEMENT}"
+        table = split_table_name(name)[1]
+        step = (f"make {project.table_file_path(name)}: the text of its Table reference, with "
+                "SavedTable in place of Table, then its # logic cell, mended, with each import "
+                "from references/ as one from tables/")
+        if script in archived:
+            step = ("convert its script again in admin/onboarding.ipynb: "
+                    f'onboarding.convert("{table}", file="{planning.archive}/{script}", '
+                    "query=query)")
+        planning.left.update((name, notebook))
+        planning.references.box_texts[notebook] = (
+            f"{stop.problem_in(notebook)} The create() and write() of {name} didn't work in "
+            "8.x either, and no table and no Scheduled run that works reads it, so 9 has no "
+            f"file for it: {reference} and all of {folder}/ are in {planning.archive}/. If you "
+            f"still want it, {step}.{_line_of_your_readers(stop)}")
     return archived
 
 
@@ -1980,13 +2047,36 @@ def _list_files_left_in_table_folders(upgrade: Upgrade, plan: _TablesFor9) -> No
     """Give each file of yours an old Table folder still holds a box, so none is overlooked. A
     folder whose notebook stays has the notebook's."""
     for stem in plan.names:
-        if table_notebook(stem) in plan.left:
+        folder = f"tables/{stem}/"
+        files_left = files_under(upgrade.root / folder)
+        if table_notebook(stem) in plan.left or not files_left:
             continue
-        for path in files_under(upgrade.root / "tables" / stem):
+        step = "so move the file wherever you like."
+        readers = _files_that_name_a_folder(upgrade.root, stem)
+        if readers:
+            reads = singular_or_plural(len(readers), "reads", "read")
+            lines = singular_or_plural(len(readers), "that line", "those lines")
+            step = (f"but {in_words(readers)} {reads} {folder}: leave this file there, or "
+                    f"change {lines} too.")
+        for path in files_left:
             relative = path.relative_to(upgrade.root).as_posix()
             upgrade.boxes.append(f"kept {relative}, a file of yours. Toolbox 9 reads no table "
-                                 f"from tables/{stem}/, its old folder, so move the file "
-                                 "wherever you like.")
+                                 f"from {folder}, its old folder, {step}")
+
+
+def _files_that_name_a_folder(root: Path, stem: str) -> list[str]:
+    """Each file of the Project, by its path, whose code names an old Table folder in a text or
+    an import, but for the files in that folder itself."""
+    from . import upgrade_runs
+
+    readers = []
+    for path in files_in_use(root):
+        relative = path.relative_to(root).as_posix()
+        code = [text for _, kind, text in texts_of(path) if kind == "code"]
+        if not relative.startswith(f"tables/{stem}/") and any(
+                upgrade_runs.names_a_table_folder(text, stem) for text in code):
+            readers.append(relative)
+    return readers
 
 
 def _say_what_moved(upgrade: Upgrade, plan: _TablesFor9) -> None:
@@ -2057,19 +2147,41 @@ def _say_what_runs_do(upgrade: Upgrade, plan: _TablesFor9) -> None:
         "project.load, project.build_run and the other calls they make. The Upgrade changed "
         "only their imports from references/, as that folder is gone. Where a run imports a "
         "name of yours that `from sqlglot_composer import *` below it now gives too, such as "
-        "days_between, the Upgrade added a line that imports yours again.",
+        "run_log, the Upgrade added a line that imports yours again.",
         "A run that imports a table now runs the top of that table's file, and of each table "
         "it reads, so it needs the libraries, settings and rights those lines use.",
         "Commit admin/log.csv and admin/project_version.txt with your other files. Each run "
         "adds a line to the log for each Statement it sends. Without the log, or the right to "
         "write it, a run still sends, and warns once.",
-        "Keep Build and Run as they are, or switch to the loop, which can fill in days a run "
-        "missed. To switch, add `from sqlglot_composer import days_between, run_log, today` "
-        "to Setup, then put the Days and Loop cells of admin/templates/scheduled_run.py in "
-        "place of Build and Run. If your tables use today(), write last_day = today() in "
-        "Days, to keep the days you had.",
+        "The Project's folder now takes the module name tables, which PyTables has too. If "
+        "PyTables is installed, as with Anaconda, put the Project first on the path with "
+        "sys.path.insert(0, ...), and save .h5 files in a script that doesn't have the Project "
+        "on its path.",
+        "Keep Build and Run as they are. To add the loop, which can fill in days a run missed, "
+        'follow how-to 31, "A run made before 8.13": your own project.build_run(...) line goes '
+        "inside the loop, and a failed day no longer fails the notebook, so read run_log.csv.",
+        *_lines_of_days_the_loop_cant_move(upgrade.root, plan),
         'Leave START_FROM as "": a run no longer starts partway.',
     ]
+
+
+def _lines_of_days_the_loop_cant_move(root: Path, plan: _TablesFor9) -> list[str]:
+    """What to say of the tables' files and Building blocks that ask Python itself for the day,
+    which gives a loop's every Run day the same one; none where no file does."""
+    from . import upgrade_tables
+
+    texts = {path.relative_to(root).as_posix(): python_text(path)
+             for path in files_under(root / BUILDING_BLOCK.folder, "*.py")
+             if upgrade_tables.why_python_cant_read(path) is None}
+    files = [file for file, text in (plan.tables | texts).items()
+             if upgrade_tables.asks_python_for_the_day(text)]
+    if not files:
+        return []
+    calls = singular_or_plural(len(files), "calls", "call")
+    return [f"The loop moves only the Toolbox's today(). {in_words(files)} {calls} "
+            "datetime.date.today() or datetime.now(), which gives every Run day of a loop the "
+            "same day. Before you add the loop, change it there to today() from "
+            "sqlglot_composer."]
 
 
 def _files_to_retire(upgrade: Upgrade, plan: _TablesFor9) -> list[str]:
@@ -2113,14 +2225,19 @@ def _tables_still_broken(upgrade: Upgrade, plan: _TablesFor9) -> set[str]:
 def _files_moved(upgrade: Upgrade, plan: _TablesFor9, originals: list[str],
                  start_files: list[Path]) -> upgrade_runs.Moved:
     """Where this step puts what your runs and scripts may name."""
-    from . import upgrade_runs
+    from . import project, upgrade_runs
+
+    def file_of(name: str) -> str:
+        """A table's file, given its name; a Building block's path is its file already."""
+        return name if "/" in name else project.table_file_path(name)
 
     return upgrade_runs.Moved(
         tables=plan.names, table_texts=plan.tables,
         block_texts={path: file.text for path, file in plan.blocks.items()},
         carried={old: new for new, old in plan.exports.items()},
         archived=[path for path in originals if Path(path) not in start_files],
-        broken=_tables_still_broken(upgrade, plan), asks_on_import=upgrade.asks_on_import)
+        broken=set(map(file_of, _tables_still_broken(upgrade, plan))),
+        asks_on_import=set(map(file_of, upgrade.asks_on_import)))
 
 
 def to_9(upgrade: Upgrade) -> None:
@@ -2133,7 +2250,7 @@ def to_9(upgrade: Upgrade) -> None:
     from . import project, project_files, upgrade_admin, upgrade_runs
 
     root = upgrade.root
-    plan = _tables_for_9(root, upgrade.never_worked)
+    plan = _tables_for_9(upgrade)
     log = upgrade_admin.merged_log(root)
     copies = upgrade_admin.prod_copies(root)
     originals = _files_to_retire(upgrade, plan)

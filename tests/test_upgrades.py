@@ -2115,7 +2115,7 @@ def test_to_9_says_scheduled_runs_run_as_they_are(
     _upgrade_with_9(copy, monkeypatch)
     said = _checklist(copy, "9.0").split("## Your Scheduled runs")[1].split("## For you")[0]
     assert "They run as they are" in said
-    assert "admin/templates/scheduled_run.py" in said
+    assert "how-to 31" in said
     assert 'START_FROM as ""' in said
 
 

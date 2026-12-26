@@ -32,6 +32,11 @@ call, your tables' logic unchanged.
 - If a scheduler runs a Table notebook by its path, it finds nothing there after step 4, as 9
   has none. One box of the checklist lists each that has a cell of yours that sends or saves
   something, with what to run in its place.
+- If PyTables is installed, as with Anaconda, make two changes. First, in each Scheduled run,
+  put the Project first on the path with sys.path.insert(0, ...), as the Template does, and not
+  last. Second, save and read any `.h5` file in a script that doesn't have the Project on its
+  path: a run that does so itself gets a box. The Project's folder now takes the module name
+  tables, which is PyTables' own too, and pandas keeps an `.h5` file through PyTables.
 - If your own code finds your tables by their old folders, by a pattern such as
   `tables/mart_dev__*` or a listing of `tables/`, it would find none in 9, and write nothing.
   After step 4 such code gets one box a file, with the line that names each table in 9.
@@ -104,7 +109,9 @@ it says which: read that table's Hive once.
 It stops only for a file that a table or a Scheduled run needs and that it can't carry, such as
 one that reads raw.global, a table whose name Python can't import. It names every such file at
 once, each with what to do. Any other file it can't read, such as an old copy or a Template
-nobody filled in, stops nothing: the file is left as it was and gets a box in the checklist.
+nobody filled in, stops nothing: the file is left as it was and gets a box in the checklist. A
+table it can't carry whose create() and write() never worked goes to admin/removed/, with a box
+that says how to have it in 9.
 
 If a step fails, it puts the Project's files back as they were, and says why. If the kernel dies
 partway, run it again: it puts them back, then upgrades.
@@ -162,7 +169,9 @@ Goal: know where each thing of 8.x went. In 9 each table is one Python file, and
 notebooks to fill in for each job:
 
 - A Table reference, references/ops__jobs.py, is now the table's file, tables/ops/jobs.py, and
-  is imported as `from tables.ops.jobs import jobs`.
+  is imported as `from tables.ops.jobs import jobs`. A Database's folder is in small letters,
+  whatever its Table reference had: references/OPS__jobs.py is tables/ops/jobs.py too. The name
+  in Table("OPS.jobs", ...), which your Hive holds, stays as you wrote it.
 - A Table notebook's logic cell, in `tables/mart__team_days/`, joined its Table reference in
   tables/mart/team_days.py: the SavedTable(...), its Decision lines, then your functions, as you
   wrote them. Its `.hql` is beside it.
@@ -278,9 +287,18 @@ Scheduled run has run on 9, and `project.check()` names no converted table.
 
 ### A version the Upgrade can't read
 
-If admin/project_version.txt is missing or blank, restore it from your copy of the Project: a
-guessed version could make the Upgrade skip a step. If it names a newer version than your
-Toolbox, copy in that Toolbox instead.
+If admin/project_version.txt is missing, blank or mistyped, `project.check()` says that it gives
+no Toolbox version. Restore the file from your copy of the Project, or write the version on its
+first line: the last `project.upgrade()` entry in admin/admin_log.md names it, or, where there
+is none, it is the version you started the Project with. Don't guess: a guessed version could
+make the Upgrade skip a step. If the file names a newer version than your Toolbox, copy in that
+Toolbox instead.
+
+### Opening the Project from another folder
+
+If `project.upgrade()` says that a folder isn't a Project's, the notebook runs in a folder
+inside the Project. From one in admin/, open the Project with `Project("..")` in place of
+`Project(".")`.
 
 ## Next
 

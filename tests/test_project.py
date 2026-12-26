@@ -13,11 +13,11 @@ import csv
 import datetime
 import importlib
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from conftest import add_byte_order_mark, project_on_the_path
+from conftest import add_byte_order_mark, project_on_the_path, tree_state
 
 from sqlglot_composer import (
     database_settings, equals, lineage, notebooks, unchecked,
@@ -911,3 +911,56 @@ def test_two_projects_open_in_one_notebook_each_give_their_own_tables(
     assert repr(held.job_id)
     assert first.table("ops.shared") is first.table("ops.shared")
     _forget_tables()
+
+
+# --- A folder that is no Project's (ticket 93) ------------------------------------------------
+
+WRITES_A_FILE = {
+    "refresh_reference_sheet": lambda opened: opened.refresh_reference_sheet(),
+    "refresh_reference_sheet of a table":
+        lambda opened: opened.refresh_reference_sheet("mart_dev.job_days"),
+    "new_block": lambda opened: opened.new_block("dates"),
+    "remove_block": lambda opened: opened.remove_block("dates"),
+    "new_scheduled_run": lambda opened: opened.new_scheduled_run("nightly"),
+    "collate_run_logs": lambda opened: opened.collate_run_logs(),
+    "export_project_lineage": lambda opened: opened.export_project_lineage(),
+    "export_lineage_difference": lambda opened: opened.export_lineage_difference(),
+    "change_column": lambda opened: opened.change_column(
+        "region", "string", from_table="ops.job_events", to="mart_dev.job_days"),
+    "cancel_column_change": lambda opened: opened.cancel_column_change(),
+    "write_decision":
+        lambda opened: opened.write_decision("mart_dev.job_days", "KIND", "history"),
+}
+
+
+@pytest.mark.parametrize("action", WRITES_A_FILE.values(), ids=WRITES_A_FILE)
+def test_an_action_that_writes_a_file_refuses_a_folder_that_is_no_projects(
+        root: Path, monkeypatch: pytest.MonkeyPatch, action: Callable[[Project], object]
+        ) -> None:
+    Project.start()
+    _write(root, "tables/ops/job_events.py", JOB_EVENTS_FILE)
+    _write(root, "tables/mart_dev/job_days.py", JOB_DAYS_FILE)
+    _write(root, "building_blocks/dates.py", "DAYS = 7\n")
+    monkeypatch.chdir(root / "admin")
+    before = tree_state(root)
+
+    with pytest.raises(ValueError, match="isn't a Project's folder") as refused:
+        action(Project("."))  # a slip: from a notebook in admin/, it is Project("..")
+
+    said = str(refused.value)
+    assert "admin/" in said
+    assert "tables/" in said
+    assert 'Project("..")' in said
+    assert tree_state(root) == before
+
+
+def test_check_and_the_refusals_say_the_same_of_a_folder_that_is_no_projects(
+        root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Project.start()
+    monkeypatch.chdir(root / "admin")
+    [said] = Project(".").check().lines
+    with pytest.raises(ValueError, match="isn't a Project's folder") as refused:
+        Project(".").export_project_lineage()
+    where = "Give Project(...) the folder that holds admin/ and tables/"
+    assert where in said
+    assert where in " ".join(str(refused.value).split())

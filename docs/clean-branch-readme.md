@@ -1056,7 +1056,8 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
 **Before you replace the Toolbox**, read `admin/project_version.txt` in your Project.
 
 - If the file is missing, blank or holds an invalid version, restore it from a backup of
-  this Project and read it again. Guessing a version can leave out a step the Project needs.
+  this Project and read it again. The last `project.upgrade()` entry in `admin/admin_log.md` names
+  the version too. Guessing a version can leave out a step the Project needs.
 - If it records a version before 8.10, use the Toolbox 8.10 download and its Update
   instructions first. To get it, open this branch's commit history, open the commit named
   `sqlglot Composer 8.10, exported 2026-11-29 17:37`, and download the files at that commit as a

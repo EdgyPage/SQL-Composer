@@ -320,5 +320,57 @@ In the order to build them. Each was run by a tester and again by one who tried 
 - `sqlglot_composer/upgrades.py`, `upgrade_tables.py`, `upgrade_runs.py`, `upgrade_driver.py`, `upgrade_proof.py`, `project_log.py`, `project_files.py`
 - `sqlglot_composer/project.py`: `table_file_path` and the guard of a wrong folder alone, as ticket 92 owns the rest; `lineage/` where the guard is called
 - `CHANGES.md`, `docs/clean-branch-readme.md`, `worked_examples/how_to/28_*.py`, `31_*.py`
+- Added by the coordinator, 2026-12-26: `sqlglot_composer/scheduled_runs.py` (`_logic_for_run`) and
+  `sqlglot_composer/table_files.py`, each for the one compare of names the tests phase found
 
 ## Comments
+
+- 2026-12-26, tests phase. 64 tests fail, each because the behaviour is missing. What each does after its first failing line was tried apart from it, but for the converted table's. The seam is `Project.upgrade()` on small Projects in 8.10's layout, their runs run as a scheduler
+  runs them, then `Project.check()` and the Project actions: `tests/test_older_runs.py` (20, the sections marked "ticket 93": the load above `connect(...)`, the loop and how-to 31, a day the loop can't move, a table that works only from its run's folder,
+  PyTables, capitals, a Project opened in `admin/`), `tests/test_upgrade_stops_only_for_what_is_needed.py` (20: capitals, `references/__init__.py`, loops, the converted table, a file kept in an old folder), `tests/test_upgrade_checks_itself.py` (5: no version, the
+  wrong folder), `tests/test_project.py` (12: the guard of each action that writes a file) and `tests/test_docs_on_9.py` (7: the words).
+  - 14 more pass now and hold what must stay, such as the stop for a converted table that a run or a working table reads, or whose `write()` only asks the closed warehouse; how-to 31's recipe on a run with its own `leave_out=` and `RUN_DATE`; and a Project with
+    no `tables/` folder. `test_the_checklist_says_how_the_runs_run` lost its line on `last_day = today()`, which goes to how-to 31.
+  - **Found, and outside Files: a folder in small letters reaches two more places.** With the folder `tables/mart/` and `Table("MART.counts")`, `_logic_for_run` in `scheduled_runs.py` finds no such table, so `build_run` leaves out its write and says nothing, and
+    `table_files.py` (its `table_name_from_file` compare) leaves it out of the Reference sheet. Comparing both in small letters mended them, in a trial since taken out. `_module_in_both` in `upgrade_proof.py` needs it too. Two tests hold it:
+    `test_a_run_of_a_table_whose_database_is_in_capitals_sends_what_it_sent[build_run]` and `test_a_table_named_in_capitals_is_one_of_the_projects_tables_as_any_other`. If that is too far, Settled's clear stop takes the place of all the capitals tests.
+  - Read of Settled, for the user's half-finished work: only the converted table is pinned to go to `admin/removed/`. The other leftovers may stay where they are, as the tests of ticket 86 have it.
+  - "Left by 92" is mended already: how-to 28 has no `convert` in backticks, and `tests/test_how_tos.py` passes. `run_tables` stops where it finds no table since ticket 91.
+- Coordinator, 2026-12-26: both edits are agreed: each compares names in small letters, and those files are in Files now.
+- 2026-12-26, implement phase. Built all of it, and every test of the tests phase passes. The two edits the coordinator added to Files are the one compare of names in each: `_logic_for_run` (`scheduled_runs.py`) and `read_reference` (`table_files.py`).
+  - Choices the ticket left open. A table that can't be carried goes to `admin/removed/` where 9 finds that `create()` and `write()` both stopped in 8.x too, converted or not. A run that calls `run_tables(execute=...)` doesn't keep it, as 8.10 built every write before it sent one. Its box gives the `convert` call on
+    its script or, with no script, how to make its file by hand. A load above `connect(...)` gets a box only where the notebook itself calls `connect(...)` below it, and never in a function. `project.table_reference(...)` gets the box its import gets. A star import of `references/__init__.py` is refused with the lines to write too.
+  - Beyond the finds: on a disk that tells capitals apart, `OPS__jobs.py` beside `ops__jobs.py` stops the Upgrade, as both would be one file. A line that names a file kept in an old Table folder no longer gets the box "is tables/... in 9", which went against the kept file's own box.
+  - Six tests added, for the steps of the boxes above; the one of two files that differ in capitals is skipped on Windows, and was run here in a folder that tells capitals apart.
+  - Outside Files, routine: `docs/main/how_to.html`, by its tool; and `tests/test_upgrades.py`'s pin of `admin/templates/scheduled_run.py` in the checklist, now "how-to 31". The snapshots wait for the whole-suite phase.
+- 2026-12-26, review fixes phase. All five Standards findings hold and are fixed; the Spec review had none. Each compare of a table's name in `table_files.py`, `upgrade_runs.py` and `upgrade_proof.py` now calls `project.in_small_letters`. `kept` is `files_left`, `_table_loaded` is `_table_file_called_for` (and, to match, `_name_loaded` is `_table_name_called_for`), and `_stop_of_the_init_file` holds `defined_there`, `move_step`, `steps_before_9` and `steps_in_9`. How-to 28's PyTables bullet gives its two actions, then why.
+  - Outside Files, routine: `docs/main/how_to.html`, written again by its tool.
+
+## Answer
+
+The Upgrade stops only where something needs the file, and each box, refusal and how-to step above says what works.
+
+1. **A Database's folder and every import of it are in small letters.** `OPS.jobs` is `tables/ops/jobs.py`, and `Table("OPS.jobs", ...)` keeps its spelling, so the Hive is the same. A Dev Database typed in capitals takes the next `convert` too.
+   Two files for one table, `OPS__jobs.py` and `ops__jobs.py`, stop the Upgrade, with what to do.
+2. **The loop.** The checklist's step is one line that points to how-to 31, "A run made before 8.13". The how-to has the traps: your own `run_values=` and `leave_out=`, a function called `first_day`, a `project.load` above `statements()`, a day the
+   scheduler passes in, and `datetime.date.today()`. The checklist names each table's file and Building block that asks Python for the day.
+3. **A table that can't be carried, and whose `create()` and `write()` never worked,** goes to `admin/removed/` with a box that says how to have it in 9, where nothing that works reads it. Otherwise it still stops the Upgrade.
+4. **Refusals.** A name from your own `references/__init__.py` is refused with the import to write. Every loop of imports is named in one try.
+5. **Boxes.** A file kept in an old Table folder names what still reads it. `project.load` above `connect(...)` gets the box its import gets. A run that keeps an `.h5` file gets one, as PyTables' module is named `tables` too. A table that works only
+   from its run's folder is no longer called broken.
+6. **The wrong folder.** Each Project action that writes a file refuses a folder with no `tables/`, and `project.upgrade()` one with no `admin/`. Both name `Project("..")`. `project.check()` says so where an 8.x Project's version file gives no version.
+
+Nothing was added to `ALLOWED` or `AUDITED`. The two things ticket 91 and ticket 92 left are done: the load in 5, and how-to 28's `convert`, which was mended before this ticket's first phase.
+
+Done when, each on sqlglot 30.23.0:
+
+- **A test that failed first for each:** holds, in `tests/test_older_runs.py`, `tests/test_upgrade_stops_only_for_what_is_needed.py`, `tests/test_upgrade_checks_itself.py`, `tests/test_project.py` and `tests/test_docs_on_9.py`.
+- **Each step a box or a refusal gives, done as printed in a test:** holds. The test of two files that differ only in capitals is skipped on Windows; CI's Linux jobs run it.
+- **No box for a run that works with none:** holds. `tests/test_to_9_accepted.py` reads the frozen Example projects for it, and the tests above their own Projects.
+- **The change notes, the checklist and the how-tos say the same:** holds.
+
+The ticket stays open for these:
+
+- **The whole suite hasn't run,** at the pin or at the newest sqlglot. It runs once, after this wave is merged, and writes `tests/snapshot/known.txt` and `known-30.34.0.txt`. The finish ran, at the pin, the five files above with `test_upgrades.py`,
+  `test_to_9_accepted.py` and `test_how_tos.py`; `tests/repo`; and the lineage, Scheduled run, table file, Example project and two other `test_upgrade_*` files. No test fails, and 520 end in the snapshot's "doesn't know" alone.
+- **No beginner reader has run,** though the checklist has new boxes, several refusals have new words, and how-tos 28 and 31 have new steps.

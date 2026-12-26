@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from .core.refusals import warn_log_not_written
+from .core.refusals import refuse, warn_log_not_written
 from .sql_builder.core.shared import QUOTED_OR_COMMENT, with_variables_filled_in
 from .project_files import REGISTRY, UNFINISHED, open_csv_log
 
@@ -71,6 +71,22 @@ def enclosing_project_folder(folder: Path) -> Path | None:
 # What a Project is known by, as a refusal says when it finds none.
 KNOWN_BY = ("admin/log.csv or admin/project_version.txt, the files a Project is known by "
             "(before Toolbox 9, admin/registry.csv)")
+
+
+# Which folder to give a Project, as project.check() and the refusal below both say it.
+WHERE_A_PROJECT_IS = (
+    "Give Project(...) the folder that holds admin/ and tables/: from a notebook in admin/, "
+    'that is Project("..").')
+
+
+def check_is_a_projects_folder(root: Path, holds: str = "tables") -> None:
+    """Refuse a folder with no `holds` folder in it, before a Project action writes a file
+    there: with admin/log.csv in it, admin/ itself would count as a Project from then on."""
+    if not (root / holds).is_dir():
+        refuse(what=f"{root.name}/ isn't a Project's folder, as it has no {holds}/ in it.",
+               why="A Project action writes in the Project's own folders, and here it would "
+               "start another Project by mistake.",
+               fix=WHERE_A_PROJECT_IS, error=ValueError)
 
 
 def project_on_either_layout(folder: Path) -> Path | None:
