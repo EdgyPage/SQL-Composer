@@ -501,8 +501,8 @@ def runs_loading(root: Path, table: str) -> list[Path]:
 
 def files_loading(root: Path, table: str) -> list[Path]:
     """Each file of the Project at `root` that loads a table by its name: a run's, as
-    runs_loading finds them, and each other table's file and Building block that names it in
-    project.load(...) or project.table(...)."""
+    runs_loading finds them, and each other table's file and Building block that names it in a
+    call such as project.table("mart_dev.job_days")."""
     from .upgrade_tables import tables_loaded  # it imports this file
 
     quoted_name = quoted_name_pattern(table)

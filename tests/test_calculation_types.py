@@ -37,7 +37,7 @@ CALCULATED = """SELECT r.job_id,
        SUM(r.duration_mins) / 60 AS hours,
        UPPER(MAX(r.status)) AS shouted,
        CASE WHEN r.job_id = 1 THEN 'one' ELSE 'other' END AS label,
-       REVERSE(MAX(r.status)) AS untold
+       TRUNC(AVG(r.duration_mins), 1) AS untold
 FROM ops.job_runs r
 WHERE r.dt = '2026-09-24'
 GROUP BY r.job_id
@@ -193,7 +193,7 @@ def test_arithmetic_gets_the_type_hive_gives_it_or_none(rule: str) -> None:
     assert calculation()._type == kind
 
 
-def test_a_conversion_writes_hives_types_of_sums_and_products_and_asks_for_the_rest(
+def test_a_conversion_writes_hives_types_of_calculations_and_asks_for_the_rest(
         project: Path) -> None:
     onboarding.convert(
         "totals", "SELECT order_id, price * rate AS amount, price + rate AS both_, "
@@ -206,8 +206,9 @@ def test_a_conversion_writes_hives_types_of_sums_and_products_and_asks_for_the_r
     assert '"both_": "decimal(11,2)"' in code
     assert '"paid": "decimal(20,2)"' in code
     assert '"usual": "decimal(14,6)"' in code
+    assert '"rounded": "decimal(20,1)"' in code
     asked = re.findall(r"^COLUMN_\d+_TYPE = None  # Decision: .*$", code, re.MULTILINE)
-    assert [re.search(r'"(\w+)"', line).group(1) for line in asked] == ["gap", "rounded"]
+    assert [re.search(r'"(\w+)"', line).group(1) for line in asked] == ["gap"]
 
 
 STACKED = {

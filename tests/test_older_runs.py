@@ -1791,7 +1791,7 @@ def test_a_load_keeps_the_projects_folders_imported_for_another_threads_import(
 def test_a_table_whose_file_waits_for_threads_that_load_tables_still_loads(
         old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Those loads wait for the one that imports the file, which waits for them.
-    monkeypatch.setattr(older_calls, "_LONGEST_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(older_calls, "LONGEST_WAIT_SECONDS", 0.2)
     notebook = old / "tables/mart__totals/mart__totals.ipynb"
     logic = notebooks.read_cells(notebook)[0][1]
     notebooks.write_cell_text(notebook, 1, logic.replace("import os\n", (

@@ -142,7 +142,7 @@ def load(name: str) -> TableLogic:
 # A load empties Python's list of the Project's modules and fills it again, so two threads of a
 # run that writes its tables side by side take turns.
 _ONE_LOAD_AT_A_TIME = threading.RLock()
-_LONGEST_WAIT_SECONDS = 5
+LONGEST_WAIT_SECONDS = 5
 
 
 @contextlib.contextmanager
@@ -150,7 +150,7 @@ def _taking_turns() -> Iterator[None]:
     """Wait for another thread's load to end, but no longer than a while: a table's file whose
     top waits for threads that each load a table would wait for ever. Past that the load goes
     ahead, as each did in 8.x."""
-    is_its_turn = _ONE_LOAD_AT_A_TIME.acquire(timeout=_LONGEST_WAIT_SECONDS)
+    is_its_turn = _ONE_LOAD_AT_A_TIME.acquire(timeout=LONGEST_WAIT_SECONDS)
     try:
         yield
     finally:
