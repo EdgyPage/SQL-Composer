@@ -229,11 +229,13 @@ def _columns_of_a_statement(statement: Statement, first: converting.BatchStateme
     for name, kind in converting.types_of_untold_reads(first, types).items():
         if name in columns:
             columns[name] = kind
-    if "double" in columns.values():
-        # A Statement takes a number typed with a point for a float, which Hive doesn't.
+    stacks = converting.holds_a_stack(first)
+    if stacks or "double" in columns.values():
+        # A Statement takes a number typed with a point for a float, which Hive doesn't, and a
+        # Stack takes the type of a branch that tells one, where Hive takes each branch's.
         told = converting.typed_selected_columns(first, types)
         columns.update({name: told.get(name, "") for name, kind in columns.items()
-                        if kind == "double"})
+                        if stacks or kind == "double"})
     return columns
 
 

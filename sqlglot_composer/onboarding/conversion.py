@@ -1166,8 +1166,7 @@ class _ConversionTable:
             self.events.keep_the_history(self.original)
         known_target = converting.known_table(self.ordered, self.original)
         converting.write_stars_by_place(pieces, known_target, types)
-        for piece in pieces:
-            converting.cut_folded_rows(piece, types)
+        converting.keep_each_writes_types(pieces, known_target, types)
         hive, own_words, keep_because = self.hive_to_convert(first, own_words, keep_because)
         self.unset_variables = self.events.unset_variables(self.original, hive)
         columns, partitions = self.first_columns(pieces, types, query)

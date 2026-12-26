@@ -14,7 +14,7 @@ from conftest import add_byte_order_mark, project_on_the_path, tree_state
 import example_database
 from sqlglot_composer import (
     AS, FROM, SELECT, Project, Statement, UncheckedStatement, compare_hive, onboarding,
-    run_log, statement, to_hive,
+    run_execute, run_log, statement, to_hive,
 )
 from sqlglot_composer import project as older_project
 from sqlglot_composer.core.describe import StandIn
@@ -1026,22 +1026,34 @@ def test_a_scheduled_run_with_an_unanswered_tag_fails_naming_its_line_and_sends_
     assert "DAY = None" in day["error"] and "slow.py" in day["error"]
 
 
-@pytest.mark.parametrize("function", ["write", "create"])
 def test_a_run_made_before_9_never_sends_an_unanswered_tag(
-        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch, function: str
-        ) -> None:
-    """A table made again waits for its answers: that night's run would have read the tag as
+        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    """A table made again waits for its answers: that night's run would have sent the tag as
     text, matched no row and left the table with none."""
-    table_waiting_for_its_day(project, dated_warehouse,
-                              PARTITION_TAG if function == "create" else QUOTED_TAG)
+    table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
     monkeypatch.chdir(project)
+    sent: list[str] = []
     slow = older_project.load("mart_dev.slow")
+    run_execute(slow.create(), sent.append)
+    assert len(sent) == 1  # Its Hive holds no tag.
+    capsys.readouterr()
 
+    written = slow.write()
+    assert "Script tag DAY" in capsys.readouterr().out
     with pytest.raises(ValueError) as stopped:
-        getattr(slow, function)()
+        run_execute(written, sent.append)
 
+    assert len(sent) == 1
     assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
-    assert '<PARM="DAY"/>' in Project(project).table("mart_dev.slow").hive()
+
+
+def test_a_run_made_before_9_that_fills_the_tag_in_itself_goes_on(
+        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch) -> None:
+    table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    monkeypatch.chdir(project)
+    hive = to_hive(older_project.load("mart_dev.slow").write())
+    assert '<PARM="DAY"/>' in hive
 
 
 # --- A refusal loses nothing but what the action itself wrote (ONB-2) -------------------------

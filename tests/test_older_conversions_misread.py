@@ -56,6 +56,11 @@ CREATES = {
     "cut_id": "(order_text STRING)",
     "cut_distinct": "(day VARCHAR(10))",
     "cut_union": "(day VARCHAR(10))",
+    "cut_after_star":
+        "(region_id BIGINT, code VARCHAR(3), full_name STRING, short_name STRING)",
+    "right_parts": "(month STRING, period STRING, order_ref STRING)",
+    "kpis": "(metric STRING, value DECIMAL(18,4))",
+    "right_kpis": "(metric STRING, value DECIMAL(18,4))",
 }
 # What DESCRIBE gives of the table a CREATE ... AS made: 1.5 is a decimal(2,1) in Hive 3.
 MADE = {
@@ -63,6 +68,7 @@ MADE = {
     "right_sums": "(order_id BIGINT, off DECIMAL(2,1), kept DECIMAL(3,2), share DECIMAL(5,2))",
     "rates": "(order_id BIGINT, rate DECIMAL(3,3))",
     "rates_listed": "(team_id INT, rate DECIMAL(3,3))",
+    "narrow_union": "(order_id BIGINT, price DECIMAL(12,4))",
 }
 # Each table 8.10 got wrong, and the piece of its script its line must name.
 FAULTS = {
@@ -80,12 +86,18 @@ FAULTS = {
     # Repeats are taken out before the VARCHAR(10) column cuts what is saved in it.
     "cut_distinct": r"VARCHAR\(10\)",
     "cut_union": r"VARCHAR\(10\)",
+    # After a *, which fills several columns, one of them a VARCHAR(3).
+    "cut_after_star": r"VARCHAR\(3\)",
 }
 # Wrong too, though the oracle can't show it: a float holds neither number, and a query alone
 # writes no original to hold beside its table. No order here has an id of 20 characters, a
-# bigint's longest, but one may.
+# bigint's longest, but one may. The oracle gives a UNION ALL's values no one type.
 NAMED_ALONE = {"long_number": r"90000000000000000\.25", "query_cut": r"VARCHAR\(10\)",
-               "cut_id": r"VARCHAR\(19\), which cuts one longer than 19 letters"}
+               "cut_id": r"VARCHAR\(19\), which cuts one longer than 19 letters",
+               # Beside 0.0125, a decimal(4,4), Hive's UNION ALL makes a count NULL.
+               "kpis": r"UNION ALL, where Hive gives value one type for bigint and "
+                       r"decimal\(4,4\)",
+               "narrow_union": r"price is a decimal\(10,2\) here and a decimal\(12,4\) there"}
 # Wrong where DESCRIBE says so: a rate picked from numbers typed with a point is a decimal in
 # Hive, and 8.10 saved it as a double, so 11.00 * 0.015 rounds to 0.16 in place of 0.17.
 A_DOUBLE_HERE = r"rate is a double here and a decimal\(3,3\) there"
@@ -157,7 +169,6 @@ def test_a_rate_whose_type_no_script_tells_is_named_as_one_to_ask_your_query_for
     for name in NAMED_WITH_QUERY:
         assert name not in _lines(misread)
         assert any(f"/{name}_team_x" in line and "DESCRIBE" in line for line in lines)
-    assert not any("right_sums" in line for line in lines)
 
 
 @pytest.mark.parametrize("name", NAMED_WITH_QUERY)

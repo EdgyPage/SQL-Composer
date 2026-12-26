@@ -66,6 +66,11 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
     own decimal now, such as `decimal(3,3)`, worked out from the digits you typed. So does a column
     such as `minutes / 60.0`, whose type a Decision asked for beside a decimal. For a table made
     earlier, `project.check(query)` asks your warehouse and names it only if it is wrong;
+  - several INSERTs into one table, which one `write()` stacks with UNION ALL. Hive gives a column of
+    a UNION ALL one type, so a count beside a rate such as `0.0125` was NULL. Each value is cast to the
+    table's own type now, as its INSERT did;
+  - a column of a UNION ALL whose two SELECTs give other types, such as a `decimal(10,2)` and
+    `0.0125`, which got the first one's and cut the other;
   - a CASE that names one value twice, which gave what its last WHEN says, where Hive takes the
     first;
   - `EXCEPT ALL` and `INTERSECT ALL`, sent without their ALL.
@@ -434,7 +439,8 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   as a backup does, convert shows the import that reads yours, and says which of the two to write
   first.
 - **`remove()` refuses a table that another table's file or a Building block loads by name**, in
-  `project.load(...)`, as it does one they import.
+  `project.load(...)`, as it does one they import. Two tables that only load each other can still go,
+  one after the other.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
   `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`

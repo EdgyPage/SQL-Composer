@@ -950,6 +950,11 @@ def run_query(s: Statement | UncheckedStatement,
     return result
 
 
+# The attribute of a Statement whose Hive holds a Script tag still to answer: what refuses it,
+# which run_execute calls before it sends the Statement.
+REFUSED_AS_SENT = "_refused_as_sent"
+
+
 def run_execute(s: Statement | SessionSettings | UncheckedStatement,
                 execute: Callable[[str], None] | None = None, **removed: object) -> None:
     """Send a Statement's Hive through your execute, which gives back nothing.
@@ -983,6 +988,9 @@ def run_execute(s: Statement | SessionSettings | UncheckedStatement,
     need_warehouse_call("run_execute", "execute", execute, "run_execute sends the Hive "
                         "through your execute, which changes something and gives back nothing.")
     _refuse_a_swap("run_execute", "execute", execute)
+    refuse = getattr(s, REFUSED_AS_SENT, None)
+    if refuse is not None:
+        refuse()
     execute = logged_in_its_project(execute)
     kind = kinds.kind(s)
     if kind == kinds.SETTINGS:

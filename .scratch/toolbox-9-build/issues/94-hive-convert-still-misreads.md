@@ -335,3 +335,22 @@ The ticket stays open for these:
   The one who tried to refute them caught two faults in these fixes: a cast that a VARCHAR(n) column cuts
   too was passed over even where DISTINCT or a UNION compares the rows first, and a list of rates by
   UNION ALL wasn't named. Both are frozen by 8.10 in `tests/converted_by_8_10/misread.json`.
+
+### The review of those fixes (2026-12-26, on ed256046)
+
+Two of four reviewers tried to break them, on 40 new finance scripts and on small 8.10 Projects. What they
+found is fixed, each with a test or a table frozen by 8.10:
+
+- **INSERTs stacked in one write() cut a value** (as in 8.10): a COUNT beside 0.0125 is NULL, as Hive's
+  UNION ALL gives both a decimal(4,4). Each value is cast to its column's type where the stack's would cut
+  one, and check() names such a table of 8.10's.
+- **A UNION's column took one branch's type** (as in 8.10): Hive's rule now, or a Decision.
+- **Three slips of the day's own fixes:** a table whose decimal is too narrow for a number typed was named
+  no more; a cast after a `*` was held beside another column; and YEAR, MONTH and DATE_FORMAT cast to their
+  own length were called cut.
+- **An old run was refused for a tag it never sends:** the refusal is now where the Hive is sent, by
+  run_execute, and only for Hive that holds the tag. to_hive, show_hive and a run that fills the tag in
+  itself go on, with a line that warns.
+- A table's file that waits for threads that load tables no longer hangs. `remove()` lets two tables that
+  only load each other go. A line added beside connect(...) in a prod notebook is an edit again.
+

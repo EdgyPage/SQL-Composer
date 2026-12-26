@@ -91,6 +91,9 @@ SOURCES = {
          (5, 4, "E", 70, 1, "2026-09-24 03", "2026-09-24")]),
     "sales.customers": Held({"customer_id": "bigint", "customer_name": "string"}, {},
                             [(1, "Ann"), (2, "Bo"), (3, "Cy")]),
+    "sales.regions": Held(
+        {"region_id": "bigint", "code": "varchar(3)", "full_name": "string"}, {},
+        [(1, "N", "North"), (2, "S", "South"), (3, "E", "East")]),
     "sales.refunds": Held({"order_id": "bigint", "amount": "bigint"}, {"dt": "string"},
                           [(1, 3, "2026-09-24"), (2, 21, "2026-09-23")]),
     # What is left of a price over 20 is 9, 10 or 7: as text, 9 is the largest.
@@ -318,6 +321,7 @@ class ByPlaceHive:
         _work_out_decimals(tree)
         with contextlib.closing(sqlite3.connect(":memory:")) as database:
             database.create_function("YEAR", 1, _year_of)
+            database.create_function("MONTH", 1, _month_of)
             derived = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
             loaded = set()
             for table in list(tree.find_all(exp.Table)):
@@ -373,6 +377,10 @@ def _year_of(day: str | None) -> int | None:
     return None if day is None else int(day[:4])
 
 
+def _month_of(day: str | None) -> int | None:
+    return None if day is None else int(day[5:7])
+
+
 def as_type(value: object, kind: str) -> object:
     """A value as the column it lands in holds it: NULL where a number's column gets text."""
     if value is None or kind == "":
@@ -384,6 +392,8 @@ def as_type(value: object, kind: str) -> object:
         half = 2 ** (BITS[kind] - 1)
         return (int(str(value).partition(".")[0]) + half) % (2 * half) - half
     if kind.startswith(WITH_A_FRACTION):
+        if kind.startswith("decimal") and isinstance(value, float) and value.is_integer():
+            value = int(value)  # sqlite3 casts a count to a float, and a decimal is exact.
         # Held as a number, so the largest of them is by number and not by text.
         return value if isinstance(value, (int, float)) else _number_in(str(value))
     of_a_length = OF_A_LENGTH.fullmatch(kind)

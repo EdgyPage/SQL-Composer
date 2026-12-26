@@ -30,6 +30,7 @@ import sqlglot_composer
 from sqlglot_composer import (
     Project, notebooks, project, project_log, unchecked_hive, upgrade_runs, upgrades,
 )
+from sqlglot_composer import older_calls
 from sqlglot_composer.lineage import graph
 
 PROJECT_MODULES = ("tables", "references", "building_blocks", "warehouse", "helper")
@@ -1768,6 +1769,24 @@ def test_tables_that_load_another_in_a_function_can_be_written_side_by_side(
         "        run_execute(hive, execute)\n"))
     _upgrade(old)
     assert len(_writes(_sent_by(run, old, monkeypatch))) == 12
+
+
+def test_a_table_whose_file_waits_for_threads_that_load_tables_still_loads(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Those loads wait for the one that imports the file, which waits for them.
+    monkeypatch.setattr(older_calls, "_LONGEST_WAIT_SECONDS", 0.2)
+    notebook = old / "tables/mart__totals/mart__totals.ipynb"
+    logic = notebooks.read_cells(notebook)[0][1]
+    notebooks.write_cell_text(notebook, 1, logic.replace("import os\n", (
+        "import os\nfrom concurrent.futures import ThreadPoolExecutor\n"
+        "from sqlglot_composer import project\n")).replace(
+        '\nDAY = "2026-09-24"', '\nDAY = "2026-09-24"\nwith ThreadPoolExecutor(1) as workers:\n'
+        '    LOGICS = list(workers.map(project.load, ["mart.daily"]))'))
+    run = _add_run(old, "totals", SETUP,
+                   'run_execute(project.load("mart.totals").write(), execute)')
+    monkeypatch.chdir(old)
+    _upgrade(old)
+    assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.totals", "2026-09-24")]
 
 
 # --- The loop, added by hand to a run made before 8.13 (ticket 93) ----------------------------

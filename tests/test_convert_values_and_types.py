@@ -245,6 +245,37 @@ def test_only_a_value_of_another_type_is_cast(project: Path, filled: str, casts:
     assert len(re.findall(r"\bCAST\(", sent)) == casts, sent
 
 
+# --- A UNION ALL gives values one type, where each INSERT cast its own ------------------------
+
+KPIS = ("CREATE TABLE mart.k (metric STRING, value DECIMAL(18,4));\n"
+        "INSERT INTO TABLE mart.k SELECT 'orders' AS metric, COUNT(*) AS value "
+        "FROM sales.orders;\n"
+        "INSERT INTO TABLE mart.k SELECT 'top' AS metric, {} AS value FROM sales.orders;")
+
+
+@pytest.mark.parametrize(("value", "casts"), [
+    ("MAX(0.0125)", 2), ("MAX(CAST(ver AS DECIMAL(4,2)))", 2), ("MAX(amount) - 0.5", 0),
+    ("MAX(amount)", 0), ("NULL", 0)],
+    ids=["a_rate", "a_short_decimal", "less_a_half", "a_bigint", "a_null"])
+def test_inserts_one_write_stacks_cast_a_value_the_stacks_type_would_cut(
+        project: Path, value: str, casts: int) -> None:
+    """Beside a decimal(4,4), Hive makes a bigint one too, which is NULL for 207."""
+    _check_the_rows(project, one_file("", KPIS.format(value)))
+    sent = sent_by_write(project, "mart.k")
+    assert len(re.findall(r"CAST\(.*? AS DECIMAL\(18, ?4\)\)", sent)) == casts, sent
+
+
+@pytest.mark.parametrize(("other", "its_type"), [
+    ("0.0125", "decimal(12,4)"), ("CAST(o.amount AS DECIMAL(10,2))", "decimal(10,2)"),
+    ("9999999999", "decimal(10,2)"), ("1 - 0.075", None)])
+def test_a_stacks_column_has_the_type_hive_gives_its_branches(
+        project: Path, other: str, its_type: str | None) -> None:
+    convert(one_file("", (
+        "CREATE TABLE mart.w AS SELECT p.id, p.price AS v FROM sales.prices p UNION ALL "
+        f"SELECT o.order_id AS id, {other} AS v FROM sales.orders o;")))
+    assert _types_in(project, "mart.w") == {"id": "bigint", "v": its_type}
+
+
 # --- 4 and 5. Two types told wrongly, and a number typed with a point ------------------------
 
 KEPT_WHOLE = " WHERE p.price > (SELECT AVG(o.price) FROM sales.prices o WHERE o.id <> p.id)"

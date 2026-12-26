@@ -1800,7 +1800,7 @@ def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
     module = f"{project.TABLES}.{table_name_from_file(file)}"
     importing = [path.relative_to(root).as_posix() for path in files_importing(root, module)]
     loading = [path.relative_to(root).as_posix() for path in files_loading(root, name)
-               if path != file]
+               if path != file and not _load_only_each_other(root, path, file)]
     loading = [run for run in loading if run not in importing]
     reasons = []
     if importing:
@@ -1818,6 +1818,16 @@ def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
                fix=f"In {them}, read another table in its place, or remove what no longer "
                "needs it, then try again.",
                error=ValueError)
+
+
+def _load_only_each_other(root: Path, other: Path, file: Path) -> bool:
+    """Whether the tables in two files load each other by name, and no other file reads the
+    one in `other`: removing one, then the other, is how both go."""
+    if not other.is_relative_to(root / project.TABLES):
+        return False
+    name = table_name_from_file(other)
+    readers = {*files_importing(root, f"{project.TABLES}.{name}"), *files_loading(root, name)}
+    return readers - {other} == {file}
 
 
 def _module_file(name: str) -> Path | None:
@@ -1934,14 +1944,24 @@ class Logic:
         """Refuse to send the table's Hive while the file still leaves a Script tag to answer,
         naming its Decision line, or gives one a value that would match no row. Hive would read
         the tag as text."""
-        tags = self._file_names.get("TAGS")
-        if not isinstance(tags, dict):
+        if not isinstance(self._file_names.get("TAGS"), dict):
             return
         self.check_answers()
+        waiting = self.tags_to_answer()
+        if waiting:
+            self.refuse_to_send_tags(waiting)
+
+    def tags_to_answer(self) -> list[str]:
+        """Each Script tag the file leaves to answer, by the name the script gives it."""
+        tags = self._file_names.get("TAGS")
+        if not isinstance(tags, dict):
+            return []
         answered = answered_tags(tags)
-        waiting = [project.decision_tag(name) for name in tags if name not in answered]
-        if not waiting:
-            return
+        return [name for name in tags if name not in answered]
+
+    def refuse_to_send_tags(self, names_to_answer: list[str]) -> NoReturn:
+        """Refuse to send the table's Hive with the Script tags of these names in it as text."""
+        waiting = [project.decision_tag(name) for name in names_to_answer]
         names = project.unanswered_tag_decisions(self.file_path(), waiting)
         lines = [f"{name} = None" for name in names]
         # With no such line, an answer in the file works out to None.

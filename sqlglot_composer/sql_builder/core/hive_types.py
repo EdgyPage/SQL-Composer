@@ -21,7 +21,7 @@ STRING_TYPES = ("string", "varchar", "char")
 NUMBER_RANKS = ("tinyint", "smallint", "int", "bigint", "decimal", "float", "double")
 # Its whole-number types, narrowest first, and its fractions but for a decimal.
 WHOLE_NUMBERS = NUMBER_RANKS[:4]
-_FRACTIONS = NUMBER_RANKS[5:]
+FLOATS = NUMBER_RANKS[5:]
 # The types that hold a single value, each of which Hive 3 lets a column change to text from.
 _SINGLE_VALUE_TYPES = (*NUMBER_RANKS, *STRING_TYPES, "boolean", "date", "timestamp", "binary")
 # The digits of each whole-number type, as Hive counts them to make it a decimal
@@ -54,6 +54,23 @@ def common_type(types: list[str | None], stacked: bool = False) -> str | None:
     return found
 
 
+def stack_cuts(types: list[str]) -> bool:
+    """Whether the one type Hive gives values of `types` stacked with UNION ALL holds one of
+    them only in part, or whether it has none for them: beside a decimal(4,4) a bigint gets
+    that decimal, which has no whole digit, so 207 is NULL."""
+    together = common_type(list(types), stacked=True)
+    if together is None:
+        return True
+    if _type_word(together) != "decimal":
+        return False
+    whole, fraction = _decimal_digits(together)
+    for each in types:
+        its_whole, its_fraction = _decimal_digits(hive_type_name(each))
+        if its_whole > whole or its_fraction > fraction:
+            return True
+    return False
+
+
 def is_widest(hive_type: str, stacked: bool = False) -> bool:
     """Whether common_type, `stacked` or not, gives `hive_type` beside every type it gives one
     with, as for text: a value beside it whose type is untold then can't change it. An int
@@ -84,7 +101,7 @@ def calculated_type(symbol: str, left: str | None, right: str | None) -> str | N
         if symbol == "/" or _type_word(left) != _type_word(right):
             return None
         return _calculated_decimal(symbol, left, right)
-    if symbol == "/" or wider in _FRACTIONS:
+    if symbol == "/" or wider in FLOATS:
         return "double"
     return wider
 
@@ -166,6 +183,33 @@ def type_with_its_sizes(hive_type: str) -> str:
         return name
     whole, fraction = _decimal_digits(name)
     return f"decimal({whole + fraction},{fraction})"
+
+
+# The letters of each type's longest value, as a bigint's -9223372036854775808.
+_LONGEST_TEXTS = {"tinyint": 4, "smallint": 6, "int": 11, "bigint": 20, "boolean": 5,
+                  "date": 10}
+
+
+def longest_text(hive_type: str | None) -> int | None:
+    """How many letters Hive writes a type's longest value with; None for a type with no
+    longest, such as a string."""
+    name = hive_type_name(hive_type)
+    word, sizes = _type_word(name), [int(each) for each in re.findall(r"\d+", name)]
+    if word == "decimal":
+        whole, fraction = _decimal_digits(name)
+        return whole + fraction + 3  # Its digits, a sign, a point and the 0 before it.
+    if word in ("varchar", "char") and sizes:
+        return sizes[0]
+    return _LONGEST_TEXTS.get(word)
+
+
+def type_of_a_typed_decimal(number: str) -> str | None:
+    """The type Hive 3.1.3 gives a number typed with a point, by its digits, the zeros it ends
+    in left out: 1.50 is a decimal(2,1), and 0.015 a decimal(3,3). None past 38 digits."""
+    whole, _, fraction = number.partition(".")
+    whole, fraction = whole.lstrip("0"), fraction.rstrip("0")
+    digits = max(len(whole) + len(fraction), 1)
+    return f"decimal({digits},{len(fraction)})" if digits <= _MOST_DIGITS else None
 
 
 def is_text_or_day(hive_type: str | None) -> bool:

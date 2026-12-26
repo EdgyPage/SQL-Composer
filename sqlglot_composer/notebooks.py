@@ -120,7 +120,12 @@ def write_notebook(path: Path, cells: list[tuple[str, str]]) -> None:
 
 def notebook_bytes(cells: list[tuple[str, str]]) -> bytes:
     """What write_notebook writes, as bytes, its lines ending in a newline alone."""
-    return (json.dumps(_notebook_of(cells), indent=1) + "\n").encode("utf-8")
+    return _json_text(_notebook_of(cells)).encode("utf-8")
+
+
+def _json_text(notebook: object) -> str:
+    """A notebook's JSON, as every notebook the Toolbox writes has it."""
+    return json.dumps(notebook, indent=1) + "\n"
 
 
 def _notebook_of(cells: list[tuple[str, str]]) -> dict[str, object]:
@@ -200,7 +205,7 @@ def _source_lines(text: str) -> list[str]:
 
 def _write_json(path: Path, notebook: object) -> None:
     """Write a notebook's JSON, the one place a notebook file is written."""
-    path.write_text(json.dumps(notebook, indent=1) + "\n", encoding="utf-8")
+    path.write_text(_json_text(notebook), encoding="utf-8")
 
 
 def _refuse_unreadable_notebook(path: Path, shown: str, call: str, what: str,

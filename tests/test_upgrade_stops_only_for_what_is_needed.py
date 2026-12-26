@@ -677,9 +677,12 @@ def test_a_prod_copy_whose_notebook_was_only_run_and_saved_is_not_said_to_be_edi
     assert lines_on_hand_edits(promoted) == []
 
 
-@pytest.mark.parametrize("edits_the_logic", [False, True], ids=["connect", "connect_and_logic"])
-def test_a_prod_copy_whose_connection_alone_was_filled_in_is_not_said_to_be_edited(
-        promoted: Path, monkeypatch: pytest.MonkeyPatch, edits_the_logic: bool) -> None:
+@pytest.mark.parametrize(("before", "now"), [
+    ("", ""), ("FIRST_DAY))", "FIRST_DAY), at_least(job_events.minutes, 1))"),
+    ("connect(my_connection)", "connect(my_connection)\nimport os\nos.environ['DAY'] = '1'"),
+], ids=["the_connection_alone", "its_logic_too", "a_line_more_in_its_setup_cell"])
+def test_a_prod_copy_is_said_to_be_edited_for_more_than_its_connection(
+        promoted: Path, monkeypatch: pytest.MonkeyPatch, before: str, now: str) -> None:
     notebook = "tables/gold__job_day/gold__job_day.ipynb"
     connects = "from warehouse import connect\nconnect(...)  # your connection"
     for each in ("tables/mart__job_day/mart__job_day.ipynb", notebook):
@@ -691,12 +694,10 @@ def test_a_prod_copy_whose_connection_alone_was_filled_in_is_not_said_to_be_edit
         (promoted / notebook).read_bytes())
     write_file(promoted, upgrade_files.PROMOTED.as_posix(), json.dumps(record))
     change_cell(promoted, notebook, "connect(...)", "connect(my_connection)")
-    if edits_the_logic:
-        change_cell(promoted, notebook, "FIRST_DAY))",
-                    "FIRST_DAY), at_least(job_events.minutes, 1))")
+    if now:
+        change_cell(promoted, notebook, before, now)
     upgrade(promoted, monkeypatch)
-    assert lines_on_hand_edits(promoted) == (
-        ["tables/gold/job_day.py"] if edits_the_logic else [])
+    assert lines_on_hand_edits(promoted) == (["tables/gold/job_day.py"] if now else [])
 
 
 def test_a_prod_copy_edited_by_hand_after_the_upgrade_is_named_by_check(

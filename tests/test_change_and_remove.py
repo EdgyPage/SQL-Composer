@@ -742,6 +742,26 @@ def test_remove_refuses_while_a_function_of_another_file_loads_the_table_by_name
     assert (project / FILE).is_file()
 
 
+@pytest.mark.parametrize("a_run_reads_it", [False, True])
+def test_two_tables_that_only_load_each_other_are_removed_one_after_the_other(
+        project: Path, a_run_reads_it: bool) -> None:
+    other = "tables/mart_dev/job_totals.py"
+    for relative, name in ((other, "job_days"), (FILE, "job_totals")):
+        text = (project / relative).read_text("utf-8") if relative == FILE else ""
+        _write(project, relative, (
+            f"{text}\n\ndef theirs() -> object:\n    from sqlglot_composer import project\n"
+            f'    return project.load("mart_dev.{name}")\n'))
+    if a_run_reads_it:
+        _write_run(project, 'project.load("mart_dev.job_totals").theirs()')
+        with pytest.raises(ValueError, match="job_totals.py loads it by name"):
+            _job_days().remove()
+        return
+
+    _job_days().remove()
+
+    assert not (project / FILE).exists()
+
+
 def test_remove_passes_over_a_file_that_only_speaks_of_the_table(project: Path) -> None:
     _write(project, BLOCK, 'NAME = "mart_dev.job_days"\n')
 

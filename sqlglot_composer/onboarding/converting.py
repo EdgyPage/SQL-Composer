@@ -34,7 +34,8 @@ from ..core.describe import Description
 from ..sql_builder.core.engine import sort_array_class
 from ..sql_builder.core.hive_types import (
     NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name, is_ordered,
-    is_text_or_day, type_beside_a_typed_decimal, type_with_its_sizes,
+    is_text_or_day, longest_text, stack_cuts, type_beside_a_typed_decimal,
+    type_of_a_typed_decimal, type_with_its_sizes,
 )
 from ..core.script_tags import (
     TAG,
@@ -4434,6 +4435,11 @@ _HIVE_TYPES = {
 }
 
 
+def holds_a_stack(statement: BatchStatement) -> bool:
+    """Whether a UNION, or an EXCEPT or an INTERSECT, is in a write's query."""
+    return statement.tree is not None and statement.tree.find(exp.SetOperation) is not None
+
+
 def typed_selected_columns(statement: BatchStatement,
                            types: dict[str, dict[str, str]]) -> dict[str, str]:
     """The columns a write's query gives, by the names types_by_place gives them, each with the
@@ -4739,36 +4745,42 @@ class _HiveTyper:
         """How many letters the longest text a value of the SELECT `scope` is of can have, as a
         bigint has 20 at most; None where nothing says."""
         value = value.unnest()
-        length = value.args.get("length") if isinstance(value, exp.Substring) else None
+        longest = _length_by_its_function(value)
+        if longest is not None:
+            return longest
         if isinstance(value, _PICKS_ONE):
             lengths = [self.longest_text(each, scope) for each in _values_picked_from(value)]
-            longest = None if None in lengths else max(lengths, default=0)
-        elif isinstance(value, exp.Null):
-            longest = 0
-        elif isinstance(value, exp.Literal) and value.is_string:
-            longest = len(value.this)
-        elif isinstance(length, exp.Literal) and length.is_int:
-            longest = int(length.this)
-        else:
-            longest = _longest_text_of(self.type_of(value, scope) or "")
-        return longest
+            return None if None in lengths else max(lengths, default=0)
+        if isinstance(value, exp.Cast) and value.to.is_type("text"):
+            return self.longest_text(value.this, scope)
+        return longest_text(self.type_of(value, scope))
 
 
-# The letters of each type's longest value, as a bigint's -9223372036854775808.
-_LONGEST_TEXTS = {"tinyint": 4, "smallint": 6, "int": 11, "bigint": 20, "boolean": 5,
-                  "date": 10}
+# The most letters of what each of these gives, as a year has 4 and a quarter 1.
+_LENGTHS_OF_PARTS = {
+    exp.Year: 4, exp.Quarter: 1, exp.Month: 2, exp.WeekOfYear: 2, exp.Day: 2, exp.DayOfMonth: 2,
+    exp.Hour: 2, exp.Minute: 2, exp.Second: 2}
+# The letters of each part of a DATE_FORMAT's pattern, as sqlglot writes it: %Y%m for yyyyMM.
+_LENGTHS_OF_PATTERNS = {"Y": 4, "y": 2, "m": 2, "d": 2, "H": 2, "M": 2, "S": 2}
+_PART_OF_A_PATTERN = re.compile(r"%(\w)(?:strict)?|.", re.DOTALL)
 
 
-def _longest_text_of(kind: str) -> int | None:
-    """How many letters Hive writes the longest value of a type with; None for one with no
-    longest, as a string."""
-    word = kind.partition("(")[0]
-    sizes = [int(each) for each in re.findall(r"\d+", kind)]
-    if word == "decimal" and len(sizes) == 2:
-        return sizes[0] + 3  # Its digits, a sign, a point and the 0 before it.
-    if word in ("varchar", "char") and sizes:
-        return sizes[0]
-    return _LONGEST_TEXTS.get(word)
+def _length_by_its_function(value: exp.Expression) -> int | None:
+    """How many letters a value has at most by what gives it, as SUBSTR(x, 1, 10) gives 10 and
+    a text typed in has its own; None where only its type tells."""
+    if isinstance(value, exp.Null):
+        return 0
+    if isinstance(value, exp.Literal) and value.is_string:
+        return len(value.this)
+    length = value.args.get("length") if isinstance(value, exp.Substring) else None
+    if isinstance(length, exp.Literal) and length.is_int:
+        return int(length.this)
+    pattern = value.args.get("format") if isinstance(value, exp.TimeToStr) else None
+    if isinstance(pattern, exp.Literal):
+        parts = [_LENGTHS_OF_PATTERNS.get(part[1]) if part[1] else 1
+                 for part in _PART_OF_A_PATTERN.finditer(pattern.this)]
+        return None if None in parts else sum(parts)
+    return _LENGTHS_OF_PARTS.get(type(value))
 
 
 def _values_picked_from(value: exp.Expression) -> list[exp.Expression]:
@@ -4783,11 +4795,11 @@ def _values_picked_from(value: exp.Expression) -> list[exp.Expression]:
     return [each for each in picked if each is not None]
 
 
-def casts_that_may_cut(statement: BatchStatement, types: dict[str, dict[str, str]]
-                       ) -> list[tuple[exp.Cast, bool]]:
-    """Each CAST of a write's query to VARCHAR(n) or CHAR(n), and whether a value it is given
-    may have more than n letters, by the tables' `types`; none where sqlglot can't type the
-    query."""
+def sized_casts(statement: BatchStatement, types: dict[str, dict[str, str]]
+                ) -> list[tuple[exp.Cast, bool]]:
+    """Each CAST of a write's query to VARCHAR(n) or CHAR(n), and whether it may cut a value it
+    is given, one of more than n letters, by the tables' `types`; none where sqlglot can't type
+    the query."""
     typed = _typed_query(statement, types, names_proposed=True)
     if typed is None:
         return []
@@ -4827,20 +4839,11 @@ def _type_alone(value: exp.Expression) -> str | None:
     if isinstance(value, exp.Literal) and value.is_int:
         return _type_of_a_whole_number(int(value.this))
     if is_typed_decimal(value):
-        return _type_of_a_typed_decimal(value.this)
+        return type_of_a_typed_decimal(value.this)
     if isinstance(value, (exp.Quantile, exp.ApproxQuantile)):
         # One percentile of whole numbers may fall between two of them; several are an array.
         return "double" if isinstance(value.args.get("quantile"), exp.Literal) else None
     return _TYPES_WHATEVER_READ.get(type(value)) or _type_sqlglot_tells(value)
-
-
-def _type_of_a_typed_decimal(number: str) -> str | None:
-    """The type Hive 3.1.3 gives a number typed with a point, by its digits, the zeros it ends
-    in left out: 1.50 is a decimal(2,1), and 0.015 a decimal(3,3). None past 38 digits."""
-    whole, _, fraction = number.partition(".")
-    whole, fraction = whole.lstrip("0"), fraction.rstrip("0")
-    digits = max(len(whole) + len(fraction), 1)
-    return f"decimal({digits},{len(fraction)})" if digits <= 38 else None
 
 
 def _is_a_number_typed_with_a_point(side: exp.Expression) -> bool:
@@ -5253,6 +5256,76 @@ def cut_folded_rows(piece: BatchStatement, types: dict[str, dict[str, str]]) -> 
                  if name in cut_to and kind not in (cut_to[name], _NULLS_TYPE)}
         if casts:
             _cast_columns(query, names, casts, piece.tree)
+
+
+def keep_each_writes_types(pieces: list[BatchStatement], known: Description | None,
+                           types: dict[str, dict[str, str]]) -> None:
+    """Have the writes one write() holds give each value as the script's own INSERTs did: cut to
+    a staging table's types where one is folded in, and to the table's, `known`, where the
+    writes are stacked."""
+    for piece in pieces:
+        cut_folded_rows(piece, types)
+    cast_stacked_values(pieces, known, types)
+
+
+def cast_stacked_values(pieces: list[BatchStatement], known: Description | None,
+                        types: dict[str, dict[str, str]]) -> None:
+    """Have each of the INSERTs one write() stacks give a value as the type of its column in
+    `known`, where the UNION ALL's one type wouldn't hold each: in its script each INSERT casts
+    its own values to the table's."""
+    given = types_given_by_place(pieces, known, types)
+    cut = columns_a_stack_cuts(pieces, given)
+    if known is None or not cut:
+        return
+    for piece, own in zip(pieces, given, strict=True):
+        query = query_of(piece)
+        names = [name.lower() for name in output_names(query)]
+        if "" in names or len(set(names)) < len(names):
+            continue
+        casts = {}
+        for name, (column, kind) in zip(names, own.items(), strict=True):
+            its_type = type_with_its_sizes(known.columns[column])
+            if column in cut and kind not in (its_type, _NULLS_TYPE):
+                casts[name] = its_type
+        if casts:
+            _cast_columns(query, names, casts, piece.tree)
+
+
+def columns_a_stack_cuts(pieces: list[BatchStatement], given: list[dict[str, str | None]], *,
+                         only_told: bool = False) -> set[str]:
+    """The columns of the table several INSERTs fill whose values a UNION ALL of the INSERTs
+    gives a type that holds one of them only in part, by the types each INSERT gives, `given`.
+    One beside a decimal whose own type nothing tells may be one too, but with `only_told`."""
+    cut = set()
+    for column in given[0] if len(given) == len(pieces) > 1 else {}:
+        kinds = [own.get(column) for own in given]
+        told = [kind for kind in kinds if kind and kind != _NULLS_TYPE]
+        is_untold_beside_a_decimal = None in kinds and not only_told and any(
+            kind.startswith("decimal") for kind in told)
+        if len(told) > 1 and stack_cuts(told) or is_untold_beside_a_decimal:
+            cut.add(column)
+    return cut
+
+
+def types_given_by_place(pieces: list[BatchStatement], known: Description | None,
+                          types: dict[str, dict[str, str]]) -> list[dict[str, str | None]]:
+    """The type each of several INSERTs gives each column of the table they fill, but its
+    partition columns, by the column's name in `known`, as Hive fills a table by place: None
+    for one nothing tells. Fewer than `pieces` where one's can't be told so."""
+    given: list[dict[str, str | None]] = []
+    if known is None:
+        return given
+    own = [name for name in known.columns if name not in known.partitioned_by]
+    for piece in pieces:
+        if piece.kind != INSERT:
+            break
+        typed = _typed_query(piece, types, names_proposed=True)
+        kinds = _HiveTyper(typed, types).types_given_by(typed) if typed is not None else []
+        rest = len(known.partitioned_by) - len(static_partition(piece))
+        if not kinds or len(kinds) != len(own) + rest:
+            break
+        given.append(dict(zip([*own, *known.partitioned_by[:rest]], kinds, strict=True)))
+    return given
 
 
 def _cast_columns(query: exp.Expression, names: list[str], casts: dict[str, str],

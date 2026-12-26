@@ -169,23 +169,24 @@ def prod_copies(root: Path) -> list[ProdCopy]:
     return copies
 
 
-def _hash_as_promoted(path: Path, setup_from: Path | None = None) -> str:
+def _hash_as_promoted(path: Path, connected_as: Path | None = None) -> str:
     """The hash promote would record for a prod copy's file as it is now, "" for none. It wrote
     a notebook from its cells' text alone, so one only run and saved since has the same; and,
-    given its dev table's notebook, `setup_from`, so has one whose connect(...) you filled in,
-    as its first code cell is taken from there."""
+    given its dev table's notebook, `connected_as`, so has one whose setup cell differs from
+    that one's only in how it connects."""
     if not path.is_file():
         return ""
     cells = notebooks.read_cells_if_readable(path) if path.suffix == ".ipynb" else None
     if cells is None:
         return content_hash(path.read_bytes())
-    if setup_from is not None:
-        first = _first_code_cell(cells)
-        its_own = (notebooks.read_cells_if_readable(setup_from) or []
-                   if setup_from.is_file() else [])
-        dev_first = _first_code_cell(its_own)
-        if first is not None and dev_first is not None:
-            cells[first] = its_own[dev_first]
+    in_dev = []
+    if connected_as is not None and connected_as.is_file():
+        in_dev = notebooks.read_cells_if_readable(connected_as) or []
+    place, dev_place = _first_code_cell(cells), _first_code_cell(in_dev)
+    if place is not None and dev_place is not None and (
+            _lines_but_connecting(cells[place][1]) == _lines_but_connecting(
+                in_dev[dev_place][1])):
+        cells[place] = in_dev[dev_place]
     return content_hash(notebooks.notebook_bytes(cells))
 
 
@@ -194,6 +195,15 @@ def _first_code_cell(cells: list[tuple[str, str]]) -> int | None:
         if kind == "code":
             return place
     return None
+
+
+# A line of a setup cell that connects, or that only serves one that does: connect(...), an
+# import, a folder put on Python's path, a comment and a blank line.
+_CONNECTING = re.compile(r"\s*(?:#|connect\(|import\b|from\b|sys\.path\b|$)")
+
+
+def _lines_but_connecting(text: str) -> list[str]:
+    return [line for line in text.splitlines() if not _CONNECTING.match(line)]
 
 
 def _hashes_of(entry: dict[str, object], key: str) -> dict[str, object]:
