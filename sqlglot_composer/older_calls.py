@@ -29,8 +29,6 @@ from .core import (
     script_tags, stacking, tables as core_tables, windows,
 )
 from .core.refusals import callers_frame, refuse
-from .core.run_values import is_only_shown
-from .core.script_tags import TAG
 from .core.tables import Verdict
 from .lineage.graph import (
     caller_folder, calling_file, in_order, kept_order_note, names_in_a_loop,
@@ -41,8 +39,8 @@ from .project_log import KNOWN_BY, holds_a_project, project_on_either_layout
 from .project_shared import ProjectReport
 from .python_steps import PythonStep
 from .running import (
-    REFUSED_AS_SENT, hive_to_show, hivevar_values, name_in, run_execute, settings_needed,
-    show_hive, to_hive, write_hivevars_file,
+    hive_to_show, hivevar_values, name_in, run_execute, settings_needed,
+    show_hive, write_hivevars_file,
 )
 from .schedule import logs
 from .sql_builder.checks import left_out_of_a_clone
@@ -117,7 +115,8 @@ def load(name: str) -> TableLogic:
     call = f"project.load({python_literal(name)})"
     this_project = _project_here(call)
     table_name = this_project._name_with_a_file(name)
-    with _taking_turns(), project.files_read_afresh(this_project.root) as put_back_after:
+    with (_taking_turns(), project.files_read_afresh(
+            this_project.root, beside_other_threads=True) as put_back_after):
         table = this_project.table(table_name)
         module = sys.modules[f"{project.TABLES}.{table_name}"]
         # As in 8.x, what this load imported stays, and what was there before it doesn't.
@@ -161,39 +160,16 @@ def _taking_turns() -> Iterator[None]:
 
 def _marking_an_unanswered_tag(function: Callable[..., object], logic: saved_tables.Logic
                                ) -> Callable[..., object]:
-    """`function`, each Statement it gives whose Hive holds a Script tag the table's file leaves
-    to answer marked, so run_execute refuses to send it. A run that shows the Hive, or fills the
-    tag in itself, goes on, and is told."""
+    """`function`, each Statement it gives with a Script tag still to answer marked, as
+    Logic.mark_tags_to_answer says."""
 
     @functools.wraps(function)
     def marking(*arguments: object, **keywords: object) -> object:
         given = function(*arguments, **keywords)
-        waiting = logic.tags_to_answer()
-        for each in items_of(given) if waiting else []:
-            held = _tags_held(each, waiting)
-            if held:
-                setattr(each, REFUSED_AS_SENT,
-                        functools.partial(logic.refuse_to_send_tags, held))
-                if not is_only_shown():
-                    print(f"Warning: the Hive of {logic._table_name} holds the Script tag "
-                          f"{in_words(held)} as text, as its file waits for your answer. "
-                          "Hive would match no row with it. run_execute refuses to send it.")
+        logic.mark_tags_to_answer(given)
         return given
 
     return marking
-
-
-def _tags_held(statement: object, waiting: list[str]) -> list[str]:
-    """Which of these Script tags a Statement's Hive holds; none where it can't be built, as
-    sending it stops at that."""
-    if kinds.kind(statement) in (None, kinds.PYTHON, kinds.SETTINGS):
-        return []
-    try:
-        hive = to_hive(statement)
-    # Whatever stops it stops it again where it is sent.
-    except Exception:  # noqa: BLE001
-        return []
-    return [name for name in dict.fromkeys(TAG.findall(hive)) if name in waiting]
 
 
 def _modules_being_imported(modules: dict[str, ModuleType]) -> dict[str, ModuleType]:
@@ -201,7 +177,7 @@ def _modules_being_imported(modules: dict[str, ModuleType]) -> dict[str, ModuleT
     top, each with the folders it is in: its import stops where one of them is gone."""
     modules_being_imported = {}
     for name, module in modules.items():
-        if getattr(module.__spec__, "_initializing", False):
+        if project.is_being_imported(module):
             parts = name.split(".")
             for end in range(1, len(parts) + 1):
                 loaded = ".".join(parts[:end])
@@ -220,7 +196,8 @@ def _refuse_no_write(call: str, table: str) -> NoReturn:
 def table_reference(name: str) -> project.Table:
     """The table `name`, its columns and Key, its file read again at each call."""
     this_project = _project_here(f"project.table_reference({python_literal(name)})")
-    with _taking_turns(), project.files_read_afresh(this_project.root):
+    with (_taking_turns(),
+          project.files_read_afresh(this_project.root, beside_other_threads=True)):
         return this_project.table(name)
 
 

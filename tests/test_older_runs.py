@@ -1771,6 +1771,23 @@ def test_tables_that_load_another_in_a_function_can_be_written_side_by_side(
     assert len(_writes(_sent_by(run, old, monkeypatch))) == 12
 
 
+def test_a_load_keeps_the_projects_folders_imported_for_another_threads_import(
+        old: Path) -> None:
+    # Python looks a table's folders up by name halfway through an import of it.
+    _upgrade(old)
+    folders = ("tables", "tables.mart")
+    with project_on_the_path(old, PROJECT_MODULES):
+        daily = Project(old).table("mart.daily")
+        before = {name: sys.modules[name] for name in (*folders, "tables.mart.daily")}
+        with older_calls.project.files_read_afresh(old, beside_other_threads=True):
+            assert [sys.modules.get(name) for name in folders] == [
+                before[name] for name in folders]
+            assert "tables.mart.daily" not in sys.modules
+            assert Project(old).table("mart.daily") is not daily
+        assert {name: sys.modules[name] for name in before} == before
+        assert before["tables.mart"].daily is before["tables.mart.daily"]
+
+
 def test_a_table_whose_file_waits_for_threads_that_load_tables_still_loads(
         old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Those loads wait for the one that imports the file, which waits for them.

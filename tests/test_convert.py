@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NoReturn
@@ -1046,6 +1047,28 @@ def test_a_run_made_before_9_never_sends_an_unanswered_tag(
 
     assert len(sent) == 1
     assert "DAY = None" in str(stopped.value) and "slow.py" in str(stopped.value)
+
+
+@pytest.mark.parametrize("is_read", [True, False],
+                         ids=["its_hive_holds_it", "nothing_reads_it"])
+def test_run_tables_refuses_a_table_only_for_a_tag_its_hive_holds(
+        project: Path, dated_warehouse: StandIn, monkeypatch: pytest.MonkeyPatch, is_read: bool
+        ) -> None:
+    table_waiting_for_its_day(project, dated_warehouse, QUOTED_TAG)
+    monkeypatch.chdir(project)
+    file = project / f"{SLOW}.py"
+    text = file.read_text(encoding="utf-8")
+    [reads] = re.findall(r'equals\(e\.dt, tag_text\(TAGS\["DAY"\]\)\)', text)
+    if not is_read:
+        file.write_text(text.replace(reads, 'equals(e.dt, "2026-09-24")'), encoding="utf-8")
+    sent: list[str] = []
+    if not is_read:
+        older_project.run_tables(tables=["mart_dev.slow"], execute=sent.append)
+        assert "'2026-09-24'" in sent[-1]
+        return
+    with pytest.raises(ValueError, match="DAY = None"):
+        older_project.run_tables(tables=["mart_dev.slow"], execute=sent.append)
+    assert sent == []
 
 
 def test_a_run_made_before_9_that_fills_the_tag_in_itself_goes_on(

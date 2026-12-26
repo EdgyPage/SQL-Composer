@@ -351,8 +351,11 @@ found is fixed, each with a test or a table frozen by 8.10:
 - **An old run was refused for a tag it never sends:** the refusal is now where the Hive is sent, by
   run_execute, and only for Hive that holds the tag. to_hive, show_hive and a run that fills the tag in
   itself go on, with a line that warns.
-- A table's file that waits for threads that load tables no longer hangs. `remove()` lets two tables that
-  only load each other go. A line added beside connect(...) in a prod notebook is an edit again.
+- A table's file that waits for threads that load tables no longer hangs. A line added beside connect(...)
+  in a prod notebook is an edit again.
+- The judge of these fixes found three things left, fixed too: `run_tables()` in an old run refused a table
+  for a tag its Hive doesn't hold; a thread's import of a table stopped while another loaded one; and
+  `remove()` stays as strict for two tables that load each other, as a run may write every table and name none.
 - **Fewer types to ask for.** `ROUND(SUM(amount) * 1.07, 2)` had a type before the day's fixes and asked for
   one after them. The typer has Hive 3.1.3's rules for a decimal beside a whole number, a `/`, ROUND, FLOOR and
   CEIL now. Of 48 everyday formulas, 3 ask for a type, where 21 did.

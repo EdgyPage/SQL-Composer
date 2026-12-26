@@ -36,13 +36,13 @@ from .core import kinds
 from .core.clauses import FROM, SELECT, WHERE, Statement, statement
 from .core.conditions import Condition, equals
 from .core.refusals import refuse
-from .core.run_values import Hivevar, latest_partition, names_hivevars_gives
+from .core.run_values import Hivevar, is_only_shown, latest_partition, names_hivevars_gives
 from .sql_builder.core.shared import (
     OF_A_BARE_SET, counted, escaped_literal, hive_variables_in, in_words, items_of,
     name_with_namespace, python_literal, set_value_read_from, singular_or_plural,
     split_table_name, unset_variables_in, with_variables_filled_in,
 )
-from .core.script_tags import tag_name
+from .core.script_tags import TAG, tag_name
 from .core.tables import FILE_FORMATS, PURGE, Column, python_text
 from .core.tables import Table as TableReference
 from .sql_builder.core.writing import tag_value_problem
@@ -57,7 +57,8 @@ from .project_files import (
 )
 from .python_steps import PythonStep, step_where
 from .running import (
-    _HIVE_FILE_END, _steps_held, _values_worked_out, hive_file_header, hive_to_show,
+    REFUSED_AS_SENT, _HIVE_FILE_END, _steps_held, _values_worked_out, hive_file_header,
+    hive_to_show,
     hivevar_values, hivevar_values_of_each, run_execute, run_query, settings_needed, show_hive,
     to_hive, write_hivevars_file,
 )
@@ -1800,7 +1801,7 @@ def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
     module = f"{project.TABLES}.{table_name_from_file(file)}"
     importing = [path.relative_to(root).as_posix() for path in files_importing(root, module)]
     loading = [path.relative_to(root).as_posix() for path in files_loading(root, name)
-               if path != file and not _load_only_each_other(root, path, file)]
+               if path != file]
     loading = [run for run in loading if run not in importing]
     reasons = []
     if importing:
@@ -1818,16 +1819,6 @@ def _check_nothing_imports(root: Path, file: Path, name: str) -> None:
                fix=f"In {them}, read another table in its place, or remove what no longer "
                "needs it, then try again.",
                error=ValueError)
-
-
-def _load_only_each_other(root: Path, other: Path, file: Path) -> bool:
-    """Whether the tables in two files load each other by name, and no other file reads the
-    one in `other`: removing one, then the other, is how both go."""
-    if not other.is_relative_to(root / project.TABLES):
-        return False
-    name = table_name_from_file(other)
-    readers = {*files_importing(root, f"{project.TABLES}.{name}"), *files_loading(root, name)}
-    return readers - {other} == {file}
 
 
 def _module_file(name: str) -> Path | None:
@@ -1874,6 +1865,19 @@ def answered_tags(tags: dict[str, object]) -> list[str]:
     tag itself."""
     return [name for name, answer in tags.items()
             if not (isinstance(answer, str) and tag_name(answer) is not None)]
+
+
+def _tags_held(statement: object, waiting: list[str]) -> list[str]:
+    """Which of these Script tags a Statement's Hive holds; none where it can't be built, as
+    sending it stops at that."""
+    if kinds.kind(statement) in (None, kinds.PYTHON, kinds.SETTINGS):
+        return []
+    try:
+        hive = to_hive(statement)
+    # Whatever stops it stops it again where it is sent.
+    except Exception:  # noqa: BLE001
+        return []
+    return [name for name in dict.fromkeys(TAG.findall(hive)) if name in waiting]
 
 
 def variables_set_by(lines: list[str]) -> dict[str, str]:
@@ -1958,6 +1962,21 @@ class Logic:
             return []
         answered = answered_tags(tags)
         return [name for name in tags if name not in answered]
+
+    def mark_tags_to_answer(self, given: object) -> None:
+        """Mark each Statement of `given`, what a function of a run made before 9 gave, whose
+        Hive holds a Script tag the file leaves to answer: run_execute refuses to send it. A run
+        that shows the Hive, or fills the tag in itself, goes on, and is told."""
+        waiting = self.tags_to_answer()
+        for each in items_of(given) if waiting else []:
+            held = _tags_held(each, waiting)
+            if not held:
+                continue
+            setattr(each, REFUSED_AS_SENT, functools.partial(self.refuse_to_send_tags, held))
+            if not is_only_shown():
+                print(f"Warning: the Hive of {self._table_name} holds the Script tag "
+                      f"{in_words(held)} as text, as its file waits for your answer. Hive "
+                      "would match no row with it. run_execute refuses to send it.")
 
     def refuse_to_send_tags(self, names_to_answer: list[str]) -> NoReturn:
         """Refuse to send the table's Hive with the Script tags of these names in it as text."""
@@ -2072,6 +2091,7 @@ class Logic:
             problems = self.hivevar_problems(
                 items_of(written), settings() if settings is not None else None, given)
             if _MADE_EARLIER:
+                self.mark_tags_to_answer(written)
                 for problem in problems:
                     print(f"Warning for {self._table_name}. {problem}. If this run sends the "
                           "SET line itself first, change nothing.")
@@ -2083,8 +2103,9 @@ class Logic:
     def _function(self, name: str) -> Callable[[], Any]:
         """The file's function `name`, giving whatever the file's code gives; refused when the
         file has none, or when a Scheduled run asks for a Statement to send while a Script tag
-        waits. hive(), export() and the lineage show the tag instead."""
-        if _BUILDING_A_RUN and name in ("create", "write"):
+        waits. hive(), export() and the lineage show the tag instead, and a run made before 9 is
+        refused as it sends one (mark_tags_to_answer)."""
+        if _BUILDING_A_RUN and not _MADE_EARLIER and name in ("create", "write"):
             self.check_tags_answered()
         found: Callable[[], Any] | None = self._file_names.get(name)
         if not callable(found):

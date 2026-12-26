@@ -1045,12 +1045,23 @@ def add_what_start_makes(root: Path, log_rows: Iterable[list[str]] = ()) -> list
 
 
 @contextlib.contextmanager
-def files_read_afresh(root: Path) -> Iterator[dict[str, ModuleType]]:
+def files_read_afresh(root: Path, *, beside_other_threads: bool = False
+                      ) -> Iterator[dict[str, ModuleType]]:
     """While the block runs, each import of a table file or a Building block reads it from
     disk again, from the Project at `root` and no other the notebook has open. Gives what
     Python had imported of them before, by module name, and puts it back after, so a
-    notebook's own tables are as they were."""
-    before = {name: sys.modules.pop(name) for name in _own_modules()}
+    notebook's own tables are as they were. With `beside_other_threads`, the Project's folders,
+    such as tables.mart_dev, stay imported, and so does a file another thread is importing now:
+    Python looks both up by name halfway through an import."""
+    before = {name: sys.modules[name] for name in _own_modules()}
+    for name, module in before.items():
+        if beside_other_threads and (
+                _is_a_folder_of(root, module) or is_being_imported(module)):
+            continue
+        del sys.modules[name]
+        folder, _, own_name = name.rpartition(".")
+        if folder in before:
+            vars(before[folder]).pop(own_name, None)  # `from tables.ops import jobs` reads it.
     importlib.invalidate_caches()  # a folder may hold a file it didn't when Python looked
     # Python can take a same-size edit in the same second for the file it compiled before. So
     # have it look for its compiled files in a folder that isn't there, and write none.
@@ -1063,8 +1074,25 @@ def files_read_afresh(root: Path) -> Iterator[dict[str, ModuleType]]:
         sys.path.remove(str(root))
         sys.pycache_prefix, sys.dont_write_bytecode = compiled_before
         for name in _own_modules():
-            del sys.modules[name]
+            if name not in before and not (
+                    beside_other_threads and is_being_imported(sys.modules[name])):
+                del sys.modules[name]
         sys.modules.update(before)
+        for name, module in before.items():
+            folder, _, own_name = name.rpartition(".")
+            if folder in before:
+                setattr(before[folder], own_name, module)
+
+
+def is_being_imported(module: ModuleType) -> bool:
+    """Whether Python is still running a module's file, for this thread or another."""
+    return bool(getattr(module.__spec__, "_initializing", False))
+
+
+def _is_a_folder_of(root: Path, module: ModuleType) -> bool:
+    """Whether a module is a folder of the Project at `root`, and not PyTables, whose name is
+    tables too."""
+    return any(Path(folder).is_relative_to(root) for folder in getattr(module, "__path__", []))
 
 
 def _forget_another_projects_modules(root: Path) -> None:

@@ -439,8 +439,7 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   as a backup does, convert shows the import that reads yours, and says which of the two to write
   first.
 - **`remove()` refuses a table that another table's file or a Building block loads by name**, in
-  `project.load(...)`, as it does one they import. Two tables that only load each other can still go,
-  one after the other.
+  `project.load(...)`, as it does one they import.
 - **An unanswered Script tag is never sent.** `table.create(execute)`, `table.write(execute)` and
   a Scheduled run refuse it, and name its line. A write() also refuses a `${name}`,
   `${hivevar:name}` or `${hiveconf:name}` that no SET line gives a value. `table.preview(query)`
