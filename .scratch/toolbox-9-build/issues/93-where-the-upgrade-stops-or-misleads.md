@@ -21,6 +21,13 @@ By the coordinator, 2026-12-25.
   8.13"; the traps go in that how-to.
 - One guard refuses a folder that is no Project's, in the words check() has, for each action
   that writes a file.
+- The user, 2026-12-25: "assume my half finished, nonfunctional work can be safely deleted or moved. I
+  don't have any unrunable work at the moment." So a table, Building block or Table reference that
+  didn't work in 8.x, and that nothing working reads, is moved to admin/removed/ and never stops the
+  Upgrade: nothing is deleted. The converted table whose create() and write() never worked, below, is
+  moved so, by the smallest change; its longer fix isn't needed. Build nothing else for half-finished
+  work. Files in `scheduled_runs/` still never move, and a cell the Upgrade can't read isn't taken for
+  one that doesn't work.
 
 ## What was found
 
