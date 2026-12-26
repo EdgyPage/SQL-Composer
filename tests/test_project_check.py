@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import project_on_the_path
+from conftest import add_byte_order_mark, project_on_the_path
 
 from sqlglot_composer import Table as TableReference
 from sqlglot_composer.sql_builder.checks import git_hash
@@ -629,3 +629,56 @@ def test_the_check_reads_its_own_project_while_another_is_open(
 
     assert _lines_naming(broken.check(), TEAM_DAYS, "doesn't import", "tables.ops.gone")
     assert Project(root).check().ok
+
+
+# A table's file saved with a byte order mark, as Notepad saves one (ticket 80)
+
+
+@pytest.mark.parametrize("decisions", [
+    KIND_OPEN, KIND_PLACEHOLDER, "KIND = None  # Decision: choose one\nDAY = <RUN_DAY>",
+], ids=["none", "placeholder", "in_a_file_still_to_fill_in"])
+def test_an_open_decision_line_is_named_in_a_file_with_a_byte_order_mark(
+        root: Path, decisions: str) -> None:
+    project = _project(root, decisions)
+    add_byte_order_mark(root / TEAM_DAYS)
+
+    report = project.check()
+
+    assert not report.ok
+    assert _lines_naming(report, "KIND", TEAM_DAYS, "waits on you")
+
+
+def test_a_blank_left_in_quotes_is_named_in_a_file_with_a_byte_order_mark(root: Path) -> None:
+    project = _project(root)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    _write(root, TEAM_DAYS, text.replace("/data/your_team/dev/team_days", "<LOCATION>"))
+    add_byte_order_mark(root / TEAM_DAYS)
+
+    assert _lines_naming(project.check(), TEAM_DAYS, "<LOCATION>")
+
+
+def test_a_kind_it_cant_take_is_named_in_a_file_with_a_byte_order_mark(root: Path) -> None:
+    project = _project(root, 'KIND = "daily"\nWRITE = None')
+    add_byte_order_mark(root / TEAM_DAYS)
+
+    assert _lines_naming(project.check(), TEAM_DAYS, "KIND can't be", '"daily"')
+
+
+def test_a_loop_of_two_files_with_a_byte_order_mark_that_import_each_other_is_named(
+        root: Path) -> None:
+    for name, reads in {"ping": "pong", "pong": "ping"}.items():
+        _write_saved_table(root, name, reads)
+        _import_at_the_top(root, name, reads)
+        add_byte_order_mark(root / f"tables/mart_dev/{name}.py")
+
+    assert _lines_naming(Project(root).check(), "loop", "mart_dev.ping reads mart_dev.pong",
+                         "mart_dev.pong reads mart_dev.ping")
+
+
+def test_check_reads_a_tables_file_in_the_encoding_it_names(root: Path) -> None:
+    project = _project(root, KIND_OPEN)
+    text = (root / TEAM_DAYS).read_text(encoding="utf-8")
+    (root / TEAM_DAYS).write_bytes(
+        f"# -*- coding: cp1252 -*-\n# Les jours de Zoé\n{text}".encode("cp1252"))
+
+    assert _lines_naming(project.check(), "KIND", TEAM_DAYS, "waits on you")

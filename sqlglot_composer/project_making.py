@@ -12,7 +12,9 @@ from pathlib import Path
 from .core.refusals import refuse
 from .sql_builder.core.shared import in_words, python_literal, singular_or_plural, with_article
 from .notebooks import template_cells, write_notebook
-from .project_files import BUILDING_BLOCK, SCHEDULED_RUN, files_importing
+from .project_files import (
+    BUILDING_BLOCK, SCHEDULED_RUN, files_importing, text_to_edit, without_encoding_comment,
+)
 from .project_shared import ProjectReport, filled_template
 
 WAREHOUSE = "warehouse.py"
@@ -189,7 +191,8 @@ def _project_template(root: Path, name: str, call: str, kind: str) -> str:
             fix=_RESTORE_TEMPLATE,
             error=FileNotFoundError,
         )
-    return template.read_text(encoding="utf-8")
+    # What is made from it is written in UTF-8.
+    return without_encoding_comment(text_to_edit(template)).replace("\r\n", "\n")
 
 
 def check_scheduled_run_name(name: object, call: str) -> None:

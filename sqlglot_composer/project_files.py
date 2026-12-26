@@ -15,6 +15,9 @@ modules_in_code, blocks_read and files_importing read what a table's file, a Bui
 Scheduled run imports, for the Project actions and the Lineage state. Two follow a notebook's
 Building blocks themselves: a column's change, which searches their text too, and the Lineage
 state of an 8.x Project.
+
+python_text reads a .py file in its own encoding, with a byte order mark or without. An action
+that writes one back reads it with text_to_edit and writes what bytes_to_write gives.
 """
 
 from __future__ import annotations
@@ -314,13 +317,19 @@ class PythonFile(NamedTuple):
     encoding: str
 
 
+def _file_as_python_reads_it(path: Path) -> PythonFile:
+    """A .py file in the encoding its first lines name, or UTF-8, without a byte order mark.
+    Raises SyntaxError or UnicodeDecodeError for one Python can't read."""
+    data = path.read_bytes()
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+    return PythonFile(data.decode(encoding), encoding)
+
+
 def read_python(path: Path) -> PythonFile | None:
     """A .py file as Python reads it, in the encoding its first lines name, or UTF-8; None
     for one Python can't read, such as one saved in another encoding that it doesn't name."""
-    data = path.read_bytes()
     try:
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
-        return PythonFile(data.decode(encoding), encoding)
+        return _file_as_python_reads_it(path)
     except (SyntaxError, UnicodeDecodeError):
         return None
 
@@ -330,6 +339,45 @@ def python_text(path: Path) -> str:
     read it."""
     file = read_python(path) if path.is_file() else None
     return "" if file is None else file.text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def text_to_edit(path: Path) -> str:
+    """A .py file's text for an action that edits it and writes it back: its lines ended as the
+    file ends them, without a byte order mark, which Python doesn't need. Raises SyntaxError or
+    UnicodeDecodeError for a file Python can't read."""
+    return _file_as_python_reads_it(path).text
+
+
+def bytes_to_write(text: str) -> bytes:
+    """The bytes of a .py file holding `text`, in the encoding its first lines name, or UTF-8.
+    A text with a letter that encoding lacks is written in UTF-8, without the comment."""
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(text.encode("utf-8")).readline)
+    try:
+        return text.encode(encoding)
+    except UnicodeEncodeError:
+        return without_encoding_comment(text).encode("utf-8")
+
+
+def without_encoding_comment(text: str) -> str:
+    """A .py file's text for a file written in UTF-8: without the comment that names another
+    encoding, as Python would read the file in that one."""
+    data = text.encode("utf-8")
+    encoding, lines_read = tokenize.detect_encoding(io.BytesIO(data).readline)
+    if encoding == "utf-8":
+        return text
+    # Python stops reading at the line that names the encoding, the first or the second.
+    after = data[len(b"".join(lines_read)):]
+    return b"".join([*lines_read[:-1], after]).decode("utf-8")
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    """Write a file in place of the old one, which stays whole if the write fails. Keep its
+    permissions, as another account may run the Scheduled runs that import it."""
+    replacement = path.with_name(f"{path.name}.new")
+    replacement.write_bytes(data)
+    if path.exists():
+        shutil.copymode(path, replacement)
+    replacement.replace(path)
 
 
 def file_text(path: Path) -> str:
@@ -433,21 +481,21 @@ def _file_of_module(root: Path, module: str) -> Path:
 
 
 def files_importing(root: Path, module: str) -> list[Path]:
-    """Each table's file, Building block and Scheduled run's notebook of the Project at `root`
+    """Each table's file, Building block and file of a Scheduled run of the Project at `root`
     that imports `module`, such as tables.mart_dev.job_days, but not the module's own file."""
     paths = [*files_under(root / TABLE_FOLDER.folder, "*.py"),
              *files_under(root / BUILDING_BLOCK.folder, "*.py"),
-             *_run_notebooks(root)]
+             *_run_files(root)]
     own_file = _file_of_module(root, module)
     others = [path for path in paths if path != own_file]
     return [path for path in others if module in _modules_a_file_imports(root, path)]
 
 
 def runs_loading(root: Path, table: str) -> list[Path]:
-    """Each Scheduled run's notebook of the Project at `root` that has the table's name in
+    """Each file of a Scheduled run of the Project at `root` that has the table's name in
     quotes, such as "mart_dev.job_days", as one made before 9 loads it by name (ADR 0022)."""
     quoted_name = quoted_name_pattern(table)
-    return [path for path in _run_notebooks(root)
+    return [path for path in _run_files(root)
             if quoted_name.search("\n".join(code_texts(path)))]
 
 
@@ -456,9 +504,14 @@ def quoted_name_pattern(table: str) -> re.Pattern[str]:
     return re.compile(rf"^[^#\n]*[\"']{re.escape(table)}[\"']", re.IGNORECASE | re.MULTILINE)
 
 
-def _run_notebooks(root: Path) -> list[Path]:
-    """Each notebook of the Project's Scheduled runs."""
-    return files_under(root / SCHEDULED_RUN.folder, "*.ipynb")
+def _run_files(root: Path) -> list[Path]:
+    """Each notebook of the Project's Scheduled runs and each .py file beside one, but not the
+    notebooks papermill saved of past runs, which no scheduler runs again."""
+    from .upgrade_runs import is_saved_output  # upgrade_runs.py imports this file
+
+    folder = root / SCHEDULED_RUN.folder
+    files = [*files_under(folder, "*.ipynb"), *files_under(folder, "*.py")]
+    return sorted(path for path in files if not is_saved_output(path))
 
 
 # What load names the module a logic cell runs as, before the table's name: a function the

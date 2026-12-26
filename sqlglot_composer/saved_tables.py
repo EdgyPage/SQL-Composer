@@ -50,8 +50,9 @@ from .lineage import record_lineage_state
 from .lineage.graph import in_order, lineage_footer, scripts_commit, write_lineage
 from . import project
 from .project_files import (
-    PROD_BLOCKS_PACKAGE, TABLE_FILE_ENDS, blocks_read, code_texts, files_importing,
-    modules_in_code, new_archive_path, put_back_if_refused, quoted_name_pattern, runs_loading,
+    PROD_BLOCKS_PACKAGE, SCHEDULED_RUN, TABLE_FILE_ENDS, blocks_read, bytes_to_write,
+    code_texts, files_importing, modules_in_code, new_archive_path, put_back_if_refused,
+    quoted_name_pattern, replace_file, runs_loading, text_to_edit, without_encoding_comment,
 )
 from .python_steps import PythonStep, step_where
 from .running import (
@@ -787,7 +788,7 @@ class SavedTable(Table):
         file = self._logic.file_path()
         root = file.parents[2]  # tables/<db>/<table>.py is in the Project's folder
         shown = file.relative_to(root).as_posix()
-        text = file.read_bytes().decode("utf-8")
+        text = text_to_edit(file)
         changed = _columns_changed(self, renames, retypes, call)
         if adds or changed:
             # Refuses a file it couldn't edit before anything is sent.
@@ -1115,8 +1116,9 @@ def _prod_copy_text(root: Path, file: Path, dev: dict[str, str], prod: dict[str,
                     location: str | None, prod_location: str | None) -> str:
     """The text of `file`'s prod copy: its `location`, when `prod_location` is given, written as
     that; each name of the Dev Database as the Prod one's, DEV's location_root as PROD's; and
-    each Building block it imports as its prod copy, building_blocks.prod.<name>."""
-    text = file.read_bytes().decode("utf-8")
+    each Building block it imports as its prod copy, building_blocks.prod.<name>. The copy is
+    written in UTF-8, so a comment naming another encoding is left out."""
+    text = without_encoding_comment(text_to_edit(file))
     if location is not None and prod_location is not None:
         # The file may quote the location in either kind of quote, and end it in a /.
         written = python_literal(prod_location).replace("\\", r"\\")  # re.sub reads each \
@@ -1348,23 +1350,24 @@ def edited_prod_copy_lines(root: Path) -> list[str]:
 
 
 def _scheduled_runs_to_change(root: Path, dev_name: str, prod_name: str) -> list[str]:
-    """For each Scheduled run's notebook that imports the table `dev_name`'s file, or loads it
-    by name, its path and each line to change, with the line for `prod_name` in its place.
-    Where a notebook would still import that file with those lines changed, as one holding
-    from tables.mart_dev import job_days would, its path and the import to write."""
+    """For each Scheduled run's notebook, or .py file beside it, that imports the table
+    `dev_name`'s file, or loads it by name, its path and each line to change, with the line for
+    `prod_name` in its place. Where one would still import that file with those lines changed,
+    as one holding from tables.mart_dev import job_days would, its path and the import to
+    write."""
     dev_module = f"tables.{dev_name}"
     dev_table = re.compile(rf"\b{re.escape(dev_name)}\b", re.IGNORECASE)
     import_line = re.compile(rf"^\s*(from|import)\s+{re.escape(dev_module)}\b")
     quoted_name = quoted_name_pattern(dev_name)
-    # Of the files that can import a table, only a Scheduled run's is a notebook.
-    runs = [path for path in files_importing(root, dev_module) if path.suffix == ".ipynb"]
+    runs = [path for path in files_importing(root, dev_module)
+            if path.is_relative_to(root / SCHEDULED_RUN.folder)]
     dev_file, prod_file = project.table_file_path(dev_name), project.table_file_path(prod_name)
     found = []
-    for notebook in sorted({*runs, *runs_loading(root, dev_name)}):
-        still_writes = f"{notebook.relative_to(root).as_posix()} still writes {dev_name}"
+    for path in sorted({*runs, *runs_loading(root, dev_name)}):
+        still_writes = f"{path.relative_to(root).as_posix()} still writes {dev_name}"
         still_imports = False
-        for cell in code_texts(notebook):
-            lines = cell.splitlines()
+        for code in code_texts(path):
+            lines = code.splitlines()
             for place, line in enumerate(lines):
                 if import_line.search(line) or quoted_name.search(line):
                     lines[place] = dev_table.sub(prod_name, line)
@@ -1531,10 +1534,9 @@ def _make_each_change(t: Table, steps: list[_ChangeStep], execute: Callable[[str
         said = step.said
         if step.added or step.changed:
             before = file.read_bytes()
-            written = file_with_columns_changed(before.decode("utf-8"), t, step.added,
-                                                step.changed, shown).encode("utf-8")
-            # Bytes, so the file keeps its own line endings.
-            file.write_bytes(written)
+            written = bytes_to_write(file_with_columns_changed(
+                text_to_edit(file), t, step.added, step.changed, shown))
+            replace_file(file, written)
             # A prod copy gets its new hash, so check() doesn't call this an edit by hand. One
             # edited by hand before keeps its old hash, and check() still names it.
             if _prod_copy_hashes(root).get(shown) == _short_hash(before):

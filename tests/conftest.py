@@ -24,6 +24,7 @@ doesn't.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import datetime
 import gc
@@ -170,6 +171,11 @@ def add_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     with project_on_the_path(tmp_path, ("tables",)):
         Project.start()
         yield add
+
+
+def add_byte_order_mark(path: Path) -> None:
+    """Save a file again as Notepad's "UTF-8 with BOM" does, with a byte order mark first."""
+    path.write_bytes(codecs.BOM_UTF8 + path.read_bytes())
 
 
 @contextlib.contextmanager
