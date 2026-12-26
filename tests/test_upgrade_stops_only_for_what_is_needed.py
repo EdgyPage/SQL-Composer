@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import snapshot_recorder
 import test_upgrade_keeps_each_tables_hive as keeping
 from conftest import project_on_the_path, toolbox_module
 from test_upgrade_keeps_each_tables_hive import (
@@ -945,6 +946,8 @@ def test_one_table_in_two_files_stops_the_upgrade_with_what_to_do(
     change_cell(small, TEAM_DAY, "references.OPS__job_events", "references.ops__job_events")
     upgrade(small, monkeypatch)
     assert database_folders(small) == ["mart", "ops"]
+    # Windows writes the snapshots, and skips this test, so they can't know what it shows.
+    snapshot_recorder.texts_made_by_this_test.clear()
 
 
 KINDS_LOGIC = """# logic

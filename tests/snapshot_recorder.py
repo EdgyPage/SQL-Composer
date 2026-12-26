@@ -62,9 +62,10 @@ ADDRESS = re.compile(r"\b0x[0-9a-fA-F]{6,}\b")
 # A temp folder's placeholder and the path after it, whose separators are written as / so a
 # path reads the same on Windows as on Linux, where CI runs.
 TEMP_PATH = re.compile(r"<tmp>[^\s'\"<>,;:)]*")
-# A file error as Python says it, which differs by computer: writing to a folder is a
-# PermissionError on Windows and an IsADirectoryError on Linux.
-FILE_ERROR = re.compile(r"\b\w+Error: \[(Errno|WinError) \d+\] [^:'\n]+")
+# A file error as Python says it, or by its kind alone, which differs by computer: writing to a
+# folder is a PermissionError on Windows and an IsADirectoryError on Linux.
+FILE_ERROR = re.compile(r"\b\w+Error: \[(Errno|WinError) \d+\] [^:'\n]+"
+                        r"|(?<=can't be written: )\w+Error\b")
 # A test's own temp folder, named alone or first in a path: pytest ends its name in how many of
 # that name it has made, which depends on the tests' order.
 TEMP_FOLDER_NAME = re.compile(r"((?<=')test_\w*?)\d+(?=')")

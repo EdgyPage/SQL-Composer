@@ -9,6 +9,7 @@ test_upgrade_keeps_each_tables_hive.py tests. What else it finds gets a box in t
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -1241,6 +1242,24 @@ def test_the_box_of_moved_hive_files_says_which_file_a_pattern_must_leave_out(
     assert "tables/mart/daily.hql" in box
     for said in SAID_OF_THE_LAYOUT[1:]:
         assert said in box
+
+
+def test_a_long_text_in_a_script_is_never_looked_up_as_a_file(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Linux stops at a file's name of over 255 letters, where Windows finds no such file."""
+    asked = Path.stat
+
+    def as_on_linux(path: Path, **how: bool) -> os.stat_result:
+        if any(len(part.encode("utf-8")) > 255 for part in path.parts):
+            raise OSError(errno.ENAMETOOLONG, "File name too long", str(path))
+        return asked(path, **how)
+
+    long_text = "Pass the connection itself, and nothing else. " * 8
+    for script in ("nightly.py", "building_blocks/words.py"):
+        _write(old, script, f"SAID = {long_text!r}\n")
+    _add_run(old, "daily", SETUP, f"said = {long_text!r}\n{DAILY}")
+    monkeypatch.setattr(Path, "stat", as_on_linux)
+    assert _boxes_of_runs(_upgrade(old)) == []
 
 
 # --- A script outside scheduled_runs/ (ticket 91) ---------------------------------------------
