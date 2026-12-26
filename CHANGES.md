@@ -494,8 +494,20 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
   is a `decimal(20,2)`, and its average a `decimal(14,6)`.
 - **Fixed: a variable a script sets twice keeps the value it had when another read it.** After
   `SET hivevar:a=1; SET hivevar:b=${hivevar:a}; SET hivevar:a=2;`, `b` was 2 where Hive had 1,
-  so the wrong rows were read with no message. `project.check()` names a table an older
-  `convert` made so.
+  so the wrong rows were read with no message. A staging table folded into the table that reads
+  it keeps the value it was filled with too: two temporary tables, filled for two days of one
+  variable, both held the last day. `project.check()` names a table an older `convert` made so.
+- **Fixed: rows folded into a WITH are cut as their staging table cut them.** A `BIGINT` column
+  makes 3.75 a 3, and the table that read it was given 3.75. `convert` now writes a `CAST` there,
+  only where the value isn't of the column's type already.
+- **Fixed: a type that waits on you is told to no later table.** A table that read a column whose
+  type `convert` asked for was given `string` with no message, so its `MAX` went by text, and 9
+  beat 10. It now has a Decision line of its own, or the type DESCRIBE gives.
+- **Fixed: `convert` no longer guesses the type of a `TRUNC` of a number, or of a decimal beside
+  a number typed with a point.** It gave `TRUNC(price, 1)` a `string` in a query kept whole, and
+  `COALESCE(total, 0.0)` a `double`, which cuts a large total: Hive reads 0.0 as a decimal. Each
+  is now a Decision line. `fill_null`, `if_else` and `first_match` tell no type there either. A
+  `CAST(... AS DECIMAL)` in a query kept whole is a `decimal(10,0)`, where `convert` stopped.
 - **Fixed: `convert` reads SET lines as Hive does.** `SET hive.exec.parallel;`, which only shows
   a value, no longer empties it, and a folder such as `/data/*/part` no longer stops `convert`.
 - **Fixed: a write kept as Hive that fills several days runs in Hive's strict mode.** Its file's

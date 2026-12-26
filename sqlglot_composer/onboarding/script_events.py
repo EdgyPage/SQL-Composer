@@ -26,9 +26,9 @@ from ..core.conditions import at_least, at_most
 from ..core.tables import Table
 from ..running import to_hive
 from ..sql_builder.core.hive_types import NUMBER_RANKS
-from ..core.script_tags import is_filled_in_later, tag_name, tags_as_written
+from ..core.script_tags import is_filled_in_later, tag_name
 from ..sql_builder.core.shared import (
-    day_written, hive_variables_in,
+    day_written,
     in_words, number_read_from, possessive, python_literal,
     singular_or_plural, split_table_name, unset_variables_in, with_article,
     with_variables_filled_in,
@@ -296,18 +296,18 @@ def _is_a_value(node: exp.Expression) -> bool:
 @dataclass
 class SetValues:
     """What the SET lines before a statement give each variable, by its namespace and name: its
-    value, and that value with each variable it holds left in it, or else the variable."""
+    value, as converting.values_set_before gives it, and that value with each variable it holds
+    left in it, or else the variable."""
 
-    values: dict[str, str] = field(default_factory=dict)
+    values: dict[str, str]
     by_variables: dict[str, str] = field(default_factory=dict)
 
-    def add(self, setting: str) -> None:
-        """Take in a SET line."""
+    def add_by_variables(self, setting: str) -> None:
+        """Take in what a SET line's value is by the variables it holds."""
         name, value = converting.variable_set(setting)
         by_variables = f"${{{name}}}"
         if is_filled_in_later(value):
             by_variables = with_variables_filled_in(value, self.by_variables)
-        self.values[name] = with_variables_filled_in(value, self.values)
         self.by_variables[name] = by_variables
 
     def partition_value(self, hive: str, kind: str) -> PartitionValue:
@@ -537,26 +537,22 @@ class ScriptEvents:
 
     def _set_before(self, statement: BatchStatement) -> SetValues:
         """What the SET lines before a statement, in its script, give."""
-        given = SetValues()
-        for each in self._earlier_in_script(statement):
+        given = SetValues(self.values_set_before(statement))
+        for each in converting.earlier_in_script(self.ordered, statement):
             if each.kind == SETTING and converting.variable_set(each.text) is not None:
-                given.add(each.text)
+                given.add_by_variables(each.text)
         return given
 
     def values_set_before(self, statement: BatchStatement) -> dict[str, str]:
         """The value each SET line before a statement, in its script, gives, by its namespace
         and name."""
-        return self._set_before(statement).values
-
-    def _earlier_in_script(self, statement: BatchStatement) -> list[BatchStatement]:
-        """The statements before one in the same script."""
-        return [each for each in self.ordered[:self.ordered.index(statement)]
-                if each.script == statement.script]
+        return converting.values_set_before(self.ordered, statement)
 
     def settings_before(self, statement: BatchStatement) -> str:
         """The SET lines before a statement in its script, each ending in a ; of its own line,
         as one may end in a comment."""
-        return "".join(f"{each.text}\n;\n" for each in self._earlier_in_script(statement)
+        return "".join(f"{each.text}\n;\n"
+                       for each in converting.earlier_in_script(self.ordered, statement)
                        if each.kind == SETTING)
 
     def _kinds_of(self, table: str) -> dict[str, str]:
@@ -792,29 +788,12 @@ class ScriptEvents:
             text = converting.insert_hive(
                 each, converting.names_by_then(self.ordered, each, names), self.database,
                 effect.replaces and each is pieces[0])
-            texts.append(self._with_own_values(text, each, pieces[0], first_values))
+            texts.append(converting.with_own_values(
+                text, each, pieces[0], self.values_set_before(each), first_values))
         if len(texts) == 1:
             return texts[0]
         return converting.stacked_hive(texts, self._partitions_in_order(table),
                                        one_partition=self.fills_one_partition(table))
-
-    def _with_own_values(self, text: str, write: BatchStatement, holder: BatchStatement,
-                         holders_values: dict[str, str]) -> str:
-        """A write's Hive as it goes into the write of another, `holder`, whose SET lines are
-        sent first: each value its own script sets otherwise is written in. Refused where only
-        the other's script sets a variable it reads."""
-        own = self.values_set_before(write)
-        for name, written in hive_variables_in(text).items():
-            if name not in own and name in holders_values:
-                raise ConversionRefused(
-                    f"{write.where()} reads {written}, which {write.script} never sets. In one "
-                    f"write() with {holder.where()}, it would take the value {holder.script} "
-                    "sets", what=f"can't put the writes at {holder.where()} and "
-                    f"{write.where()} in one Statement",
-                    fix=f"In a copy of {write.script}, add a SET {name}=... line above that "
-                    "one, with the value it runs with. Then convert the copies")
-        return with_variables_filled_in(text, {name: value for name, value in own.items()
-                                 if holders_values.get(name) != value})
 
     def _partitions_in_order(self, table: str) -> list[str]:
         """A table's partition columns in its own order, or, where nothing gives it, in that of
@@ -1294,12 +1273,11 @@ class ScriptEvents:
                     or not all(self._can_be_folded(each.write) for each in fills)
                     or not fills):
                 raise self._refusal_to_read(table, at, region)
-        inserts, readers_values = [], self.values_set_before(reader)
-        for each in fills:
-            rows = converting.query_written(each.write)
-            text = tags_as_written(sql_text(rows))
-            own = self._with_own_values(text, each.write, reader, readers_values)
-            inserts.append(rows if own == text else converting.with_marks_of(own, rows))
+        readers_values = self.values_set_before(reader)
+        known = converting.known_table(self.ordered, table)
+        inserts = [converting.rows_folded_into(
+            reader, each.write, self.values_set_before(each.write), readers_values, known)
+            for each in fills]
         stacked = converting.stacked_insert(inserts, self._partitions_in_order(table),
                                             one_partition=False)
         converting.fold_rows_into(reader, nodes, stacked, self.database)

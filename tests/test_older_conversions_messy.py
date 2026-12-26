@@ -5,7 +5,8 @@
 `test_older_conversions.py`'s does: `project.start()`, a `project.convert` for each script in
 it, with a `query` that answers DESCRIBE for the tables of `CREATES`, its Decisions answered,
 and three tables promoted. The scripts are those of testers who converted 156 with 8.10,
-upgraded and compared the rows, over this suite's own tables. Each printed line is run by a
+upgraded and compared the rows, over this suite's own tables; ticket 90 added the three whose
+names hold `staged`, converted by 8.10 in the same Project. Each printed line is run by a
 test as it is printed, for each kind of table it can be printed for, and gives the script's
 rows.
 """
@@ -49,6 +50,9 @@ CREATES = {
     "listed": "(job_id BIGINT, team STRING, cost BIGINT)",
     "counted": "(region STRING, big BIGINT)",
     "right_money": "(region STRING, amount BIGINT, runs DOUBLE)",
+    "staged_days": "(region STRING, more BIGINT)",
+    "staged_whole": "(region STRING, amount BIGINT)",
+    "right_staged": "(region STRING, amount BIGINT)",
 }
 # What DESCRIBE gives of the table a CREATE ... AS made: its query's own types.
 MADE = {"made_whole": f"(run_id BIGINT, cost BIGINT) {BY_DAY}",
@@ -63,6 +67,9 @@ FAULTS = {
     "year_whole": "y is a tinyint here and an int there",
     "set_twice": "gives hivevar:day_before the value 2026-09-24, where your script gives it "
                  "2026-09-23",
+    # A staging table folded into its reader, which follows the variable's last value.
+    "staged_days": "gives hivevar:run_day the value 2026-09-24.*line 2.*2026-09-23",
+    "staged_whole": "gives ver the value 2.*line 2.*the value 1",
     "stacked_types": "share is an int here and a double there",
     "listed": "has no team, which the original, team_x.listed, has",
     "shared_from": "wasn't checked.*its write\\(\\) doesn't build",

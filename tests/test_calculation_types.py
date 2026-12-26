@@ -166,6 +166,22 @@ ARITHMETIC = {
         lambda: fill_null(orders.price / orders.rate, 0), None),
     "an int filled with an untold division": (
         lambda: fill_null(orders.qty, orders.price / orders.rate), None),
+    # Hive reads 0.0 typed into it as a decimal, so its digits may widen the column's.
+    "a decimal filled with a typed fraction": (lambda: fill_null(orders.price, 0.0), None),
+    "a sum of a decimal filled with a typed fraction": (
+        lambda: fill_null(sum_of(orders.price), 0.0), None),
+    "a decimal or else a typed fraction": (lambda: if_else(OPEN, orders.price, 0.0), None),
+    "a typed fraction or else a decimal": (
+        lambda: first_match([(OPEN, 0.5)], otherwise=orders.price), None),
+    "a decimal filled with a typed fraction inside an if_else": (
+        lambda: fill_null(orders.price, if_else(OPEN, 1.2, 1.0)), None),
+    # A double worked out from no typed fraction is a double, as a table's own column is.
+    "a decimal's sum filled with a double's": (
+        lambda: fill_null(sum_of(orders.price), sum_of(orders.weight)), "double"),
+    "a decimal or else an average of a double": (
+        lambda: if_else(OPEN, orders.price, average_of(orders.weight)), "double"),
+    "a decimal filled with a double column": (
+        lambda: fill_null(orders.price, orders.weight), "double"),
     "an untold calculation filled with True": (
         lambda: fill_null(hive_function("isnull", orders.code), True), "boolean"),
 }

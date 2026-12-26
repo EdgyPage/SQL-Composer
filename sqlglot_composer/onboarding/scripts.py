@@ -221,6 +221,17 @@ def proposed_keys_of_write(built: Statement | UncheckedStatement | None, partiti
     return proposed_keys(built, partitions)
 
 
+def _columns_of_a_statement(statement: Statement, first: converting.BatchStatement,
+                            types: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The columns `first`'s query gives and their types, by the Statement convert made of it:
+    "" for each it doesn't tell, and for each that `types` leaves untold."""
+    columns = {name: column._type or "" for column, name in statement._outputs}
+    for name, kind in converting.types_of_untold_reads(first, types).items():
+        if name in columns:
+            columns[name] = kind
+    return columns
+
+
 def conversion_columns(table: str, ordered: list[converting.BatchStatement],
                        first: converting.BatchStatement,
                        statement: Statement | UncheckedStatement | None,
@@ -230,8 +241,9 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
     """A batch table's columns and types, and its partition columns: its CREATE's when the
     batch has one, or DESCRIBE's of the original its INSERT fills; else its query's, each type
     the query doesn't tell taken from DESCRIBE, through your query, and "" for each neither
-    tells. A query kept whole as
-    Hive tells its types from `types`, each of the Project's tables' columns."""
+    tells. `types` gives each of the Project's tables' columns, "" for a type not told: a query
+    kept whole as Hive tells its types from them, and a Statement none of a column that reads
+    one not told, as the file it read gives that one as text until you answer."""
     create = converting.create_of(ordered, table)
     if create is not None:
         return converting.created_columns(create)
@@ -239,8 +251,7 @@ def conversion_columns(table: str, ordered: list[converting.BatchStatement],
         return first.described.columns, first.described.partitioned_by
     columns: dict[str, str] = {}
     if isinstance(statement, Statement):
-        for column, column_name in statement._outputs:
-            columns[column_name] = column._type or ""
+        columns = _columns_of_a_statement(statement, first, types)
     else:
         # A Statement that didn't build, or one kept whole as Hive: the names its SELECT
         # gives, typed from the tables it reads.
