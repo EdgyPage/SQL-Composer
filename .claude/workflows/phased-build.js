@@ -372,8 +372,10 @@ Check the ticket's Comments answer every review finding. Write the ticket's \`##
 built, and each Done when line that still waits on something, with what. Set \`Status: resolved\`
 only when every Done when line holds; otherwise leave it and name what remains in forUser. Leave
 the map's Decisions so far to the coordinator. Then fold any \`wip(\` commits back with \`git reset --soft\` to the
-last commit that isn't one, and commit everything (\`git add -A && git commit\`,
-never --no-verify), the message \`feat(${tag}): ${t.n} <the ticket's title> (${effort} ticket ${t.n})\`
+last commit that isn't one, and stage everything with \`git add -A\`. The commit hook reads the main
+checkout, not this worktree, so check this worktree's own files yourself:
+\`${PYTHON} -m pytest -n 0 tests/repo/test_local_paths.py\` must pass. Then commit, in a command of its
+own and never --no-verify, the message \`feat(${tag}): ${t.n} <the ticket's title> (${effort} ticket ${t.n})\`
 with a body in the repo's style, ending with the line
 \`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\`. Report the commit hash.`
       : `The tests did NOT pass (near the change: ${prior?.nearby?.summary ?? '?'}; the whole suite at the
