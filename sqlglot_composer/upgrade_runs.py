@@ -243,7 +243,8 @@ def _with_new_imports(file: _RunFile, words: set[str], moved: Moved, root: Path)
     """The file with each name of yours that 9's star import would take the place of imported
     again below it, then with each import from references/ as 9 has it."""
     texts = upgrade_tables.with_your_names_kept(
-        [code.text for code in file.code], upgrades.module_of(file.relative), root)
+        [code.text for code in file.code], upgrades.module_of(file.relative), root,
+        (root / file.relative).parent)
     after = []
     for code, text in zip(file.code, texts, strict=True):
         kept = code if text == code.text else _Code(code.number, text, _tree_of(text))
@@ -293,7 +294,8 @@ class _Boxes:
         texts = [code.text for code in self.file.code]
         found += [(self.file.code[index].number, line, what)
                   for index, line, what in upgrade_tables.marks_for_star_imports(
-                      texts, upgrades.module_of(self.file.relative), self.root)]
+                      texts, upgrades.module_of(self.file.relative), self.root,
+                      (self.root / self.file.relative).parent)]
         found += self._imports_that_may_stop()
         return [each for each in dict.fromkeys(found) if each[2] is not None]
 

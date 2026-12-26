@@ -252,3 +252,59 @@ def test_the_upgrade_how_to_says_a_scheduler_needs_a_hql_files_new_path() -> Non
     paragraphs = how_to_page.docstring_of(UPGRADE_HOW_TO).split("\n\n")
     told = [" ".join(text.split()) for text in paragraphs]
     assert any("scheduler" in text and "`.hql`" in text for text in told)
+
+
+# What a scheduler needs of the user, in the same words wherever an Upgrade is taught.
+PAUSE = ("If a scheduler runs your Scheduled runs or a table's .hql, pause it before you "
+         "delete the old folder.")
+START_AGAIN = ("Start it again only when each box is ticked, each run has run once by hand, "
+               "and the upgraded Project is committed.")
+README_START_AGAIN = ("Done when every box in each checklist is ticked and project.check() "
+                      "lists no UPGRADE mark. Then run each Scheduled run once by hand, "
+                      "commit, and start the scheduler again.")
+
+
+def upgrade_words(doc: str) -> str:
+    """What one of the three pages says of an Upgrade to 9, on one line, without its
+    backticks."""
+    if doc == "CHANGES.md":
+        text = markdown_section(ROOT / "CHANGES.md", "9.0")
+    elif doc == "README":
+        text = markdown_section(README, "Update")
+    else:
+        text = how_to_page.docstring_of(UPGRADE_HOW_TO)
+    return " ".join(text.replace("`", "").split())
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "README", "how-to 28"])
+def test_each_upgrade_page_says_to_pause_the_scheduler_before_the_old_folder_goes(
+        doc: str) -> None:
+    words = upgrade_words(doc)
+    assert PAUSE in words
+    assert "until project.upgrade() has run" not in words
+
+
+@pytest.mark.parametrize("doc, start_again", [
+    ("CHANGES.md", START_AGAIN), ("README", README_START_AGAIN), ("how-to 28", START_AGAIN)])
+def test_each_upgrade_page_says_when_to_start_the_scheduler_again(
+        doc: str, start_again: str) -> None:
+    # A run's box may say that a line stops it, and only a commit reaches the scheduler.
+    assert start_again in upgrade_words(doc)
+
+
+def test_the_readme_pauses_the_scheduler_in_its_first_step_and_starts_it_in_its_last() -> None:
+    steps = re.split(r"(?m)^\d\. \*\*", markdown_section(README, "Update"))[1:]
+    said = [" ".join(step.replace("`", "").split()) for step in steps]
+    assert [PAUSE in step for step in said] == [True, False, False, False, False]
+    assert README_START_AGAIN in said[-1]
+
+
+def test_the_change_notes_send_the_user_to_each_checklist() -> None:
+    assert ("Read each checklist it names, oldest first; from 8.10 there are four, the last "
+            "admin/upgrade_9.0.md.") in upgrade_words("CHANGES.md")
+
+
+@pytest.mark.parametrize("doc", ["CHANGES.md", "how-to 28"])
+def test_the_upgrade_pages_say_that_convert_prints_the_code_for_a_tables_rows(doc: str) -> None:
+    assert ("Once convert has made the table again, it prints the code that writes its rows "
+            "again. Run that in admin/workbench.ipynb.") in upgrade_words(doc)

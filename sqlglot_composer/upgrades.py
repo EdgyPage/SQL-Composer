@@ -140,9 +140,16 @@ class Upgrade:
         self._marks: list[list[str | int | None]] = []
         # Each table that couldn't be imported before the step to 9, which upgrade_driver finds.
         self.broken_before: set[str] = set()
+        # The name each of them stopped at, where nothing in its # logic cell gave it.
+        self.names_lacked: dict[str, str | None] = {}
         # Each table that didn't work in 8.x either, each Building block, by its path, and
         # each Table notebook whose Table reference 9 can't carry, by its path.
         self.never_worked: set[str] = set()
+        # Each table whose logic asked the closed warehouse as it was imported, which
+        # upgrade_driver finds; and what stands in for its file while a table that reads it is
+        # compared: the text the file would have without its logic, by the table's name.
+        self.asks_on_import: set[str] = set()
+        self.columns_alone: dict[str, str] = {}
         # Each table and each file the step to 9 left as it was, as nothing that works needs it.
         self.left: set[str] = set()
         # Each box of a file no mark is in, as the checklist lists it.
@@ -610,7 +617,7 @@ def _remove_new_empty_folders(before: dict[Path, bytes | None],
             path.rmdir()
 
 
-def _files_in_use(root: Path) -> list[Path]:
+def files_in_use(root: Path) -> list[Path]:
     """The files _searched_files gives, but for the records papermill saved of past runs."""
     from . import upgrade_runs  # it imports this file
 
@@ -623,7 +630,7 @@ def is_named_elsewhere(root: Path, block: str) -> bool:
     """Whether any other code of the Project names a Building block, by its path."""
     word = re.compile(rf"\b{re.escape(Path(block).stem)}\b")
     texts = []
-    for path in _files_in_use(root):
+    for path in files_in_use(root):
         relative = path.relative_to(root)
         if relative.as_posix() != block and relative.parts[0] != "admin":
             texts += [text for _, kind, text in texts_of(path) if kind == "code"]
@@ -1395,7 +1402,7 @@ def _is_seed_read(root: Path, logics: Iterable[str]) -> bool:
     """Whether any code reads a SEED line, which 9 gives no meaning: a table's logic, a
     Building block, a Scheduled run or a script of yours."""
     texts = list(logics)
-    for path in _files_in_use(root):
+    for path in files_in_use(root):
         if path.relative_to(root).parts[0] not in ("references", "tables", "admin"):
             texts += [text for _, kind, text in texts_of(path) if kind == "code"]
     return any(re.search(r"\bSEED\b", text) for text in texts)
@@ -1419,7 +1426,7 @@ def _plan_marks_for_your_own_code(planning: _Planning, blocks: dict[str, str]
     marks: dict[str, list[tuple[int, int, str]]] = {}
     run_reads = []
     lines = set()
-    for path in _files_in_use(root):
+    for path in files_in_use(root):
         relative = path.relative_to(root).as_posix()
         if path.relative_to(root).parts[0] in ("references", "tables", "building_blocks"):
             continue
@@ -1589,7 +1596,7 @@ def _runs_that_write_every_table(root: Path) -> list[str]:
     """admin/run_tables.ipynb and each Scheduled run, by its path, that calls run_tables with
     your execute."""
     writers = []
-    for path in _files_in_use(root):
+    for path in files_in_use(root):
         relative = path.relative_to(root).as_posix()
         is_a_run = relative == RUN_TABLES or relative.startswith(f"{SCHEDULED_RUN.folder}/")
         if is_a_run and _writes_the_tables(path):
@@ -1656,7 +1663,10 @@ def _plan_table_texts(planning: _Planning, keeps_seed: bool) -> dict[str, str]:
                         planning.root, keeps_seed)
                     continue
                 except CannotCarry as stop:
-                    problems = [stop]
+                    # The text is of both the table's files, so what is wrong has no one file.
+                    notebook = table_notebook(stem) if planning.logics.get(stem) else ""
+                    problems = [stop if stop.file != name else stop.in_its_files(
+                        REFERENCE.shown(stem), notebook)]
             if name in planning.never_worked:
                 _leave_what_never_worked(planning, stem, name, problems[0])
                 is_one_left = True
@@ -1758,8 +1768,36 @@ def _plan_block_texts(planning: _Planning, texts: dict[str, str]) -> dict[str, P
         loop = upgrade_tables.loop_of_imports(planned)
         if not loop:
             return blocks
-    planning.stops.append(upgrade_tables.stop_of_a_loop(loop))
+    planning.stops.append(upgrade_tables.stop_of_a_loop(loop, _files_of_a_loop(planning, loop)))
     return {}
+
+
+def _files_of_a_loop(planning: _Planning, loop: list[str]) -> list[str]:
+    """For each module of a loop of imports, the user's file that imports the next: a Building
+    block, or of a table its Table reference or the notebook with its # logic cell."""
+    from . import upgrade_tables
+
+    names = planning.references.names
+    stems = {f"tables.{name}": stem for stem, name in names.items()}
+    files = []
+    for module, imported in zip(loop, [*loop[1:], loop[0]], strict=True):
+        if module not in stems:
+            files.append(upgrade_tables.shown_in_a_loop(module))
+            continue
+        stem = stems[module]
+        columns = _table_without_its_logic(planning.root, stem, names)
+        is_in_the_reference = imported in upgrade_tables.modules_read(
+            ast.parse(columns).body, module)
+        files.append(REFERENCE.shown(stem) if is_in_the_reference else table_notebook(stem))
+    return files
+
+
+def _table_without_its_logic(root: Path, stem: str, names: dict[str, str]) -> str:
+    """The text a table's new file would have with its columns alone, and no logic."""
+    from . import upgrade_tables
+
+    reference = upgrade_tables.reference_text(REFERENCE.path(root, stem))
+    return upgrade_tables.table_text(reference, "", names[stem], names, root, keeps_seed=True)
 
 
 def _sort_blocks(planning: _Planning, files: list[Path], needed: set[str]
@@ -2046,6 +2084,20 @@ LOGS_CHECKLIST_LINES = [
 ]
 
 
+def _tables_still_broken(upgrade: Upgrade, plan: _TablesFor9) -> set[str]:
+    """Each table that couldn't be imported in 8.x and may not be in 9: not one whose # logic
+    cell lacked only a name that its new file takes from another cell."""
+    from . import project, upgrade_tables
+
+    broken = set()
+    for name in upgrade.broken_before.intersection(plan.names.values()):
+        text = plan.tables[project.table_file_path(name)]
+        given = set().union(*map(upgrade_tables.bound_names, ast.parse(text).body))
+        if upgrade.names_lacked.get(name) not in given:
+            broken.add(name)
+    return broken
+
+
 def to_9(upgrade: Upgrade) -> None:
     """Carry the 8.13 tables and admin folder into 9 without running a Project's code.
     project.upgrade() imports each new table file after this step, before it records 9.0.
@@ -2067,6 +2119,9 @@ def to_9(upgrade: Upgrade) -> None:
     _check_paths_for_9(upgrade, plan, originals, start_files)
     upgrade.planned_tables = plan.made_from
     upgrade.left |= plan.left
+    upgrade.columns_alone = {name: _table_without_its_logic(root, stem, plan.names)
+                             for stem, name in plan.names.items()
+                             if name in upgrade.asks_on_import}
     for relative, box_text in (plan.box_texts | log.box_texts).items():
         upgrade.say(relative, box_text)
     for copy in copies:
@@ -2078,7 +2133,7 @@ def to_9(upgrade: Upgrade) -> None:
         archived = [path for path in originals if Path(path) not in start_files]
         upgrade_runs.carry_runs(upgrade, upgrade_runs.Moved(
             plan.names, plan.tables, {old: new for new, old in plan.exports.items()}, archived,
-            upgrade.broken_before))
+            _tables_still_broken(upgrade, plan)))
         _say_what_runs_do(upgrade, plan)
         for target, text in plan.tables.items():
             upgrade.add(target, text)

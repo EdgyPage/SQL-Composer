@@ -141,8 +141,13 @@ def _run_the_steps(root: Path, call: str, start_from: str, versions: list[str],
         if check is not None:
             step.broken_before = {name for name, given in check.before.items()
                                   if given.stopped is not None}
+            step.names_lacked = {name: given.stopped.name
+                                 for name, given in check.before.items()
+                                 if isinstance(given.stopped, NameError)}
             step.never_worked = {name for name, given in check.before.items()
                                  if upgrade_proof.was_broken(given.stopped)}
+            step.asks_on_import = {name for name, given in check.before.items()
+                                   if upgrade_proof.uses_the_warehouse(given.stopped)}
         upgrades.STEPS[version](step)
         if version == "9.0" and check is not None:
             lines += _check_the_tables(step, check)
@@ -264,7 +269,8 @@ def _check_the_tables(step: upgrades.Upgrade, check: _TableCheck) -> list[str]:
     for name, before in check.before.items():
         if name in step.left:
             continue  # nothing that works needs it, and its box says so
-        after = upgrade_proof.given_after(step.root, name, check.day, before)
+        after = upgrade_proof.given_after(step.root, name, check.day, before,
+                                          step.columns_alone)
         if after.stopped is not None or before.stopped is not None:
             line = _line_of_a_stop(step, name, before.stopped, after.stopped)
             if line is None:
@@ -313,9 +319,13 @@ def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | N
         return (f"Nothing names {name}, which stops in Toolbox 9. Mend it before you use it, "
                 f"or delete it. {problem}")
     if upgrade_proof.uses_the_warehouse(error):
-        return (f"{name} wasn't checked, since importing it uses the warehouse, which an "
+        said = (f"{name} wasn't checked, since importing it uses the warehouse, which an "
                 "Upgrade keeps closed. It may well work: import it once in "
-                f"admin/workbench.ipynb to see. {problem}")
+                "admin/workbench.ipynb to see.")
+        if before is None:
+            said += (" Its old files built without the warehouse, so its Hive is to be read "
+                     f"once: {upgrade_proof.call_that_prints_hive(name)}.")
+        return f"{said} {problem}"
     return f"{name} didn't work before the Upgrade either, so it is yours to fix. {problem}"
 
 

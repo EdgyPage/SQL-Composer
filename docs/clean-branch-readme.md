@@ -1064,8 +1064,9 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
 - If it records 8.10 or later, use the newest download right away. One Upgrade runs every
   step between your Project's version and the new one.
 
-1. **Save your Project.** Action: commit it, or copy its folder. Done when you have the copy; then
-   step 2.
+1. **Save your Project.** Action: commit it, or copy its folder. If a scheduler runs your
+   Scheduled runs or a table's `.hql`, pause it before you delete the old folder. Done when you have
+   the copy and nothing starts a run; then step 2.
 2. **Delete the old folder.** Action: delete the `sqlglot_composer` folder. Done when it is gone; then
    step 3.
 3. **Copy in the new one.** Action: from the new download, copy in the whole `sqlglot_composer`
@@ -1074,7 +1075,9 @@ Goal: the new Toolbox copied in, and your Project carried to its version.
    has restarted; then step 5.
 5. **Bring your Project to the new version.** Action: in a new notebook in the Project's folder, run
    the lines below, then read each `admin/upgrade_<version>.md` it names, in order, and make each
-   change under For you to do. Done when `project.check()` lists no UPGRADE mark left.
+   change under For you to do. Done when every box in each checklist is ticked and
+   `project.check()` lists no UPGRADE mark. Then run each Scheduled run once by hand, commit, and
+   start the scheduler again.
 
 ```python
 from sqlglot_composer import Project
