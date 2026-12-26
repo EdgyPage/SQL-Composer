@@ -38,10 +38,14 @@ Done when the Project is committed or copied. Then step 2.
 
 ### 2. Copy in the new Toolbox
 
-Goal: the new Toolbox in place of the old. In the Project's folder, delete the old
-`sqlglot_composer` folder, copy the new one in, whole, and restart the kernel of each open
-notebook. If a scheduler runs your Scheduled runs, pause it until `project.upgrade()` has run:
-they fail in between.
+Goal: the new Toolbox in place of the old.
+
+- If a scheduler runs your Scheduled runs or a table's `.hql`, pause it before you delete the
+  old folder. Start it again only when each box is ticked, each run has run once by hand, and
+  the upgraded Project is committed. A run fails without the folder, and a box can name a line
+  that stops one.
+- In the Project's folder, delete the old `sqlglot_composer` folder, copy the new one in, whole,
+  and restart the kernel of each open notebook.
 
 Done when sqlglot_composer/version.txt holds the new version. Then step 3.
 
@@ -115,8 +119,9 @@ to 9 reads each script again, beside the table's file, and says what goes wrong:
   where they still apply, and prints what it couldn't and where the old file is. It never
   carries over a change you made to the logic: copy that yourself.
 - Then write the table again. Making it again mends its code alone: the rows it saved stay as
-  they are until they are written again. Run the code the line gives in admin/workbench.ipynb,
-  once its connection is filled in:
+  they are until they are written again. Once `convert` has made the table again, it prints the
+  code that writes its rows again. Run that in admin/workbench.ipynb. Fill in its connection
+  first:
   - If it is a Rebuilt table, one write makes it right, and any extra rows go with it.
   - If it is a History table, the code starts it afresh from the original's rows.
     [Load a table's past days](#load_a_history_tables_past_days) shows how to write the days

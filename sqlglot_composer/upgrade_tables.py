@@ -12,6 +12,7 @@ gets a box in the checklist. What it stops for, it says in one refusal, refuse_t
 from __future__ import annotations
 
 import ast
+import builtins
 import io
 import re
 import symtable
@@ -22,7 +23,9 @@ from typing import NamedTuple, NoReturn
 
 from . import project_files
 from .core.refusals import refuse
-from .sql_builder.core.shared import in_words, singular_or_plural, split_table_name
+from .sql_builder.core.shared import (
+    in_words, shortened, singular_or_plural, split_table_name,
+)
 from .notebooks import LOGIC, first_line, read_cells_if_readable
 from .project_shared import PLACEHOLDER
 from .table_files import function_called
@@ -138,6 +141,17 @@ class CannotCarry(Exception):  # noqa: N818 - it says what happened
         self.was_broken = was_broken
         self.table = table
         self.read_by: list[str] = []
+        self.made_of = [file]
+
+    def in_its_files(self, reference: str, notebook: str) -> CannotCarry:
+        """The same, of a table's text, which the Upgrade put together from its Table reference
+        and its notebook's logic, "" for a table with none: the files the user has."""
+        shown = f"{reference} and the # logic cell of {notebook}" if notebook else reference
+        found = CannotCarry(shown, self.problem, self.step, self.why,
+                            step_in_9=self.step_in_9, was_broken=self.was_broken,
+                            table=self.table)
+        found.made_of = [reference, notebook] if notebook else [reference]
+        return found
 
     def for_reader(self, file: str) -> CannotCarry:
         """The same, as found by reading `file`."""
@@ -149,7 +163,9 @@ class CannotCarry(Exception):  # noqa: N818 - it says what happened
 
     def problem_in(self, file: str) -> str:
         """What is wrong, as the checklist says it of `file`, which may only read this one."""
-        return self.problem if file == self.file else f"It reads {self.file}. {self.problem}"
+        if file in self.made_of:
+            return self.problem
+        return f"It reads {self.file}. {self.problem}"
 
     def problem_and_readers(self) -> str:
         """What is wrong, and each other file that reads this one."""
@@ -172,7 +188,8 @@ def refuse_to_carry(stops: list[CannotCarry]) -> NoReturn:
         [stop] = found.values()
         refuse(what=f"project.upgrade() cannot update {stop.file}. "
                f"{stop.problem_and_readers()}",
-               why=stop.why, fix=f"{stop.step}, then run the Upgrade again.", error=ValueError)
+               why=f"{stop.why} The Project is as it was before this call.",
+               fix=f"{stop.step}, then run the Upgrade again.", error=ValueError)
     problem_lines, step_lines = [], []
     for number, stop in enumerate(found.values(), 1):
         problem_lines.append(f"\n{number}. {stop.file}: {stop.problem_and_readers()}")
@@ -196,8 +213,15 @@ def _upgrade_tree(text: str, file: str) -> ast.Module:
     try:
         return ast.parse(text)
     except SyntaxError as error:
-        _stop_table_upgrade(file, f"Python stopped at line {error.lineno}. {error.msg}.",
-                            was_broken=True)
+        _stop_table_upgrade(file, f"Python stopped at {_quoted_line(text, error.lineno or 1)}. "
+                            f"{error.msg}.", was_broken=True)
+
+
+def _quoted_line(text: str, line: int) -> str:
+    """A line of code as the user wrote it, for a message about text the Upgrade put together:
+    its lines have other numbers in the user's files."""
+    code = text.split("\n")[line - 1].strip()
+    return f"`{shortened(code, 100)}`"
 
 
 def why_python_cant_read(path: Path) -> str | None:
@@ -316,8 +340,12 @@ def saved_table_not_for_python(file: str, name: str) -> CannotCarry:
     new_name, _ = project_files.view_to_make(name)
     stem = project_files.table_stem(new_name)
     hive = f"ALTER TABLE `{database}`.`{table}` RENAME TO {new_name};"
+    variable = split_table_name(new_name)[1]
     step = (f"Give your table a name Python can import: {hive} Then write that name in {file} "
-            f"and in the table's notebook, and name both files and the Table folder {stem}")
+            f"and in the table's notebook, and name both files and the Table folder {stem}. "
+            "Write the new name in each file named above that reads it too, in its import, as "
+            f"in `from references.{stem} import {variable}`, and in "
+            f'project.load("{new_name}"), and in admin/registry.csv')
     in_9 = (f"Give your table a name Python can import: {hive} "
             f"{_step_to_make_its_file(new_name)}")
     return CannotCarry(file, f"Python can't import a table named {name}.", step,
@@ -519,6 +547,17 @@ def _read_from_references(tree: ast.Module, module: str, root: Path) -> list[_Re
     return found
 
 
+def imports_from_reference(texts: list[str], module: str, root: Path, stem: str, name: str
+                           ) -> bool:
+    """Whether the code of `module`, a notebook's cells or a file's text, takes `name` from
+    references/<stem>.py, by an import of it or of the whole file."""
+    code = ast.Module(_trees_of(texts), [])
+    attributes = {node.attr for node in ast.walk(code) if isinstance(node, ast.Attribute)}
+    return any(read.stem == stem and (read.name == name or (
+        not read.name and name in attributes))
+        for read in _read_from_references(code, module, root))
+
+
 def reads_not_carried(tree: ast.Module, module: str, root: Path, references: References
                       ) -> list[tuple[int, CannotCarry]]:
     """Each thing the code of `module` reads that 9 has no place for, with its line: a table
@@ -566,17 +605,16 @@ def files_needed(starts: list[tuple[str, ast.Module]], root: Path) -> set[str]:
     pending = list(starts)
     while pending:
         module, tree = pending.pop()
-        for imported in _modules_read(list(ast.walk(tree)), module):
-            parts = imported.split(".")
-            for path in (root.joinpath(*parts[:-1], f"{parts[-1]}.py"),
-                         root.joinpath(*parts, "__init__.py")):
-                relative = path.relative_to(root).as_posix()
-                if (relative in needed or not path.is_file()
-                        or project_files.is_database_module(path)):
-                    continue
-                needed.add(relative)
-                if why_python_cant_read(path) is None:
-                    pending.append((imported, ast.parse(project_files.python_text(path))))
+        for imported in modules_read(list(ast.walk(tree)), module):
+            path = _project_file_of(imported, root)
+            if path is None or project_files.is_database_module(path):
+                continue
+            relative = path.relative_to(root).as_posix()
+            if relative in needed:
+                continue
+            needed.add(relative)
+            if why_python_cant_read(path) is None:
+                pending.append((imported, ast.parse(project_files.python_text(path))))
     return needed
 
 
@@ -719,13 +757,14 @@ def _other_definitions(text: str, *, later: bool) -> list[tuple[set[str], str | 
 def _needed_helpers(logic: str, before: list[str], after: list[str], file: str,
                     root: Path) -> str:
     """Follow the logic's reads back through other definitions, in notebook order. A name the
-    logic gives itself, by a star import too, never comes from another cell: 8.x ran the logic
-    cell alone."""
+    logic gives itself, by a star import too, never comes from another cell, and neither does
+    one of Python's own, such as sorted: 8.x ran the logic cell alone."""
     scope = symtable.symtable(logic, file, "exec")
     defined = {item.get_name() for item in scope.get_symbols()
                if item.is_assigned() or item.is_imported()}
     defined.update(_names_star_imported(ast.parse(logic), root))
-    needed = _globals_read(scope) - defined
+    given_already = defined | set(dir(builtins))
+    needed = _globals_read(scope) - given_already
     definitions = []
     available = set()
     for text in before:
@@ -750,7 +789,7 @@ def _needed_helpers(logic: str, before: list[str], after: list[str], file: str,
             chosen[number] = source
             carried.update(names)
             more.update(_globals_read(symtable.symtable(source, file, "exec")))
-        needed = more - defined
+        needed = more - given_already
     return "\n\n".join(chosen[number] for number in sorted(chosen))
 
 
@@ -782,12 +821,11 @@ def names_the_setup_cell_made(notebook: Path) -> set[str]:
     return names
 
 
-def notebook_logic(notebook: Path, root: Path) -> str:
-    """The logic and the definitions it takes from other cells, without running any of them.
-    Of two # logic cells the first is the table's, as in 8.x."""
+def logic_cell_text(notebook: Path, root: Path) -> str:
+    """A Table notebook's # logic cell as it stands, the one cell 8.x's project.load ran. Of two
+    the first is the table's."""
     file = notebook.relative_to(root).as_posix()
-    cells = _notebook_code(notebook)
-    logic = [text for text in cells if first_line(text) == LOGIC]
+    logic = [text for text in _notebook_code(notebook) if first_line(text) == LOGIC]
     if not logic:
         problem = "It has no code cell starting with # logic, so 8.x read no logic in it."
         if read_cells_if_readable(notebook) is None:
@@ -798,9 +836,17 @@ def notebook_logic(notebook: Path, root: Path) -> str:
     except (SyntaxError, ValueError) as error:
         _stop_table_upgrade(file, "8.x couldn't run its # logic cell. "
                             f"{_why_not_python(logic[0], error)}", was_broken=True)
-    index = cells.index(logic[0])
+    return logic[0]
+
+
+def notebook_logic(notebook: Path, root: Path) -> str:
+    """The logic and the definitions it takes from other cells, without running any of them."""
+    file = notebook.relative_to(root).as_posix()
+    logic = logic_cell_text(notebook, root)
+    cells = _notebook_code(notebook)
+    index = cells.index(logic)
     after = [text for text in cells[index + 1:] if first_line(text) != LOGIC]
-    code = _without_an_older_seed(logic[0], file)
+    code = _without_an_older_seed(logic, file)
     helpers = _needed_helpers(code, cells[:index], after, file, root)
     code = code.strip().removeprefix(LOGIC).lstrip("\n")
     code = code.removeprefix("# 2. The logic: imports, the rows it reads, and functions only\n")
@@ -925,16 +971,17 @@ def _check_module_uses(tree: ast.Module, local: str, file: str) -> None:
                                 "Give the import a different name with as.")
 
 
-def _check_database_reads(tree: ast.Module, local: str, file: str) -> None:
-    """Removing a Database import is safe only if every read names a table directly."""
+def _check_database_reads(tree: ast.Module, text: str, local: str, file: str) -> None:
+    """Removing a Database import is safe only if every read names a table directly. `text` is
+    the code `tree` was read from."""
     bases = {node.value for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     for node in ast.walk(tree):
         if node in bases or not isinstance(node, (ast.Name, ast.Attribute)):
             continue
         if ast.unparse(node) in (local, local.split(".")[0]):
-            _stop_table_upgrade(file, f"Line {node.lineno} uses the Database {local} without "
-                                "a table name. Give the table name after a dot. For a table "
-                                f"called jobs, write {local}.jobs.")
+            _stop_table_upgrade(file, f"{_quoted_line(text, node.lineno)} uses the Database "
+                                f"{local} without a table name. Give the table name after a "
+                                f"dot. For a table called jobs, write {local}.jobs.")
 
 
 def reserve_import_name(preferred: str, fallback: str, taken: set[str]) -> str:
@@ -946,12 +993,13 @@ def reserve_import_name(preferred: str, fallback: str, taken: set[str]) -> str:
     return alias
 
 
-def _rewrite_database_import(database: str, local: str, tree: ast.Module, names: dict[str, str],
-                             own: str, edits: dict[ast.stmt | ast.expr, str], taken: set[str],
+def _rewrite_database_import(database: str, local: str, tree: ast.Module, text: str,
+                             names: dict[str, str], own: str,
+                             edits: dict[ast.stmt | ast.expr, str], taken: set[str],
                              file: str) -> list[str]:
     """Replace a Database import and each use, as ops.jobs becomes jobs."""
     _check_module_uses(tree, local, file)
-    _check_database_reads(tree, local, file)
+    _check_database_reads(tree, text, local, file)
     imports = []
     given = {}
     for node in ast.walk(tree):
@@ -1004,19 +1052,34 @@ def _module_named(node: ast.ImportFrom, module: str) -> str:
     return ".".join([*package, node.module or ""]).rstrip(".")
 
 
+def _project_file_of(module: str, root: Path, beside: Path | None = None) -> Path | None:
+    """The Project's file a module is read from, or None for a library's: a folder's __init__.py
+    before a .py file of the same name, as Python reads them. A Scheduled run's file is looked
+    for in the Project's root, which 8.x's Setup cell puts first on the path, then `beside` it,
+    in its own folder."""
+    *folders, name = module.split(".")
+    for start in filter(None, (root, beside)):
+        for path in (start.joinpath(*folders, name, "__init__.py"),
+                     start.joinpath(*folders, f"{name}.py")):
+            if path.is_file():
+                return path
+    return None
+
+
 def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None,
-                within: tuple[str, ...] = (), *, every: bool = False) -> dict[str, str]:
+                within: tuple[str, ...] = (), *, every: bool = False,
+                beside: Path | None = None) -> dict[str, str]:
     """Each name `from <module> import *` gives, with the import that gives it alone, such as
     {"FIRST_DAY": "from building_blocks.dates import FIRST_DAY"}; with `every`, each name an
     import can take from it, its __all__ aside. The Project's own files are
-    read as text and never run, one in `rewritten`, by its path, as its new text. What another
-    module gives isn't known here, so it gives none."""
+    read as text and never run, one in `rewritten`, by its path, as its new text. `beside` is
+    the folder of the Scheduled run that imports it. What another module gives isn't known
+    here, so it gives none."""
     if module == TOOLBOX:
         return {name: f"from {TOOLBOX} import {name}"
                 for name in names_given_in_8(_version_of(root))}
-    path = root.joinpath(*module.split("."))
-    path = path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
-    if module in within or not path.is_file():
+    path = _project_file_of(module, root, beside)
+    if module in within or path is None:
         return {}
     text: str | bytes = path.read_bytes()
     text = (rewritten or {}).get(path.relative_to(root).as_posix(), text)
@@ -1028,7 +1091,8 @@ def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None
     exported = None
     for node in _statements_run_on_import(tree.body):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            given.update(_names_imported(node, module, root, rewritten, (*within, module)))
+            given.update(_names_imported(node, module, root, rewritten, (*within, module),
+                                         beside=beside))
             continue
         given.update({name: f"from {module} import {name}" for name in bound_names(node)})
         assignment = one_assignment(node)
@@ -1041,8 +1105,8 @@ def names_given(module: str, root: Path, rewritten: dict[str, str] | None = None
 
 
 def _names_imported(node: ast.Import | ast.ImportFrom, module: str, root: Path,
-                    rewritten: dict[str, str] | None = None, within: tuple[str, ...] = ()
-                    ) -> dict[str, str]:
+                    rewritten: dict[str, str] | None = None, within: tuple[str, ...] = (),
+                    *, beside: Path | None = None) -> dict[str, str]:
     """Each name an import in `module` gives, a star import's too, with the import that gives
     it alone."""
     given: dict[str, str] = {}
@@ -1050,7 +1114,8 @@ def _names_imported(node: ast.Import | ast.ImportFrom, module: str, root: Path,
         if isinstance(node, ast.Import):
             given[binding_name(alias)] = f"import {ast.unparse(alias)}"
         elif alias.name == "*":
-            given.update(names_given(_module_named(node, module), root, rewritten, within))
+            given.update(names_given(_module_named(node, module), root, rewritten, within,
+                                     beside=beside))
         else:
             given[binding_name(alias)] = (f"from {_module_named(node, module)} import "
                                           f"{ast.unparse(alias)}")
@@ -1117,9 +1182,10 @@ def with_tables_named(text: str, module: str, file: str, root: Path) -> str:
 
 
 class StarImport(NamedTuple):
-    """A `from sqlglot_composer import *` of code from 8.x, under names of yours that 9's gives
-    too, such as days_between: which text it is in, the import, each such name with the import
-    that gives yours, and each one the code above makes itself, with its line."""
+    """A `from sqlglot_composer import *` of code from 8.x, or a star import of a file that has
+    one, under names of yours that 9's gives too, such as days_between: which text it is in,
+    the import, each such name with the import that gives yours, and each one the code above
+    makes itself, with its line."""
 
     index: int
     node: ast.ImportFrom
@@ -1141,11 +1207,49 @@ def _trees_of(texts: list[str]) -> list[ast.Module]:
     return trees
 
 
-def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[StarImport]:
-    """Each star import of the Toolbox in one file's texts, a notebook's cells or its whole
-    text, that takes the place of a name of yours. 8.x's didn't give it, so yours was read. A
-    name the code imports again below it is yours still."""
-    added = set().union(*NAMES_ADDED.values()) - set(names_given_in_8(_version_of(root)))
+class _StarSource(NamedTuple):
+    """Where a star import gets names the Project's files don't make: TOOLBOX, or a library, and
+    the file of the Project that star-imports it, "" for the code being read."""
+
+    module: str
+    file: str
+
+
+def _star_sources(node: ast.ImportFrom, module: str, root: Path, beside: Path | None,
+                  within: tuple[str, ...] = (), file: str = "") -> list[_StarSource]:
+    """Each source a star import in `module` reaches, itself or through the star imports of the
+    Project's files, in the order Python reads them. A file with an __all__ hands on only the
+    names it lists."""
+    imported = _module_named(node, module)
+    path = _project_file_of(imported, root, beside)
+    if imported == TOOLBOX or path is None:
+        return [_StarSource(imported, file)]
+    if imported in within or why_python_cant_read(path) is not None:
+        return []
+    found = []
+    tree = ast.parse(project_files.python_text(path))
+    for each in _statements_run_on_import(tree.body):
+        assignment = one_assignment(each)
+        if assignment and assignment[0] == "__all__":
+            return []
+        if _is_star(each):
+            found += _star_sources(each, imported, root, beside, (*within, imported),
+                                   path.relative_to(root).as_posix())
+    return found
+
+
+def _names_new_since(root: Path) -> set[str]:
+    """The names 9's star import gives that the Toolbox this Project was written with didn't."""
+    return set().union(*NAMES_ADDED.values()) - set(names_given_in_8(_version_of(root)))
+
+
+def star_imports_over_yours(texts: list[str], module: str, root: Path,
+                            beside: Path | None = None) -> list[StarImport]:
+    """Each star import in one file's texts, a notebook's cells or its whole text, that brings
+    the Toolbox's names, itself or through a file of the Project, and takes the place of a name
+    of yours. 8.x's didn't give it, so yours was read. A name the code imports again below it
+    is yours still. `beside` is a Scheduled run's own folder."""
+    added = _names_new_since(root)
     trees = _trees_of(texts)
     read = set().union(*map(_names_loaded, trees))
     yours: dict[str, str] = {}
@@ -1153,15 +1257,19 @@ def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[S
     found: list[StarImport] = []
     for index, tree in enumerate(trees):
         for node in _statements_run_on_import(tree.body):
-            if isinstance(node, ast.ImportFrom) and _is_star(node) and node.module == TOOLBOX:
-                found.append(StarImport(index, node, yours.copy(), made.copy()))
-                continue
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 now_made = dict.fromkeys(bound_names(node) & added, node.lineno)
                 made.update(now_made)
                 yours = {name: line for name, line in yours.items() if name not in now_made}
                 continue
-            for name, line in _names_imported(node, module, root).items():
+            given = _names_imported(node, module, root, beside=beside)
+            sources = _star_sources(node, module, root, beside) if _is_star(node) else []
+            if any(source.module == TOOLBOX for source in sources):
+                # A name the file it imports makes is that file's, in 8.x and in 9.
+                found.append(StarImport(
+                    index, node, {name: yours[name] for name in yours.keys() - given.keys()},
+                    {name: made[name] for name in made.keys() - given.keys()}))
+            for name, line in given.items():
                 if name not in added or line.startswith(f"from {TOOLBOX}"):
                     continue
                 if _reads_references(line) and name not in read:
@@ -1174,11 +1282,12 @@ def star_imports_over_yours(texts: list[str], module: str, root: Path) -> list[S
     return [star for star in found if star.yours or star.made]
 
 
-def with_your_names_kept(texts: list[str], module: str, root: Path) -> list[str]:
+def with_your_names_kept(texts: list[str], module: str, root: Path,
+                         beside: Path | None = None) -> list[str]:
     """The texts of one file, with each name of yours that 9's star import gives too imported
     again under it, or beside it where other code comes before it on its line."""
     edits: dict[int, dict[ast.stmt | ast.expr | ast.alias, str]] = {}
-    for index, node, yours, _ in star_imports_over_yours(texts, module, root):
+    for index, node, yours, _ in star_imports_over_yours(texts, module, root, beside):
         line = texts[index].encode("utf-8").split(b"\n")[node.lineno - 1]
         joined = "; " if line[:node.col_offset].strip() else "\n" + " " * node.col_offset
         edits.setdefault(index, {})[node] = joined.join(
@@ -1190,23 +1299,58 @@ def with_your_names_kept(texts: list[str], module: str, root: Path) -> list[str]
 def _with_your_names_or_refused(text: str, module: str, file: str, root: Path) -> str:
     """A table's file or a Building block with your names kept. One the file makes itself is
     refused, as no import gives it back."""
-    for _, _, _, made in star_imports_over_yours([text], module, root):
+    for _, node, _, made in star_imports_over_yours([text], module, root):
         for name, line in made.items():
             _stop_table_upgrade(
-                file, f"Line {line} makes {name}, and from sqlglot_composer import * under it "
-                f"now gives a {name} of the Toolbox's own.",
+                file, f"{_quoted_line(text, line)} makes {name}, and {ast.unparse(node)} under "
+                f"it now gives a {name} of the Toolbox's own.",
                 why="The code below the import would read the Toolbox's in place of yours.",
-                fix=f"Rename {name} in {file}, everywhere it is used")
+                fix=f"Rename {name} there, everywhere it is used")
     return with_your_names_kept([text], module, root)[0]
 
 
-def marks_for_star_imports(texts: list[str], module: str, root: Path
-                           ) -> list[tuple[int, int, str]]:
+def _marks_for_unread_stars(trees: list[ast.Module], module: str, root: Path,
+                            beside: Path | None) -> list[tuple[int, int, str]]:
+    """The mark at the last star import that brings the Toolbox's names, where the code reads
+    one 8.x's never gave and nothing the Upgrade can read gives it: in 8.x it came from a
+    library's star import above."""
+    nodes = list(ast.walk(ast.Module(trees, [])))
+    given = {binding_name(node) for node in nodes}
+    unread: list[_StarSource] = []
+    above: list[_StarSource] = []
+    place = (0, 0)
+    for index, tree in enumerate(trees):
+        for node in filter(_is_star, _statements_run_on_import(tree.body)):
+            given.update(_names_imported(node, module, root, beside=beside))
+            for source in _star_sources(node, module, root, beside):
+                if source.module == TOOLBOX:
+                    above, place = unread.copy(), (index, node.lineno)
+                else:
+                    unread.append(source)
+    names = sorted((_names_new_since(root) & _names_loaded(ast.Module(trees, []))) - given)
+    if not names or not above:
+        return []
+    shown = []
+    for source in dict.fromkeys(above):
+        star_import = f"`from {source.module} import *`"
+        if source.file:
+            star_import += f" in {source.file}"
+        shown.append(star_import)
+    by_name = "import it by name"
+    if len(shown) == 1:
+        by_name = f"write `from {above[0].module} import {', '.join(names)}`"
+    return [(*place, f"In Toolbox 9 this import gives {in_words(names)} too, and 8.x's never "
+             f"did. This code reads it, so yours may come from {in_words(shown)}, above it, "
+             f"which the Upgrade couldn't read. To keep yours, {by_name} under this import.")]
+
+
+def marks_for_star_imports(texts: list[str], module: str, root: Path,
+                           beside: Path | None = None) -> list[tuple[int, int, str]]:
     """What only the user can mend after a star import of the Toolbox in one file, as (which
-    text, line, mark): each name of theirs it now takes the place of, and each read of a name
-    it no longer gives."""
+    text, line, mark): each name of theirs it now takes the place of, each that a library may
+    have given, and each read of a name it no longer gives."""
     marks = []
-    for index, node, yours, made in star_imports_over_yours(texts, module, root):
+    for index, node, yours, made in star_imports_over_yours(texts, module, root, beside):
         write = " and ".join(f"`{line}`" for line in sorted(yours.values()))
         for names, step in ((yours, f"write {write} under it"), (made, "rename yours")):
             if names:
@@ -1214,6 +1358,7 @@ def marks_for_star_imports(texts: list[str], module: str, root: Path
                               f"{in_words(sorted(names))} too, in place of yours. To keep "
                               f"yours, {step}."))
     trees = _trees_of(texts)
+    marks += _marks_for_unread_stars(trees, module, root, beside)
     nodes = list(ast.walk(ast.Module(trees, [])))
     if not any(_is_star(node) and node.module == TOOLBOX for node in nodes):
         return marks
@@ -1334,11 +1479,12 @@ def _rewrite_module_import(tree: ast.Module, alias: ast.alias, name: str, own: s
     return [f"import tables.{name} as {stem}"]
 
 
-def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str, root: Path,
-                               taken: set[str], own: str = ""
-                               ) -> dict[ast.stmt | ast.expr, str]:
-    """Edits for Table reference imports in a Building block or a table's code. An import of a
-    file of yours in references/ stays, as the file does."""
+def rewrite_reference_imports(tree: ast.Module, text: str, names: dict[str, str], file: str,
+                              root: Path, taken: set[str], own: str = ""
+                              ) -> dict[ast.stmt | ast.expr, str]:
+    """Edits for Table reference imports in a Building block or a table's code, `text`, which
+    `tree` was read from. An import of a file of yours in references/ stays, as the file
+    does."""
     edits: dict[ast.stmt | ast.expr, str] = {}
     # In a function or a try, an import may be all there is.
     nothing = dict.fromkeys(ast.walk(tree), "pass") | dict.fromkeys(tree.body, "")
@@ -1358,7 +1504,7 @@ def rewrite_reference_imports(tree: ast.Module, names: dict[str, str], file: str
                     lines.append(_import_of(node, [alias]))
                 else:
                     lines += _rewrite_database_import(stem, alias.asname or alias.name, tree,
-                                                      names, own, edits, taken, file)
+                                                      text, names, own, edits, taken, file)
         else:
             continue
         edits[node] = ("\n" + " " * node.col_offset).join(lines) or nothing[node]
@@ -1674,7 +1820,7 @@ def table_text(reference: str, logic: str, name: str, names: dict[str, str],
     text = _current_comments(text, name)
     tree = reference_tree(text, name, root, names, reads=names_read(text, name))
     taken = names_in_use(tree)
-    edits = rewrite_reference_imports(tree, names, name, root, taken, own=name)
+    edits = rewrite_reference_imports(tree, text, names, name, root, taken, own=name)
     text = rewritten_loads(edited_python(text, edits), names)
     edits = _table_edits(_upgrade_tree(text, name), text, bool(logic), taken, name, keeps_seed)
     written = _imports_first(edited_python(text, edits), name)
@@ -1695,13 +1841,14 @@ def block_text(text: str, names: dict[str, str], relative: str, root: Path, *,
     reads = None if hands_on else names_read(text, relative)
     tree = reference_tree(text, relative, root, names, reads=reads)
     taken = names_in_use(tree)
-    written = edited_python(text, rewrite_reference_imports(tree, names, relative, root, taken))
+    edits = rewrite_reference_imports(tree, text, names, relative, root, taken)
+    written = edited_python(text, edits)
     written = _with_your_names_or_refused(written, module, relative, root)
     _upgrade_tree(written, relative)
     return written
 
 
-def _modules_read(nodes: list[ast.AST], module: str) -> list[str]:
+def modules_read(nodes: list[ast.AST], module: str) -> list[str]:
     """Each module that code of `module` may load. Both from building_blocks.x import f and
     from building_blocks import x load x."""
     imports = []
@@ -1739,7 +1886,7 @@ def loop_of_imports(planned: dict[str, str]) -> list[str]:
                 continue
             visited.add(module)
             if module not in imports:
-                imports[module] = _modules_read(_upgrade_tree(files[module], module).body,
+                imports[module] = modules_read(_upgrade_tree(files[module], module).body,
                                                 module)
             for dependency in imports[module]:
                 if dependency == table:
@@ -1749,18 +1896,28 @@ def loop_of_imports(planned: dict[str, str]) -> list[str]:
     return []
 
 
-def stop_of_a_loop(path: list[str]) -> CannotCarry:
-    """What stops a table whose imports lead back to it, as loop_of_imports gives them."""
-    table = path[0]
-    chain = " imports ".join([*path, table])
-    problem = (f"The imports form a loop. {chain}. Move one of these imports inside the "
-               "function that uses it.")
+def stop_of_a_loop(path: list[str], files: list[str]) -> CannotCarry:
+    """What stops a table whose imports lead back to it, as loop_of_imports gives them. `files`
+    are the user's own, one for each module of the path: the file whose import goes on to the
+    next, and the last one's back to the table."""
+    imported = [shown_in_a_loop(module) for module in [*path[1:], path[0]]]
+    links = [f"{file} imports {name}" for file, name in zip(files, imported, strict=True)]
+    step = "Move one of these imports inside the function that uses it"
     if path[-1].startswith("building_blocks."):
-        block = f"{path[-1].replace('.', '/')}.py"
-        name = table.removeprefix("tables.")
-        problem += (f" If no function in {block} reads {name}, take its import out of {block}, "
-                    "and write it in the # logic cell of each table that reads it.")
-    return CannotCarry(table, problem, "Check the named file and its imports")
+        block, name = files[-1], shown_in_a_loop(path[0])
+        step += (f". If no function in {block} reads {name}, take its import out of {block} "
+                 "instead, and write it in the # logic cell of each table that reads it")
+    return CannotCarry(
+        files[0], f"The imports form a loop. {in_words(links)}.", step,
+        "In Toolbox 9 a table's file holds its columns and its logic, so what imports the "
+        "table runs its logic's imports too, and Python can't finish a loop of them.")
+
+
+def shown_in_a_loop(module: str) -> str:
+    """A module as the user knows it: a table's name, or a file's path."""
+    if module.startswith("tables."):
+        return module.removeprefix("tables.")
+    return f"{module.replace('.', '/')}.py"
 
 
 class ProjectImports:
@@ -1983,8 +2140,10 @@ def marks_for_the_setup_cells_names(text: str, from_the_setup_cell: set[str]
     marks = []
     for node in tree.body:
         marks += [(node.lineno, f"The setup cell of the old notebook made {name}, and a "
-                   "table's file opens no connection as it is imported. Give this function "
-                   f"{name} as an argument, or take it out.")
+                   "table's file opens no connection as it is imported. In this function, "
+                   "write `from warehouse import query` and call query(...) in place of "
+                   f"{name}. Don't add an argument to create(), write() or preview(): the "
+                   "Toolbox calls them with none.")
                   for name in sorted(_names_loaded(node) & left_out)]
     return marks
 

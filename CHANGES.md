@@ -12,9 +12,12 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 ### To update from 8.10, 8.11, 8.12 or 8.13
 
 - **Save your Project first**: commit it, or copy its folder.
+- If a scheduler runs your Scheduled runs or a table's `.hql`, pause it before you delete the old
+  folder. Start it again only when each box is ticked, each run has run once by hand, and the
+  upgraded Project is committed. A run fails without the folder, and a box can name a line that
+  stops one.
 - **Delete the old `sqlglot_composer` folder, copy in 9.0's**, as the README's Update says, and
-  **restart your notebook's kernel**. If a scheduler runs your Scheduled runs, pause it until
-  `project.upgrade()` has run: they fail in between.
+  **restart your notebook's kernel**.
 - **Run `project.upgrade()` once**, in a new notebook in the Project's folder:
 
   ```python
@@ -26,9 +29,10 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 
   It runs each step from your version to 9.0. A Project older than 8.10 goes to 8.10 first, with
   Toolbox 8.10.
-- **Read `admin/upgrade_9.0.md`**: what it did, and a box for each change left to you. Outside
-  `scheduled_runs/` the line is marked `# UPGRADE 9.0:` too, and `project.check()` lists the marks
-  left.
+- **Read each checklist it names, oldest first; from 8.10 there are four, the last
+  `admin/upgrade_9.0.md`.** Each says what its step did, and has a box for each change left to
+  you. Outside `scheduled_runs/` the line is marked too, such as `# UPGRADE 9.0:`, and
+  `project.check()` lists the marks left.
 - **Tables an older `convert` got wrong are named there too.** Through 8.13, `convert` turned some
   scripts into a `write()` that did something else: it added rows where the script replaces them, put a
   value in another column, kept Partitions the script empties, read the original table for good, or
@@ -37,8 +41,10 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   couldn't check. Hive fills columns by position, so a table whose script has no CREATE TABLE waits
   for their order: one line names all of these, and `project.check(query)`, with your query, sends
   DESCRIBE for each and settles it, with nothing for you to run or compare. Making a table again mends its
-  code alone: the rows it saved stay as they are until they are written again. Each line gives the
-  code for that too. A Rebuilt table is right after its next `write()`, any extra rows gone with it.
+  code alone: the rows it saved stay as they are until they are written again. Once `convert` has
+  made the table again, it prints the code that writes its rows again. Run that in
+  `admin/workbench.ipynb`. A Rebuilt table is right after its next `write()`, any extra rows gone
+  with it.
   A History table is started afresh from the original's rows. `project.check()` repeats the line
   until the table is made again and the Project's log holds what puts its rows right: any write of
   a Rebuilt table, but for a History table the copy of the original the line gives, as a daily

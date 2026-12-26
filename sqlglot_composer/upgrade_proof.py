@@ -2,11 +2,13 @@
 
 The Upgrade makes one file of a table's Table reference and its # logic cell, and rewrites the
 imports of both. Before it changes anything, given_before runs the old files as 8.x ran them,
-the reference and the logic each on its own, and keeps what each table gives as text: the Hive
-of its create(), session_settings() and write(), and the value of each name. Once the new files
-are written, given_after imports each as a new process would, and what_changed compares the two.
-Hive that differs, or a name whose value does, stops the Upgrade, whatever fault of the
-Upgrade's caused it.
+the reference and the logic cell each on its own and as it stands, never as the Upgrade has
+rewritten it. It keeps what each table gives as text: the Hive of its create(),
+session_settings() and write(), and the value of each name. Once the new files are written,
+given_after imports each as a new process would, and what_changed compares the two. Hive that
+differs, or a name whose value does, stops the Upgrade, whatever fault of the Upgrade's caused
+it. Where a table reads one whose logic asks the warehouse as it is imported, that one's columns
+alone stand in for its file, as its Table reference did in 8.x.
 
 What moves of itself is held still: a Run value gives a stand-in, and today() one day. A value
 that still moves, such as the time now, is found by building the old files a second time.
@@ -16,6 +18,7 @@ Nothing is sent: the Project's warehouse.py is closed while its files run.
 from __future__ import annotations
 
 import ast
+import builtins
 import contextlib
 import datetime
 import decimal
@@ -25,13 +28,13 @@ import itertools
 import os
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path, PurePath
 from types import ModuleType
 from typing import NamedTuple, NoReturn
 
-from . import project_files, table_logic, upgrade_tables
-from .core import kinds
+from . import project_files, table_logic, upgrade_tables, upgrades
+from .core import kinds, tables as core_tables
 from .core.conditions import Condition, as_of
 from .core.refusals import refuse
 from .core.run_values import stand_ins
@@ -42,7 +45,7 @@ from .running import (
     with_hivevar_values,
 )
 from .sql_builder.core.shared import (
-    in_words, items_of, possessive, shortened, split_table_name,
+    in_words, items_of, possessive, shortened, singular_or_plural, split_table_name,
 )
 
 # The functions of a table whose Hive the two are compared by.
@@ -50,29 +53,44 @@ FUNCTIONS = ("create", "session_settings", "write")
 # What two builds give the same text for: any other value is only checked to be there.
 _PLAIN = (str, bytes, bool, int, float, decimal.Decimal, datetime.date, datetime.time,
           datetime.timedelta, PurePath, type(None), Column, Condition)
+# What Python gives code that neither makes nor imports a name, such as sorted.
+_PYTHONS_OWN = {name: value for name, value in vars(builtins).items()
+                if not name.startswith("_")}
 # How much of a line, and how many changes, a refusal shows.
 _LONGEST_SHOWN = 200
 _MOST_SHOWN = 5
 
 
+class _ReferenceValue(NamedTuple):
+    """The value a Table reference gave a name in 8.x, as text or None, where the table's logic
+    gave the name another, and the files that import it from the reference."""
+
+    text: str | None
+    read_by: list[str]
+
+
 class TableGiven(NamedTuple):
     """What one table gives: the Hive of each of FUNCTIONS it has, or the error that stopped
     it; the value of each name, as text, or None where it can't be compared; the names its code
-    reads; and the error that stopped its files, if one did."""
+    reads; the error that stopped its files, if one did; and, by its name, each value of its
+    Table reference that its logic changes and another file imports."""
 
     hive: dict[str, str | BaseException]
     values: dict[str, str | None]
     reads: set[str]
     stopped: BaseException | None = None
+    values_the_logic_changes: dict[str, _ReferenceValue] = {}
 
 
 class Change(NamedTuple):
     """One thing a table, or a Building block by its path, gives otherwise in its new file:
-    which of them, which function or name, and what to say of it."""
+    which of them, which function or name, what to say of it, and the step that mends it, with
+    no full stop, where it has one of its own."""
 
     table: str
     part: str
     said: str
+    step: str = ""
 
 
 class TablesChanged(Exception):  # noqa: N818 - it says what happened
@@ -108,7 +126,8 @@ def as_a_new_process(root: Path) -> Iterator[None]:
     sys.path.insert(0, str(root))
     sys.modules["warehouse"] = _closed_warehouse(root)
     try:
-        with load_limits_switched_off():
+        # Nor has it seen a table, such as one an Upgrade that stopped built, take its folder.
+        with load_limits_switched_off(), _with_names(core_tables, {"_FOLDERS": {}}):
             yield
     finally:
         os.chdir(folder_before)
@@ -289,55 +308,124 @@ def _given_by_block(root: Path, block: str) -> TableGiven:
 
 def _values_given(module: str, held: dict[str, object], root: Path) -> dict[str, str | None]:
     """The value of each name another file may import from a Table reference or a Building
-    block, where it can be compared. A table or a Toolbox name it hands on is another file's."""
+    block, None where it can't be compared. A table or a Toolbox name it hands on is another
+    file's."""
     handed_on = (f"from {__package__}", "from references", "from tables", "import references")
     values: dict[str, str | None] = {}
     for name, line in upgrade_tables.names_given(module, root).items():
-        text = value_text(held[name]) if name in held else None
         # 9 has no Seed, and writes each Script tag of TAGS on a line of its own.
-        if text is not None and name not in ("SEED", "TAGS") and (
+        if name in held and name not in ("SEED", "TAGS") and (
                 line == f"from {module} import {name}" or not line.startswith(handed_on)):
-            values[name] = text
+            values[name] = value_text(held[name])
     return values
 
 
 def _given_in_8(root: Path, stem: str, name: str) -> TableGiven:
     """What one table's old files give, its values under the names its new file will hold."""
-    module = f"references.{stem}"
+    module, table = f"references.{stem}", split_table_name(name)[1]
     notebook = root / project_files.table_notebook(stem)
     logic: dict[str, object] = {}
     source = ""
     try:
         table_logic.run_logic(root, f"import {module}", "upgrade")
-        reference = dict(vars(sys.modules[module]))
+        reference = vars(sys.modules[module])
+        # Another file may import what the reference holds. The logic reads its own names.
+        in_reference = _values_given(module, reference, root)
+        in_reference[table] = value_text(reference[table])
         if notebook.is_file():
             source = _logic_or_nothing(notebook, root)
             logic = table_logic.run_logic(root, source, f"{project_files.LOGIC_OF}{name}")
     # Whatever stops the table's files, it stopped them before this Upgrade.
     except (Exception, SystemExit) as error:  # noqa: BLE001
         return TableGiven({}, {}, set(), error)
-    # Another file may import what the reference holds. The logic reads its own names.
-    values = _values_given(module, reference, root)
-    values[split_table_name(name)[1]] = value_text(reference[split_table_name(name)[1]])
     reads = upgrade_tables.names_read(source, name) - {"TAGS"} if source else set()
-    values.update({each: value_text(logic[each]) for each in reads if each in logic})
-    return TableGiven(_hive_given(logic), values, reads)
+    in_scope = _PYTHONS_OWN | logic
+    in_logic = {each: value_text(in_scope[each]) for each in reads if each in in_scope}
+    changed_by_the_logic = {}
+    for each in sorted(in_reference.keys() & in_logic.keys()):
+        if in_reference[each] != in_logic[each]:
+            read_by = _files_that_import(root, stem, each)
+            if read_by:
+                changed_by_the_logic[each] = _ReferenceValue(in_reference[each], read_by)
+    return TableGiven(_hive_given(logic), in_reference | in_logic, reads,
+                      values_the_logic_changes=changed_by_the_logic)
+
+
+def _files_that_import(root: Path, stem: str, name: str) -> list[str]:
+    """Each file that imports `name` from references/<stem>.py, but for the tables' notebooks: a
+    table's own values say what it reads."""
+    found = []
+    for path in upgrades.files_in_use(root):
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith("tables/") or relative == project_files.REFERENCE.shown(stem):
+            continue
+        texts = [text for _, kind, text in upgrades.texts_of(path) if kind == "code"]
+        if upgrade_tables.imports_from_reference(texts, upgrades.module_of(relative), root,
+                                                 stem, name):
+            found.append(relative)
+    return found
 
 
 def _logic_or_nothing(notebook: Path, root: Path) -> str:
-    """A Table notebook's logic, or nothing for one 8.x couldn't run either: only its Table
-    reference is carried then, so only that is compared."""
+    """A Table notebook's logic cell, as 8.x's project.load ran it, or nothing for one 8.x
+    couldn't run either: only its Table reference is carried then, so only that is compared."""
     try:
-        return upgrade_tables.notebook_logic(notebook, root)
+        return upgrade_tables.logic_cell_text(notebook, root)
     except upgrade_tables.CannotCarry as stop:
         if stop.was_broken:
             return ""
         raise
 
 
-def given_after(root: Path, name: str, day: datetime.date, before: TableGiven) -> TableGiven:
+def given_after(root: Path, name: str, day: datetime.date, before: TableGiven,
+                columns_alone: dict[str, str]) -> TableGiven:
+    """What a table's new file gives, or a Building block's by its path, with the names whose
+    values its old files gave. One that stops only as a table it reads asks the closed
+    warehouse as it is imported, where its old files read only that table's reference, is built
+    again with `columns_alone` in the place of each such table's file: its text without its
+    logic, by its name."""
+    after = _given_by_new_file(root, name, day, before)
+    if before.stopped is not None or not columns_alone or not uses_the_warehouse(after.stopped):
+        return after
+    with _files_holding(root, columns_alone):
+        again = _given_by_new_file(root, name, day, before)
+    if uses_the_warehouse(again.stopped) or _needs_the_logic_of(columns_alone, again.stopped):
+        return after
+    # A function that asked the warehouse in 8.x too may call the logic that isn't there.
+    hive = {function: given for function, given in again.hive.items()
+            if not uses_the_warehouse(before.hive.get(function))}
+    return again._replace(hive=hive)
+
+
+@contextlib.contextmanager
+def _files_holding(root: Path, texts: dict[str, str]) -> Iterator[None]:
+    """Have each of these tables' files hold its text while the block runs, then its own
+    again."""
+    from . import project
+
+    own = {name: (root / project.table_file_path(name)).read_bytes() for name in texts}
+    try:
+        for name, text in texts.items():
+            (root / project.table_file_path(name)).write_bytes(text.encode("utf-8"))
+        yield
+    finally:
+        for name, content in own.items():
+            (root / project.table_file_path(name)).write_bytes(content)
+
+
+def _needs_the_logic_of(tables: Iterable[str], error: BaseException | None) -> bool:
+    """Whether an error is a name of one of these tables' logic that isn't in its file."""
+    if isinstance(error, ImportError):
+        missing_from = error.name
+    else:
+        missing_from = getattr(getattr(error, "obj", None), "__name__", None)
+    return missing_from in [f"tables.{name}" for name in tables]
+
+
+def _given_by_new_file(root: Path, name: str, day: datetime.date,
+                       before: TableGiven) -> TableGiven:
     """What a table's new file gives, or a Building block's by its path, imported as a new
-    process imports it, with the names whose values its old files gave."""
+    process imports it."""
     from . import project
 
     with as_a_new_process(root), _held_still(day):
@@ -349,7 +437,9 @@ def given_after(root: Path, name: str, day: datetime.date, before: TableGiven) -
             names = vars(sys.modules[f"tables.{name}"])
         except (Exception, SystemExit) as error:  # noqa: BLE001 - the driver says it
             return TableGiven({}, {}, set(), error)
-        values = {each: value_text(names[each]) for each in before.values if each in names}
+        in_scope = _PYTHONS_OWN | names
+        values = {each: value_text(in_scope[each]) for each in before.values
+                  if each in in_scope}
         reads = upgrade_tables.names_read(file.read_text(encoding="utf-8-sig"), file.name)
         return TableGiven(_hive_given(names), values, reads)
 
@@ -459,17 +549,60 @@ def what_changed(name: str, before: TableGiven, after: TableGiven) -> list[Chang
             before_line, after_line = _lines_apart(old, new)
             said = f"{shown} gave `{before_line}`, and now gives `{after_line}`"
         changes.append(Change(name, function, said))
+    return (changes + _changed_values(name, before, after)
+            + _changes_for_other_files(name, before, after))
+
+
+def _changed_values(name: str, before: TableGiven, after: TableGiven) -> list[Change]:
+    """Each name of the old files that is gone, or whose value is another one now. A value with
+    no text on either side, as an imported module's, can't be told apart, so it isn't here."""
+    changes = []
     for each, old in sorted(before.values.items()):
-        if each in after.values:
-            new = after.values[each]
-            if None not in (old, new) and old != new:
-                before_line, after_line = _lines_apart(old, new)
-                changes.append(Change(name, each, f"in {name}, {each} was `{before_line}` "
-                                      f"and is now `{after_line}`"))
-        elif each in after.reads - set(upgrade_tables.NAMES_TAKEN_OUT) or (
-                each not in before.reads):
-            changes.append(Change(name, each, f"in {name}, {each} is gone"))
+        if each not in after.values:
+            if each in after.reads - set(upgrade_tables.NAMES_TAKEN_OUT) or (
+                    each not in before.reads):
+                changes.append(Change(name, each, f"in {name}, {each} is gone"))
+        elif old != after.values[each]:
+            was, now = _values_apart(old, after.values[each])
+            step = ""
+            if each in _PYTHONS_OWN and old == value_text(_PYTHONS_OWN[each]):
+                step = (f"Give your own {each} another name wherever it is used, since the "
+                        f"logic of {name} reads Python's {each}")
+            changes.append(Change(
+                name, each, f"in {name}, {each} was {was} and is now {now}", step))
     return changes
+
+
+def _changes_for_other_files(name: str, before: TableGiven, after: TableGiven) -> list[Change]:
+    """Each value that other files import from the table's reference and that is now the one its
+    logic made of it, as both are in one file."""
+    stem = project_files.table_stem(name)
+    changes = []
+    for each, (text, read_by) in before.values_the_logic_changes.items():
+        if each not in after.values or after.values[each] == text:
+            continue
+        was, now = _values_apart(text, after.values[each])
+        said = (f"{each} was {was} for {in_words(read_by)}, which "
+                f"{singular_or_plural(len(read_by), 'imports', 'import')} it from "
+                f"{project_files.REFERENCE.shown(stem)}, and is now {now}, as the logic of "
+                f"{name} changes it")
+        step = (f"Rename {each} in the # logic cell of {project_files.table_notebook(stem)}, "
+                f"everywhere it is used there: for an import, write `import {each} as "
+                f"LOGIC_{each}`")
+        if text is not None and text.startswith(("[", "{", "a set of ")):
+            step += (f", and below it `LOGIC_{each} = LOGIC_{each}.copy()`, so the logic "
+                     "changes a copy alone")
+        changes.append(Change(name, each, said, step))
+    return changes
+
+
+def _values_apart(old: str | None, new: str | None) -> tuple[str, str]:
+    """What a name's value was and what it is now, each the first line they differ in."""
+    lines = _lines_apart(old or "", new or "")
+    not_compared = "a value the Upgrade can't compare"
+    was, now = [not_compared if text is None else f"`{line}`"
+                for text, line in zip((old, new), lines, strict=True)]
+    return was, now
 
 
 def is_the_upgrades(old: BaseException | None, new: object) -> bool:
@@ -509,9 +642,10 @@ def error_line(error: BaseException) -> str:
     return f"{type(error).__name__}: {one_line_message(error).rstrip('.')}"
 
 
-def uses_the_warehouse(error: BaseException | None) -> bool:
-    """Whether an error, or the one it came from, is the closed warehouse refusing."""
-    while error is not None:
+def uses_the_warehouse(error: str | BaseException | None) -> bool:
+    """Whether what a file or a function gave is an error, and it, or the one it came from, is
+    the closed warehouse refusing."""
+    while isinstance(error, BaseException):
         traceback = error.__traceback__
         while traceback is not None:
             if traceback.tb_frame.f_code is refuse_upgrade_send.__code__:
@@ -519,6 +653,11 @@ def uses_the_warehouse(error: BaseException | None) -> bool:
             traceback = traceback.tb_next
         error = error.__cause__ or error.__context__
     return False
+
+
+def call_that_prints_hive(name: str) -> str:
+    """The call that shows a table's Hive, for a cell of admin/workbench.ipynb."""
+    return f'print(project.table("{name}").hive())'
 
 
 def lines_not_compared(name: str, before: TableGiven, after: TableGiven,
@@ -531,11 +670,11 @@ def lines_not_compared(name: str, before: TableGiven, after: TableGiven,
     for function in FUNCTIONS:
         old, new = before.hive.get(function), after.hive.get(function)
         shown = f"{possessive(name)} {function}()"
-        look = f'Read its Hive once: print(project.table("{name}").hive()).'
+        look = f"Read its Hive once: {call_that_prints_hive(name)}."
         if (name, function) in moving:
             lines.append(f"{shown} wasn't compared with what it gave before, since it changes "
                          f"by itself, as the time of day does. {look}")
-        elif uses_the_warehouse(old if isinstance(old, BaseException) else None):
+        elif uses_the_warehouse(old):
             lines.append(f"{shown} wasn't compared with what it gave before, since building it "
                          f"uses the warehouse, which an Upgrade keeps closed. {look}")
         elif isinstance(old, BaseException) and is_the_upgrades(old, new):
@@ -555,9 +694,10 @@ def moving_parts(changes: list[Change], first: dict[str, TableGiven],
     next, by their table and name."""
     moving = set()
     for change in changes:
-        parts = [given[change.table].hive | given[change.table].values
-                 for given in (first, again)]
-        if parts[0].get(change.part) != parts[1].get(change.part):
+        old, new = first[change.table], again[change.table]
+        if any(one.get(change.part) != other.get(change.part) for one, other in (
+                (old.hive, new.hive), (old.values, new.values),
+                (old.values_the_logic_changes, new.values_the_logic_changes))):
             moving.add((change.table, change.part))
     return moving
 
@@ -571,21 +711,27 @@ def refuse_changes(changed: TablesChanged, moving: set[tuple[str, str]], root: P
     said = [change.said for change in changes[:_MOST_SHOWN]]
     if len(changes) > _MOST_SHOWN:
         said.append(f"and {len(changes) - _MOST_SHOWN} more")
+    own_steps = dict.fromkeys(change.step for change in changes if change.step)
+    steps = [f"{step}." for step in own_steps]
+    # A change with no step of its own: a name the merge gave another meaning.
+    tables = dict.fromkeys(change.table for change in changes if not change.step)
     files: list[str] = []
-    for name in dict.fromkeys(change.table for change in changes):
+    for name in tables:
         files += changed.made_from[name]
-    step = ""
+    if files:
+        steps.append(f"Look in {in_words(files)} for a name above that is given twice, such "
+                     "as by a constant and an import, or by two star imports. Leave only the "
+                     "last, the one it stands for now.")
     if any("__file__" in project_files.file_text(root / file) for file in files):
-        step = (" A value worked out from __file__ changes as its file moves to tables/: work "
-                "it out in a file in building_blocks/, which stays where it is, and import it.")
+        steps.append("A value worked out from __file__ changes as its file moves to tables/: "
+                     "work it out in a file in building_blocks/, which stays where it is, and "
+                     "import it.")
     refuse(
         what="project.upgrade() stopped, since your code would give something else in Toolbox "
         f"9 than it gives now: {'; '.join(said)}.",
         why="The Upgrade builds each table from its old files and from its new one, and "
         "compares the two, so no table starts to write other rows. The Project is as it was "
         "before this call.",
-        fix=f"Look in {in_words(files)} for a name above that is given twice, such as by a "
-        "constant and an import, or by two star imports. Leave only the last, the one it "
-        f"stands for now, and run project.upgrade() again.{step} If there is none, copy your "
-        "earlier sqlglot_composer folder back in: the Project still runs on it.",
+        fix=f"{' '.join(steps)} Then run project.upgrade() again. If that doesn't mend it, "
+        "copy your earlier sqlglot_composer folder back in: the Project still runs on it.",
         error=ValueError)

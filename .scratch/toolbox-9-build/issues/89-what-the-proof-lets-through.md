@@ -1,7 +1,7 @@
 # What the Upgrade's proof lets through, and what its words get wrong
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 84, 85, 86, 87
 Size: L
 
@@ -187,3 +187,71 @@ worked_examples/how_to/28_upgrade_your_project_to_a_new_toolbox_version.py:43 an
 - `CHANGES.md`, `docs/clean-branch-readme.md`, `worked_examples/how_to/28_upgrade_your_project_to_a_new_toolbox_version.py`
 
 ## Comments
+
+- **Tests (2026-12-25).** 29 in the new `tests/test_upgrade_lets_no_change_through.py` and 10 at the end of `tests/test_docs_on_9.py`, all failing on the code before. The seam is the small Project in 8.10's layout of
+  `test_upgrade_keeps_each_tables_hive.py`, upgraded with `Project.upgrade()`, then read by its tables' Hive, a Scheduled run's names once its cells have run, its boxes and its refusals. Each step a refusal here prints is
+  done as printed, then the Project upgrades; those steps were tried on the code before and work. The faults put in on purpose go in at `upgrade_tables.notebook_logic`, which the proof's old side must no longer read, and at
+  `upgrade_tables.table_text`. For the builders: the Project of fault 3 is mended by fault 2's fix, so it is held to 8.10's Hive, and a fault of the Upgrade's own is what must stop. A reader whose `write()` calls
+  `project.load("mart.job_day").rows()` must not be refused once the columns alone stand in: 8.10's `write()` asked the warehouse too. A run's Setup puts the Project's folder first on Python's path, before the run's own,
+  so where both hold a file of one name the root's is read, against "the run's own folder first" above; no test pins that order.
+- **Implement (2026-12-25).** The seven fixes as Settled, with 4 more tests in `tests/test_upgrade_lets_no_change_through.py` for what the ticket left open; its tests and `tests/test_docs_on_9.py` pass but for the snapshot
+  errors at teardown, and the eight frozen Example projects upgrade with the same words and files as before. No nearby test and no whole suite was run. Choices: a name of Python's own that the logic reads is compared too, so a `min = 5`
+  only `totals()` reads stops the Upgrade, with the step to rename yours. The proof forgets each Saved table's folder with each build, as a new process does: without that, the second Upgrade in one kernel, after fault 5's step, found
+  the old name still holding the folder. A table whose # logic cell stops as it is imported at a name another cell makes now counts as one 8.x couldn't load: the Upgrade says it wasn't compared, and a run that imports it gets no box,
+  as its new file holds the name. A table whose old files stopped at the closed warehouse is the one its columns stand in for. The step for a reference's list or dict the logic changes has it change a copy. A library's star import
+  inside a Building block is named with that block's file. A run's own folder is looked in before the root, as Settled says, though its Setup puts the root first. `docs/main/how_to.html` was written again by `tools/how_to_page.py`.
+- **Review fixes (2026-12-25).** The five Standards findings are fixed: `shared` is `values_the_logic_changes`, both loop functions use `shown_in_a_loop`, `files_needed` finds a file with `_project_file_of`, the nested f-string is
+  an `if`, and `uses_the_warehouse` takes `str | BaseException | None`. `_project_file_of` now reads `helper.py` beside a folder `helper/` with no `__init__.py`, as Python does; a test holds it. Added for the Spec: a fault put into the
+  star imports' rewrite, in a table's logic and in a Building block, stops the Upgrade. `tests/test_upgrade_lets_no_change_through.py` and `tests/test_upgrade_stops_only_for_what_is_needed.py` pass but for the snapshot errors at teardown.
+  - **Open, for the coordinator: which file a Scheduled run reads where its own folder and the root both hold one of a name.** Left as Settled, the run's own first, but that is wrong for a run with 8.x's Setup, which puts the root first.
+    Tried with a `helper.py` in each and `from helper import *` above the Toolbox's star. With your `days_between` in the root's, the run read it in 8.10 and reads the Toolbox's now, a day more, with no box. With it in the run's own, the
+    Upgrade adds `from helper import days_between`, and the run stops with ImportError. With the root looked in first, neither happens. The change is `(root, beside)` for `(beside, root)` in `_project_file_of`, and its docstring.
+  - Declined: the README's words for starting the scheduler again. Settled fix 7 gives them as they stand, so "in the same words" in Done when holds for the pause in all three pages, and for starting again in CHANGES.md and how-to 28.
+  - Declined: taking out the compare of Python's own names (`_PYTHONS_OWN`). Without it, `min = 5` in a Table reference, read only by `totals()`, upgrades with "the same Hive" and `totals()` then stops with TypeError: fix 1's fault by another way.
+
+## Answer
+
+All seven faults are fixed as Settled. The ticket stays open for one decision, on fault 2: which file a
+Scheduled run reads where its own folder and the Project's root both hold one of a name.
+
+1. The proof's old side runs the `# logic` cell as it stands, never the Upgrade's text. No name of
+   Python's own is copied in from another cell, and one the logic reads is compared too.
+2. A star import of a Project file that brings the Toolbox's names counts as the Toolbox's star, so your
+   import is added again under it, in a table, a Building block and a Scheduled run. Where a library's star
+   may give the name, a box names that import.
+3. A table that reads one whose logic asks the warehouse as it is imported is compared, with that one's
+   columns alone in its place. If it needs that one's logic, the line says to read its Hive once.
+4. A value that can be compared on one side alone counts as a change. So does a Table reference's value
+   that its table's logic changes, where a Scheduled run or another file imports it.
+5. The step for a table whose name Python can't import covers the files that read it and
+   `admin/registry.csv`.
+6. A refusal of a table's code names its two old files and quotes the line, a loop names the old files,
+   and a refusal for one file says the Project is as it was. The mark on `write()` asks for no argument.
+7. `CHANGES.md`, the README template and how-to 28 say when to pause the scheduler and when to start it
+   again, name each checklist, and say that `convert` prints the code that writes the rows.
+
+**Done when:**
+
+- A test that failed first for each fault: holds.
+- A fault put in on purpose stops the Upgrade: holds for faults 1 to 4, in a table and in a Building block.
+  Faults 5 to 7 are words. No proof covers a Scheduled run's own imports, so only tests hold those.
+- Each printed step done in a test, then an Upgrade: holds.
+- The scheduler's words the same in all three pages: holds for the pause. For starting again, the README's
+  differ from the other two's, as Settled fix 7 gives them. It waits on the coordinator taking that as met.
+
+**What remains:**
+
+- **The decision on fault 2.** As built, the run's own folder is looked in first, as Settled says, but 8.x's
+  Setup cell puts the root first. With a `helper.py` in both, a run can read a day more with no box, or stop
+  with ImportError. With the root looked in first, neither happened when tried. The change is one line of
+  `_project_file_of` in `upgrade_tables.py`, and its docstring; no test pins the order yet.
+- **Not run on this branch: the whole suite,** at the pin or at the newest sqlglot. It runs once, after this
+  wave is merged, and writes the snapshots. On sqlglot 30.23.0, `tests/repo`, `tests/test_docs_on_9.py`,
+  `tests/test_upgrades.py` and the four `tests/test_upgrade_*.py` files run beside them have no failure;
+  261 of their tests end in a snapshot error alone, for texts `tests/snapshot/known.txt` doesn't hold yet.
+- **Not run: the beginner reader.** The refusals, the mark, the README's Update steps and how-to 28 are what
+  a beginner would see.
+- Coordinator, 2026-12-25: a Scheduled run's module is looked for in the Project's root first, then
+  beside the run, as 8.x's Setup cell puts the root first on the path; the other order was the
+  coordinator's mistake. Pinned by `test_a_run_reads_the_projects_own_file_before_one_beside_it`. The
+  README's words for starting the scheduler again mean what the other two pages say, and stay.
