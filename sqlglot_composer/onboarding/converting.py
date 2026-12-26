@@ -34,8 +34,9 @@ from ..core.describe import Description
 from ..sql_builder.core.engine import sort_array_class
 from ..sql_builder.core.hive_types import (
     NUMBER_RANKS, aggregate_type, calculated_type, common_type, hive_type_name, is_ordered,
-    is_text_or_day, longest_text, stack_cuts, type_beside_a_typed_decimal,
-    type_of_a_typed_decimal, type_with_its_sizes,
+    is_text_or_day, longest_text, stack_cuts, rounded_type,
+    type_of_a_typed_decimal, type_of_a_typed_whole, type_with_its_sizes, type_worked_out,
+    whole_part_type,
 )
 from ..core.script_tags import (
     TAG,
@@ -4683,10 +4684,6 @@ class _HiveTyper:
         """The type of a value picked from several, as a CASE picks one."""
         picked = _values_picked_from(value)
         types = [self.type_of(each, scope) for each in picked]
-        decimals = [kind for kind in types if (kind or "").startswith("decimal")]
-        for each, kind in zip(picked, types, strict=True):
-            if decimals and self._may_be_a_typed_fraction(each, kind, scope, decimals[0]):
-                return None
         if isinstance(value, (exp.Greatest, exp.Least)):
             # Hive compares numbers and text, and numbers and days, by rules of their own.
             words = {(kind or "").partition("(")[0] for kind in types}
@@ -4698,19 +4695,14 @@ class _HiveTyper:
         """The type of a +, -, *, / or %."""
         sides = [value.this, value.expression]
         left, right = [self.type_of(each, scope) for each in sides]
-        if (self._may_be_a_typed_fraction(sides[0], left, scope, right)
-                or self._may_be_a_typed_fraction(sides[1], right, scope, left)):
-            return None
-        symbol = _CALCULATIONS[type(value)]
-        if any(map(_is_a_number_typed_with_a_point, sides)):
-            kind = type_beside_a_typed_decimal(symbol, left, right)
-        else:
-            kind = calculated_type(symbol, left, right)
+        kinds = [left, right]
+        if any((kind or "").startswith("decimal") for kind in kinds):
+            # Hive counts the digits of a whole number typed in, not those of its type.
+            kinds = [_whole_number_typed(side) or kind
+                     for side, kind in zip(sides, kinds, strict=True)]
+        kind = type_worked_out(_CALCULATIONS[type(value)], *kinds)
         if isinstance(value, exp.Mod) and (kind or "").startswith("decimal"):
             return None  # Its digits follow a rule of their own.
-        # Hive counts the digits of a whole number typed in, not those of its type.
-        if (kind or "").startswith("decimal") and any(map(_is_a_whole_number_typed, sides)):
-            return None
         return kind
 
     def _type_of_a_function(self, value: exp.Expression, scope: Scope) -> str | None:
@@ -4728,18 +4720,6 @@ class _HiveTyper:
         if isinstance(value, tuple(_AGGREGATES)):
             return aggregate_type(type(value).__name__, kind)
         return _type_of_one_number(value, kind)
-
-    def _may_be_a_typed_fraction(self, side: exp.Expression, kind: str | None, scope: Scope,
-                                 beside: str | None) -> bool:
-        """Whether a side of a calculation, or one of the values a CASE picks from, of type
-        `kind`, is told as a double beside a decimal, and may be worked out from a fraction
-        typed in, which Hive reads as a decimal. A table's own column and a CAST are doubles."""
-        side = side.unnest()
-        if (not (beside or "").startswith("decimal") or isinstance(side, exp.Cast)
-                or kind != "double"):
-            return False
-        return not (isinstance(side, exp.Column)
-                    and isinstance(scope.sources.get(side.table), exp.Table))
 
     def longest_text(self, value: exp.Expression, scope: Scope) -> int | None:
         """How many letters the longest text a value of the SELECT `scope` is of can have, as a
@@ -4819,11 +4799,16 @@ def letters_kept(cast: exp.Cast) -> int:
 
 def _type_of_one_number(value: exp.Expression, read: str) -> str | None:
     """The type of a number of type `read` rounded, or with its sign changed. Hive reads a text
-    as a double, and FLOOR and CEIL give a bigint. None for a decimal rounded, which gets
-    digits of its own."""
+    as a double, and FLOOR and CEIL give a bigint, but a decimal for one. None for a decimal
+    rounded to digits no number typed in gives."""
     kind = calculated_type("+", read, read)
     if (kind or "").startswith("decimal"):
-        return read if isinstance(value, (exp.Neg, exp.Abs)) else None
+        if isinstance(value, (exp.Neg, exp.Abs)):
+            return read
+        if isinstance(value, (exp.Ceil, exp.Floor)):
+            return whole_part_type(read)
+        places = value.args.get("decimals") or exp.Literal.number(0)
+        return rounded_type(read, places.to_py()) if places.is_int else None
     if isinstance(value, (exp.Ceil, exp.Floor)) and kind is not None:
         return "bigint"
     if isinstance(value, exp.Abs) and kind in ("tinyint", "smallint"):
@@ -4846,15 +4831,14 @@ def _type_alone(value: exp.Expression) -> str | None:
     return _TYPES_WHATEVER_READ.get(type(value)) or _type_sqlglot_tells(value)
 
 
-def _is_a_number_typed_with_a_point(side: exp.Expression) -> bool:
-    """is_typed_decimal of a side of a calculation, in brackets or with a sign as it is."""
+def _whole_number_typed(side: exp.Expression) -> str | None:
+    """The decimal Hive takes a whole number typed in for, beside one; None for any other side
+    of a calculation."""
     side = side.unnest()
-    return is_typed_decimal(side.this.unnest() if isinstance(side, exp.Neg) else side)
-
-
-def _is_a_whole_number_typed(side: exp.Expression) -> bool:
-    side = side.unnest()
-    return isinstance(side, exp.Literal) and side.is_int
+    number = side.this.unnest() if isinstance(side, exp.Neg) else side
+    if not isinstance(number, exp.Literal) or not number.is_int:
+        return None
+    return type_of_a_typed_whole(number.this)
 
 
 def _type_of_a_whole_number(number: int) -> str | None:

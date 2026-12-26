@@ -353,4 +353,7 @@ found is fixed, each with a test or a table frozen by 8.10:
   itself go on, with a line that warns.
 - A table's file that waits for threads that load tables no longer hangs. `remove()` lets two tables that
   only load each other go. A line added beside connect(...) in a prod notebook is an edit again.
+- **Fewer types to ask for.** `ROUND(SUM(amount) * 1.07, 2)` had a type before the day's fixes and asked for
+  one after them. The typer has Hive 3.1.3's rules for a decimal beside a whole number, a `/`, ROUND, FLOOR and
+  CEIL now. Of 48 everyday formulas, 3 ask for a type, where 21 did.
 

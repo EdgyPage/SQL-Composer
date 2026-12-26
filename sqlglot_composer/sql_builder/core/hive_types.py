@@ -106,16 +106,38 @@ def calculated_type(symbol: str, left: str | None, right: str | None) -> str | N
     return wider
 
 
-def type_beside_a_typed_decimal(symbol: str, left: str | None, right: str | None) -> str | None:
-    """calculated_type, where one side is a number typed into the Hive with a point, whose
-    decimal type is known by its digits: beside a whole number that isn't typed, such as a
-    column's, Hive makes a decimal of its type's digits (GenericUDFBaseNumeric), and a / of the
-    two is worked out too."""
+def type_worked_out(symbol: str, left: str | None, right: str | None) -> str | None:
+    """calculated_type, and where that leaves a decimal to ask for, the one Hive 3.1.3 works
+    out: beside a decimal a whole number is a decimal of its digits, and a / of decimals has its
+    own rule (_calculated_decimal). A whole number typed into the Hive has the digits typed, not
+    its type's: give it as type_of_a_typed_whole does."""
     first, second = hive_type_name(left), hive_type_name(right)
     kind = calculated_type(symbol, first, second)
-    if kind is None and {_type_group(first), _type_group(second)} == {"number"}:
+    if kind is None and _type_group(first) == _type_group(second) == "number":
         return _calculated_decimal(symbol, first, second)
     return kind
+
+
+def type_of_a_typed_whole(number: str) -> str:
+    """A whole number typed into the Hive as the decimal Hive 3.1.3 takes it for beside one,
+    such as decimal(2,0) for 12."""
+    return f"decimal({len(number.lstrip('0')) or 1},0)"
+
+
+def rounded_type(read: str, places: int) -> str:
+    """The decimal Hive 3.1.3 gives a decimal, `read`, rounded to so many fraction digits
+    (GenericUDFRound): one more whole digit where it drops any."""
+    whole, fraction = _decimal_digits(read)
+    kept = min(max(places, 0), _MOST_DIGITS)
+    whole += places < fraction
+    return f"decimal({min(whole + kept, _MOST_DIGITS)},{kept})"
+
+
+def whole_part_type(read: str) -> str:
+    """The decimal Hive 3.1.3 gives the FLOOR or the CEIL of a decimal, `read`
+    (GenericUDFFloorCeilBase): its whole digits and one more."""
+    whole, _ = _decimal_digits(read)
+    return f"decimal({min(whole + 1, _MOST_DIGITS)},0)"
 
 
 def aggregate_type(kind: str, read: str | None) -> str | None:

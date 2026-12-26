@@ -356,17 +356,13 @@ def test_each_script_converted_today_gives_its_rows_or_says_so(project: Path, na
 
 @pytest.mark.parametrize(("name", "kinds"), [
     ("stacked_types", {"share": "double"}), ("year_whole", {"y": "int"}),
-    ("cents", {"gross": None, "most": None})])
-def test_a_type_is_hives_or_asked_for(project: Path, name: str,
-                                      kinds: dict[str, str | None]) -> None:
+    ("cents", {"gross": "decimal(23,2)", "most": "decimal(12,2)"})])
+def test_a_type_is_hives(project: Path, name: str, kinds: dict[str, str]) -> None:
     """With nothing to DESCRIBE, as for a table the script makes itself."""
     convert(_case(name), described=False)
     code = code_of(project, f"team_x.{name}")
     for column, kind in kinds.items():
-        if kind is None:
-            assert re.search(rf'"{column}": COLUMN_\d+_TYPE or "string"', code), code
-        else:
-            assert f'"{column}": "{kind}"' in code
+        assert f'"{column}": "{kind}"' in code
 
 
 def test_an_unchecked_write_of_several_days_sends_what_strict_mode_needs(project: Path) -> None:

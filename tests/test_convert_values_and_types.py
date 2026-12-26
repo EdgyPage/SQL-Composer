@@ -155,9 +155,9 @@ READS_OF_Q = {
 
 @pytest.mark.parametrize("name", READS_OF_Q)
 def test_no_read_of_a_type_not_told_tells_one(project: Path, name: str) -> None:
-    """A quotient of two decimals, whose type convert asks for."""
+    """What is left of a decimal, whose type convert asks for."""
     convert(one_file("", (
-        "CREATE TABLE stage.s AS SELECT id, price / rate AS q FROM sales.prices;\n"
+        "CREATE TABLE stage.s AS SELECT id, price % rate AS q FROM sales.prices;\n"
         f"CREATE TABLE mart.t AS {READS_OF_Q[name]};")))
     assert _types_in(project, "stage.s")["q"] is None
     assert _types_in(project, "mart.t") == {"id": "bigint", "made": None}
@@ -267,7 +267,7 @@ def test_inserts_one_write_stacks_cast_a_value_the_stacks_type_would_cut(
 
 @pytest.mark.parametrize(("other", "its_type"), [
     ("0.0125", "decimal(12,4)"), ("CAST(o.amount AS DECIMAL(10,2))", "decimal(10,2)"),
-    ("9999999999", "decimal(10,2)"), ("1 - 0.075", None)])
+    ("9999999999", "decimal(10,2)"), ("1 - 0.075", "decimal(11,3)"), ("o.amount % 0.5", None)])
 def test_a_stacks_column_has_the_type_hive_gives_its_branches(
         project: Path, other: str, its_type: str | None) -> None:
     convert(one_file("", (

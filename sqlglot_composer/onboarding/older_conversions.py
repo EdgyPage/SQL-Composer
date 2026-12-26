@@ -1548,6 +1548,10 @@ def _holds_numbers(kind: str, numbers: tuple[str, ...]) -> bool:
                for value in values)
 
 
+def _fraction_digits(decimal: str) -> int:
+    return int(re.findall(r"\d+", type_with_its_sizes(decimal))[1])
+
+
 def _holds(kind: str, value: str) -> bool:
     """Whether a column of type `kind` holds each value of type `value` as it is."""
     return (is_type_change_allowed(value, kind)
@@ -1609,8 +1613,14 @@ class _ColumnTypes(NamedTuple):
         return bool(self.typed) or self.is_taken_for_a_double()
 
     def is_open(self) -> bool:
-        """Whether the script leaves open what type a number typed with a point gives it."""
-        return self.is_from_typed and (not self.saved or _word_of(self.here) in FLOATS)
+        """Whether the script alone can't say that the file's type is wrong, where a number
+        typed with a point is part of the value: only the original tells how many whole digits
+        Hive gave it. A fraction the file has too few digits for is cut whatever that is."""
+        if not self.is_from_typed:
+            return False
+        return (not self.saved or _word_of(self.here) in FLOATS
+                or _word_of(self.here) == _word_of(self.saved) == "decimal"
+                and _fraction_digits(self.here) >= _fraction_digits(self.saved))
 
     def differ(self, *, rows_matched: bool) -> bool:
         """Whether the two tables may hold other values, where the original's type is told."""

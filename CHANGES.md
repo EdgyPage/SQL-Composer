@@ -63,9 +63,9 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
     a decimal of more than 15 digits, rounded;
   - a column a `CREATE TABLE ... AS` works out from decimals you typed, such as `CASE region WHEN 'N'
     THEN 0.015 ...`, saved as a double, so a table that multiplied by it was a cent off. It has Hive's
-    own decimal now, such as `decimal(3,3)`, worked out from the digits you typed. So does a column
-    such as `minutes / 60.0`, whose type a Decision asked for beside a decimal. For a table made
-    earlier, `project.check(query)` asks your warehouse and names it only if it is wrong;
+    own decimal now, such as `decimal(3,3)`, worked out from the digits you typed. So does what is
+    made with a decimal, such as `price / 2` and `ROUND(price * 1.07, 2)`, whose type a Decision asked
+    for. For a table made earlier, `project.check(query)` asks your warehouse and names it only if it is wrong;
   - several INSERTs into one table, which one `write()` stacks with UNION ALL. Hive gives a column of
     a UNION ALL one type, so a count beside a rate such as `0.0125` was NULL. Each value is cast to the
     table's own type now, as its INSERT did;
