@@ -99,8 +99,7 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   table, its files go to `admin/removed/`, with a box that says how to have it in 9.0.
 - **A Database's folder is in small letters**, and so is each import of it: a table you typed as
   `OPS.jobs` is `tables/ops/jobs.py`, beside `ops`'s others. The name in `Table("OPS.jobs", ...)`
-  stays as you wrote it, and so does your Hive. Two spellings of one Database stopped the Upgrade on
-  Windows.
+  stays as you wrote it, and so does your Hive.
 - **A file of yours kept beside an old Table notebook** gets a box that names what still reads it:
   leave it there, or change that line too.
 - **The Project's folder now takes the module name `tables`**, which is PyTables' own too. If PyTables
@@ -121,8 +120,6 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   the copy of a Building block as a new one, and `project.check()` no longer lists an `#
   UPGRADE` mark that is left only in a copy. If your Lineage state already has a row for a copy,
   the next recording marks it removed, once.
-- **A converted table that reads its own rows now upgrades.** The Upgrade stopped at the line convert
-  wrote for it, such as `orders = mart_dev.orders`, saying the name had two meanings.
 - **What the Upgrade does**: it moves each table into its one file, its Hive unchanged, and
   writes the two notebooks. What 9.0 has no use for goes to `admin/removed/`, in
   a folder named for the Upgrade: nothing is deleted. It sends nothing to the warehouse. If a
@@ -130,8 +127,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
 - **The Upgrade proves that each table gives the Hive it gave.** It builds each table's `create()`,
   `session_settings()` and `write()` twice, from its old files and from its new one. If one line
   differs, it stops, names the table, shows the line as it was and as it would be, and puts your
-  files back. It names each table it couldn't compare, such as one whose `write()` asks the
-  warehouse or holds the time now.
+  files back. Each table it couldn't compare, such as one whose `write()` asks the warehouse or
+  holds the time now, gets a box: read its Hive once, with the call the box gives.
 - **Code written in a hurry gives what it gave**: an import below a constant of the same name, a
   trial cell above `# logic`, tables a Building block hands on to each table that imports it, your
   own `days_between` beside the one 9.0 adds, Windows line ends in a cell. A `seed()` an older
@@ -139,7 +136,8 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   a table's file: the function that used it gets a mark.
 - **Your Scheduled runs run as they are**, at the same paths. `project.load(...)`,
   `project.build_run(...)`, `project.run_tables(...)` and the other calls they make work as before,
-  in a helper or a script of yours too, or in a Building block. The Upgrade changes only a run's
+  in a helper or a script of yours too, in a Building block, or in a function of a table's logic.
+  The Upgrade changes only a run's
   imports from `references/`, as that folder is gone, and adds one line where 9.0's `from
   sqlglot_composer import *` gives a name the run imports above it, such as your own
   `days_between`: your import again, below it. A cell it can't read, or a line that names a file
@@ -150,12 +148,12 @@ logic, its `statement(...)`, `SELECT(...)` and `WHERE(...)`, stays as you wrote 
   yet, each call of `project` in a run stops and names `project.upgrade()`.
   `project.run_tables(execute=execute)` stops where it finds no table to write.
 - **To add the loop to a run made before 8.13, follow how-to 31**, "A run made before 8.13". Your own
-  `project.build_run(...)` line goes inside the loop, with its `run_values=` and `leave_out=`. The loop
+  `project.build_run(...)` line goes inside the loop, with its `leave_out=`, and its `run_values=`
+  given the loop's day where they held one fixed day. The loop
   moves only the Toolbox's `today()`: the checklist names each table's file and Building block that
   calls `datetime.date.today()` or `datetime.now()`, to change first.
-- **An action on a folder that isn't a Project's writes nothing there.** `Project(".")` in a notebook
-  in `admin/` made a second log in `admin/admin/`, and from then on a notebook a scheduler runs in
-  `admin/` found no table. Each action that writes a file now stops, and names `Project("..")`.
+- **An action on a folder that isn't a Project's writes nothing there.** After `Project(".")` in a
+  notebook in `admin/`, each action that writes a file stops, and names `Project("..")`.
 - **`project.check()` says so where `admin/project_version.txt` gives no version**, in a Project 8.x
   wrote. It said that there was nothing to do.
 - **A line of your `.gitignore`, such as `*.xlsx`, leaves no file of the Toolbox out of a commit.**

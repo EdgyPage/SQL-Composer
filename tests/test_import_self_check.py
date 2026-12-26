@@ -98,8 +98,9 @@ def test_a_missing_refusals_file_still_says_what_is_missing(tmp_path: Path) -> N
         why=f"Every file of {PRODUCT} {VERSION} is needed: a missing .py file would make a "
         "part of it fail later, far from the cause.",
         fix=f"Delete the {FOLDER} folder, then copy the whole folder in again from the "
-        f"{VERSION} download. If this is a clone, a line of your .gitignore may leave it out: "
-        f"git add -f {FOLDER}/core/refusals.py",
+        f"{VERSION} download. If this is a clone, a line of your .gitignore may have left it "
+        "out of the commit. In the Project you committed from, run this, commit and push, "
+        f"then pull here: git add -f {FOLDER}/core/refusals.py",
     ) + "\n")
 
 

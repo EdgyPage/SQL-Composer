@@ -2143,8 +2143,9 @@ def _say_what_runs_do(upgrade: Upgrade, plan: _TablesFor9) -> None:
     if not any((upgrade.root / SCHEDULED_RUN.folder).rglob("*.ipynb")):
         return
     upgrade.about_runs = [
-        "They run as they are. `from sqlglot_composer import project` still gives "
-        "project.load, project.build_run and the other calls they make. The Upgrade changed "
+        "They run as they are, but for each line a box below names. `from sqlglot_composer "
+        "import project` still gives project.load, project.build_run and the other calls they "
+        "make. The Upgrade changed "
         "only their imports from references/, as that folder is gone. Where a run imports a "
         "name of yours that `from sqlglot_composer import *` below it now gives too, such as "
         "run_log, the Upgrade added a line that imports yours again.",

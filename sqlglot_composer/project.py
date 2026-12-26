@@ -649,9 +649,7 @@ class Project:
         converted_lines = self._without_those_being_changed(converted_lines,
                                                             unbuilt_and_loop_lines)
         # Whatever stops a table's file, the other tables are still checked.
-        import_lines = [f"{table_file_path(name)} doesn't import, so nothing in it was "
-                        f"checked: {type(error).__name__}: {one_line_message(error)}. Fix "
-                        "the file, then check again."
+        import_lines = [_not_imported_line(name, error)
                         for name, error in files.not_imported.items()]
         version_line = other_version_line(self.root)
         if version_line is not None:
@@ -1706,6 +1704,18 @@ def is_its_hive(hql: Path, table: Table | None) -> bool:
         except Exception:  # noqa: BLE001
             return False
     return text == hql.read_text(encoding="utf-8")
+
+
+def _not_imported_line(name: str, error: Exception) -> str:
+    """What check() says of a table whose file doesn't import. One that asks the warehouse as
+    it is imported, before connect(...), needs no change: `warehouse.py` says so first."""
+    said = one_line_message(error).rstrip(".")
+    fix = "Fix the file, then check again."
+    if said.startswith("No connection"):
+        fix = ("It asks the warehouse as it is imported, so the file needs no change: call "
+               "connect(...), as admin/workbench.ipynb does, then check again.")
+    return (f"{table_file_path(name)} doesn't import, so nothing in it was checked: "
+            f"{type(error).__name__}: {said}. {fix}")
 
 
 def _pasted_toolbox_lines(folder: Path) -> list[str]:

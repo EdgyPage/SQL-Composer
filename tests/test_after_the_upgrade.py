@@ -20,6 +20,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import how_to_page
+import notebook_runner
 import pytest
 import test_promote
 import test_upgrades
@@ -587,13 +588,29 @@ def test_promote_names_the_write_alone_in_a_run_that_leaves_the_dev_table_out_to
 
 
 def test_promote_says_a_run_that_takes_the_dev_tables_reference_still_reads_it(
-        project: Path) -> None:
+        project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     line = f'run_minutes = project.table_reference("{DEV_NAME}")'
     test_promote._scheduled_run(project, "daily", READS, line)
     printed = promote(project)
     assert f"{RUN} still reads {DEV_NAME}" in printed
     assert "still writes" not in printed
-    assert line.replace(DEV_NAME, PROD_NAME) in printed
+    # The line it prints, run in the run as printed, gives the prod table's columns.
+    [to_write] = [each.strip() for each in printed.splitlines()
+                  if f'table_reference("{PROD_NAME}")' in each]
+    its_import = READS.splitlines()[0]
+    test_promote._scheduled_run(project, "weekly", its_import, to_write, (
+        "from sqlglot_composer import FROM, SELECT, statement, to_hive\n"
+        "print(to_hive(statement(SELECT(run_minutes.dt),\n"
+        "                        FROM(run_minutes, reads_all_partitions=True))))"))
+    run = project / "scheduled_runs/weekly/weekly.ipynb"
+    names: dict[str, object] = {"__name__": "__main__"}
+    shown = io.StringIO()
+    monkeypatch.chdir(run.parent)
+    with project_on_the_path(project, test_upgrades.PROJECT_MODULES), (
+            contextlib.redirect_stdout(shown)):
+        for cell in notebook_runner.code_cells(run):
+            notebook_runner.run_cell(cell, names)
+    assert f"FROM {PROD_NAME} AS run_minutes" in shown.getvalue()
 
 
 # --- A new source column ----------------------------------------------------------------------

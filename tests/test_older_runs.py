@@ -1196,6 +1196,21 @@ def test_the_step_for_a_run_that_finds_its_tables_writes_them_as_printed(
         "mart.by_hand", "mart.daily", "mart.totals"]
 
 
+def test_the_step_for_a_run_that_sends_each_hql_by_a_pattern_leaves_the_others_script_out(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write(old, "tables/mart__daily/mart__daily.hql", "INSERT INTO mart.daily SELECT 1\n")
+    _write(old, "tables/mart__daily/conversion/statement.hql", "INSERT INTO fin.daily SELECT 1")
+    send_them = "for path in found:\n    execute(path.read_text(encoding='utf-8'))\n"
+    run = _add_run(old, "all", f'{SETUP}root = pathlib.Path("../..")\n', (
+        f'found = (root / "tables").glob("mart__*/*.hql")\n{send_them}'))
+    [box] = _boxes_of_runs(_upgrade(old))
+
+    step = re.search(r"\[path for path in .+\]", box)
+    assert step is not None, box
+    notebooks.write_cell_text(run, 2, f"found = {step[0]}\n{send_them}")
+    assert _sent_by(run, old, monkeypatch) == ["INSERT INTO mart.daily SELECT 1"]
+
+
 @pytest.mark.parametrize("cell", [
     'print("Wrote our tables.")', 'open("../../data/tables.csv")', '["ops__", "a__b"]',
     'query("SELECT name FROM sys.tables")', "%%sql\nSELECT * FROM sys.tables",
@@ -1375,11 +1390,39 @@ def test_a_cell_that_sets_the_logics_day_writes_that_day_as_its_box_says(
 
     [write_import] = re.findall(r"`(from tables[^`]+)`", box)
     [file_import] = re.findall(r"`(import [^`]+)`", box)
-    [(in_the_file, in_the_cell)] = re.findall(r"`(\S+) = \.\.\.` in place of `(\S+) =", box)
-    assert in_the_cell == "DAY"
+    assert "keep your line `DAY = ...`" in box
+    [below] = re.findall(r"under it add `(logic\.\w+ = \w+)`", box)
     run = _add_run(old, "daily", SETUP, f"{write_import}\n{file_import}\n"
-                   f'{in_the_file} = "2026-09-20"\nrun_execute(write(), execute)')
+                   f'DAY = "2026-09-20"\n{below}\nrun_execute(write(), execute)')
     assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.daily", "2026-09-20")]
+
+
+def test_a_cell_that_gives_its_own_day_to_a_function_keeps_that_day_as_its_box_says(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The box imported the file's DAY too, so the cell wrote the day the file has.
+    _add_cell(old, "mart.daily", 'DAY = "2026-09-20"\nrun_execute(write_days(DAY), execute)')
+    [box] = _boxes_of_table_notebooks(_upgrade(old))
+    imports = re.findall(r"`((?:from tables|import)[^`]+)`", box)
+    assert "from tables.mart.daily import write_days" in imports
+    [below] = re.findall(r"under it add `(logic\.\w+ = \w+)`", box)
+    run = _add_run(old, "daily", SETUP, "\n".join([
+        *imports, 'DAY = "2026-09-20"', below, "run_execute(write_days(DAY), execute)"]))
+    assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.daily", "2026-09-20")]
+
+
+def test_a_cell_gets_the_import_of_what_the_logic_took_from_a_building_block(
+        old: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write(old, "building_blocks/days.py", 'def last_week() -> str:\n    return "2026-09-17"\n')
+    notebook = old / "tables/mart__daily/mart__daily.ipynb"
+    logic = notebooks.read_cells(notebook)[0][1]
+    notebooks.write_cell_text(notebook, 1, logic.replace(
+        "import os\n", "import os\nfrom building_blocks.days import last_week\n"))
+    cell = "run_execute(write_days(last_week()), execute)"
+    _add_cell(old, "mart.daily", cell)
+    [box] = _boxes_of_table_notebooks(_upgrade(old))
+    needed = "\n".join(re.findall(r"`(from tables[^`]+)`", box))
+    run = _add_run(old, "daily", SETUP, f"{needed}\n{cell}")
+    assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.daily", "2026-09-17")]
 
 
 def test_one_box_lists_every_table_notebook_that_sends_and_no_other(old: Path) -> None:
@@ -1664,6 +1707,30 @@ def test_a_load_in_a_run_that_another_file_connects_gets_no_box(
     assert _writes(_sent_by(run, old, monkeypatch)) == [("mart.reader", "2026-09-24")]
 
 
+@pytest.mark.parametrize("reads", ["raw.orders", "mart.daily"],
+                         ids=["reads_another_table", "reads_the_table_it_loads"])
+def test_a_table_that_loads_another_in_a_function_has_its_day_afresh_at_each_write(
+        old: Path, monkeypatch: pytest.MonkeyPatch, reads: str) -> None:
+    # 8.10 ran the other table's logic at each load. The import once written there gave each
+    # write the first one's day.
+    imports = "import os\nfrom sqlglot_composer import project\n"
+    the_day = 'project.load("mart.daily").the_day()'
+    logics = {
+        "mart__daily": logic_of("mart.daily", "raw.orders", A_DAY)
+        + "\n\ndef the_day() -> str:\n    return DAY\n",
+        "mart__totals": logic_of("mart.totals", reads, '""').replace("import os\n", imports)
+        .replace("*rows(DAY)", f"*rows({the_day})", 1)}
+    for stem, logic in logics.items():
+        notebooks.write_notebook(old / f"tables/{stem}/{stem}.ipynb", [("code", logic)])
+    run = _add_run(old, "counts", SETUP, 'totals = project.load("mart.totals")',
+                   LOOP.format("run_execute(totals.write(), execute)"))
+    before = [("mart.totals", "2026-09-20"), ("mart.totals", "2026-09-21")]
+
+    _upgrade(old)
+
+    assert _writes(_sent_by(run, old, monkeypatch)) == before
+
+
 # --- The loop, added by hand to a run made before 8.13 (ticket 93) ----------------------------
 
 LOOP_HOW_TO = "A run made before 8.13"
@@ -1853,7 +1920,7 @@ def test_a_table_that_reads_a_file_by_the_folder_it_runs_in_is_not_said_to_be_br
                        'run_execute(project.load("mart.totals").write(), execute)')
     checklist = _upgrade(old)
 
-    [said] = [line for line in checklist.splitlines() if line.startswith("- mart.totals ")]
+    [said] = [box for box in _boxes(checklist) if box.startswith("mart.totals ")]
     assert "day.txt" in said
     assert "didn't work" not in said
     assert "yours to fix" not in said
@@ -1900,6 +1967,8 @@ def test_an_h5_file_is_saved_by_a_script_without_the_project_on_its_path_as_the_
     with pytest.raises(ImportError, match="tables"):
         _sent_by(run, old, monkeypatch)
 
+    [box] = _boxes_of_runs((old / "admin/upgrade_9.0.md").read_text(encoding="utf-8"))
+    assert "rows.to_pickle(" in box
     without_the_project = _add_run(old, "keep_rows", (
         f'{KEEPS_AN_H5_FILE["HDFStore"]}kept.close()\n'))
     _sent_by(without_the_project, old, monkeypatch)

@@ -104,7 +104,7 @@ than one checklist.
 The Upgrade to 9 builds each table's Hive twice, from its old files and from its new one. If a
 line differs, it stops, names the table and shows the line, so no table starts to write other
 rows without a word. If it couldn't compare one, as when its write asks the warehouse for a day,
-it says which: read that table's Hive once.
+it says which, in a box of the checklist: read that table's Hive once.
 
 It stops only for a file that a table or a Scheduled run needs and that it can't carry, such as
 one that reads raw.global, a table whose name Python can't import. It names every such file at

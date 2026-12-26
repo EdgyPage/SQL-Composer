@@ -53,9 +53,16 @@ _LAYOUT_CHANGED = (
     "if this finds your tables by their folders, in 9 it finds none, or other files. There, a "
     "table is tables/<db>/<table>.py, and its Hive tables/<db>/<table>.hql. A "
     "<table>.original.hql beside them is someone else's script, which writes their table, so "
-    "keep it out of any pattern. To name each table of {database}, those you only read too, "
-    "with root as your Project's folder: [f\"{database}.{{path.stem}}\" for path in "
+    "keep it out of any pattern. ")
+# The line of code it ends with: for code that names tables, and for code that sends their Hive.
+_NAME_EACH_TABLE = (
+    "To name each table of {database}, those you only read too, with root as your Project's "
+    "folder: [f\"{database}.{{path.stem}}\" for path in "
     "(root / \"tables/{database}\").glob(\"*.py\")]")
+_NAME_EACH_HQL = (
+    "To find each .hql of {database}, with root as your Project's folder: [path for path in "
+    "(root / \"tables/{database}\").glob(\"*.hql\") if not "
+    "path.name.endswith(\".original.hql\")]")
 # The calls pandas keeps an .h5 file with, through PyTables.
 _KEEPS_AN_H5_FILE = ("HDFStore", "read_hdf", "to_hdf")
 # A call to the Project's connect, before which no table's file can ask the warehouse.
@@ -351,7 +358,10 @@ class _Boxes:
             database = self._example_database()
             for _, _, text in reversed(finds_tables):
                 database = self._database_named_in(text) or database
-            found.append((number, line, _LAYOUT_CHANGED.format(database=database)))
+            sends_hive = any(".hql" in text for _, _, text in finds_tables)
+            line_of_code = _NAME_EACH_HQL if sends_hive else _NAME_EACH_TABLE
+            found.append((number, line,
+                          f"{_LAYOUT_CHANGED}{line_of_code.format(database=database)}"))
         return found
 
     def _database_named_in(self, text: str) -> str:
@@ -428,7 +438,11 @@ class _Boxes:
                 function_called(node) not in self.defined):
             return ("pandas keeps an .h5 file with PyTables, whose module is named tables, and "
                     "in 9 this run finds the Project's folder of tables by that name, so this "
-                    "line stops. Move it to a script that doesn't have the Project on its path")
+                    "line stops. In this run save the rows another way, such as "
+                    "rows.to_pickle(\"rows.pkl\"). If you need the .h5 file, have a second "
+                    "script, in a folder of its own, that doesn't have the Project on its "
+                    "path, read that file and write the .h5. To read an .h5 file here, do the "
+                    "reverse")
         return None
 
     def _imports_that_may_stop(self) -> list[tuple[int | None, int, str | None]]:
@@ -895,15 +909,16 @@ def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> N
             continue
         cells = singular_or_plural(len(numbers), "cell", "cells")
         cells += f" {in_words([str(number) for number in numbers])}"
-        needs = _import_for_cells(path, numbers, name, text)
-        listed.append(f"{notebook}, {cells}, is now {archive}/{notebook}{needs}")
         given_again = _values_given_again(path, text)
+        needs = _import_for_cells(path, numbers, name, text, given_again)
+        listed.append(f"{notebook}, {cells}, is now {archive}/{notebook}{needs}")
         if given_again:
+            example = given_again[0]
             set_in_the_file.append(
                 f" The logic of {name} no longer reads the {in_words(given_again)} a cell "
                 f"sets: in the run, write `import {upgrade_tables.table_module(name)} as "
-                "logic` first, and "
-                f"`logic.{given_again[0]} = ...` in place of `{given_again[0]} = ...`.")
+                f"logic` first, keep your line `{example} = ...`, and under it add "
+                f"`logic.{example} = {example}`.")
         if saving:
             python_steps.append(name)
         elif not step_functions and not given_again and _only_writes_its_table(path, name):
@@ -925,18 +940,23 @@ def say_which_table_notebooks_sent(upgrade: upgrades.Upgrade, moved: Moved) -> N
 
 
 def _names_defined_in(table_text: str) -> set[str]:
-    """Each name a table's file gives a meaning at its top, but for those it imports."""
+    """Each name a table's file gives a meaning at its top, or imports from a Building block or
+    another table's file: a cell beside the logic had those from it too."""
     names: set[str] = set()
     for statement in ast.parse(table_text).body:
-        if not isinstance(statement, (ast.Import, ast.ImportFrom)):
+        module = statement.module or "" if isinstance(statement, ast.ImportFrom) else ""
+        if (not isinstance(statement, (ast.Import, ast.ImportFrom))
+                or module.split(".")[0] in (project.TABLES, project.BLOCKS)):
             names |= _names_bound_by(statement)
-    return names
+    return names - {"*"}
 
 
-def _import_for_cells(notebook: Path, numbers: list[int], name: str, table_text: str) -> str:
+def _import_for_cells(notebook: Path, numbers: list[int], name: str, table_text: str,
+                      given_again: list[str]) -> str:
     """The imports that give these cells of a table's old notebook what they use of the table's
-    file and of 8.x's project, as the end of a sentence; "" where they use neither."""
-    names_in_its_file = _names_defined_in(table_text)
+    file and of 8.x's project, as the end of a sentence; "" where they use neither. A cell gives
+    each of `given_again` a value of its own."""
+    names_in_its_file = _names_defined_in(table_text) - set(given_again)
     used = set()
     for cell in _cells_outside_the_logic(notebook):
         if cell.number in numbers:

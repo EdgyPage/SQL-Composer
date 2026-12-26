@@ -245,8 +245,9 @@ def _refuse_no_table_to_write(call: str) -> NoReturn:
     refuse(what=f"{call} found no table to write, so nothing was sent.",
            why="A run that writes nothing would end as one that worked.",
            fix="Check that this copy of your Project holds each table's file, "
-           "tables/<db>/<table>.py. In a clone, a line of your .gitignore may leave them out: "
-           "git add -f tables",
+           "tables/<db>/<table>.py. If this is a clone, a line of your .gitignore may have "
+           "left them out of the commit. In the Project you committed from, run this, commit "
+           "and push, then pull here: git add -f tables",
            error=ValueError)
 
 

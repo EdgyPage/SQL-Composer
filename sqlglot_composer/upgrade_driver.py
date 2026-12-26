@@ -292,7 +292,7 @@ def _check_the_tables(step: upgrades.Upgrade, check: _TableCheck) -> list[str]:
     if changes:
         blocks = {name: [name] for name in check.before if name not in step.planned_tables}
         raise upgrade_proof.TablesChanged(changes, step.planned_tables | blocks)
-    step.changed += lines
+    step.boxes += lines
     if same:
         step.changed.append(
             "built create(), session_settings() and write() of each table from its old files "
@@ -323,13 +323,12 @@ def _line_of_a_stop(step: upgrades.Upgrade, name: str, before: BaseException | N
         return (f"Nothing names {name}, which stops in Toolbox 9. Mend it before you use it, "
                 f"or delete it. {problem}")
     if upgrade_proof.uses_the_warehouse(error):
-        said = (f"{name} wasn't checked, since importing it uses the warehouse, which an "
-                "Upgrade keeps closed. It may well work: import it once in "
-                "admin/workbench.ipynb to see.")
-        if before is None:
-            said += (" Its old files built without the warehouse, so its Hive is to be read "
-                     f"once: {upgrade_proof.call_that_prints_hive(name)}.")
-        return f"{said} {problem}"
+        hive_file = Path(file).with_suffix(".hql")
+        beside = (f", beside {hive_file.as_posix()}, the Hive 8.x last exported"
+                  if (step.root / hive_file).is_file() else "")
+        return (f"{name} wasn't checked, since importing it uses the warehouse, which an "
+                "Upgrade keeps closed. Once admin/workbench.ipynb is connected, read its Hive "
+                f"there{beside}: {upgrade_proof.call_that_prints_hive(name)}. {problem}")
     return (f"{name} couldn't be imported from the Project's folder, before the Upgrade or "
             "after, so its Hive wasn't compared. If its runs worked, they may still: run one "
             f"once. {problem}")
@@ -416,12 +415,11 @@ def _version_of_or_refuse(root: Path, call: str, toolbox: str) -> str:
             what=f"{call}: {upgrades.PROJECT_VERSION.as_posix()} gives no Toolbox version.",
             why=f"An Upgrade needs a recorded version from {upgrades.FIRST_UPGRADABLE} on "
             "to know which steps to run.",
-            fix="Restore the version file from a backup of this Project. If it records a "
-            "version before 8.10, use Toolbox 8.10 to bring the Project to 8.10 first.",
+            fix=_how_to_give_its_version(root),
             error=ValueError,
         )
     if not upgrades.is_upgradable(have):
-        fix = "Restore the version file from a backup of this Project."
+        fix = _how_to_give_its_version(root)
         if is_before_the_first_upgradable(have):
             fix = _advice_before_8_10(toolbox)
         refuse(
@@ -542,11 +540,20 @@ def _no_version_line(root: Path) -> str | None:
     if not (root / REGISTRY).is_file() or (have is not None and upgrades.is_version(have)):
         return None
     return (f"An 8.x Toolbox wrote this Project, and {upgrades.PROJECT_VERSION.as_posix()} "
-            "gives no Toolbox version, which project.upgrade() needs. Write on its first line "
-            "the version the last project.upgrade() entry in admin/admin_log.md names, or, "
-            "with none there, the one you started the Project with. Then run "
-            "project.upgrade(). "
-            "Don't guess: a guessed version could make the Upgrade skip a step.")
+            "gives no Toolbox version, which project.upgrade() needs. "
+            f"{_how_to_give_its_version(root)}")
+
+
+def _how_to_give_its_version(root: Path) -> str:
+    """What to do about a version file that gives no version: write it, from the log a Project
+    of 8.x keeps, or, in any other Project, restore the file."""
+    if not (root / REGISTRY).is_file():
+        return ("Restore the version file from a backup of this Project. If it records a "
+                "version before 8.10, use Toolbox 8.10 to bring the Project to 8.10 first.")
+    return (f"Write on the first line of {upgrades.PROJECT_VERSION.as_posix()} the version the "
+            "last project.upgrade() entry in admin/admin_log.md names, or, with none there, "
+            "the one you started the Project with. Then run project.upgrade(). Don't guess: a "
+            "guessed version could make the Upgrade skip a step.")
 
 
 def warn_if_another_version_wrote_it() -> None:

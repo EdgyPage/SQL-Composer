@@ -2075,9 +2075,10 @@ def fixed_table_name(call: ast.Call) -> str | None:
 
 
 def rewritten_loads(text: str, names: dict[str, str]) -> str:
-    """Import a table's file in place of project.load("mart.team_day"). The import goes in the
-    function that uses it, so two tables that load each other still import. A load whose table
-    the Upgrade can't read stays, for a mark."""
+    """Import a table's file in place of project.load("mart.team_day") at a file's top. A load
+    in a function stays: it reads the table's file again at each call, as in 8.x, so a day
+    worked out at that file's top is that call's, where an import would keep the first one's. A
+    load whose table the Upgrade can't read stays too, for a mark."""
     tree = ast.parse(text)
     imports = ProjectImports([tree])
     taken = names_in_use(tree)
@@ -2085,29 +2086,22 @@ def rewritten_loads(text: str, names: dict[str, str]) -> str:
     edits: dict[ast.stmt | ast.expr, str] = {}
     before: dict[int, list[str]] = {}
     local_names: dict[str, str] = {}
-    functions = [node for node in ast.walk(tree)
-                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    for scope in [tree, *functions]:
-        imported = set()
-        for statement in scope.body:
-            first = first_line_of(statement)
-            indent = lines[first - 1][:statement.col_offset]
-            if indent.strip():
-                continue  # it shares its line with another statement
-            for call in nodes_outside_functions(statement):
-                if not isinstance(call, ast.Call) or imports.action(call.func) != "load":
-                    continue
-                table = fixed_table_name(call)
-                if table not in names.values():
-                    continue
-                if table not in local_names:
-                    preferred = table.replace(".", "_")
-                    local_names[table] = reserve_import_name(preferred, preferred, taken)
-                if table not in imported:
-                    before.setdefault(first, []).append(
-                        f"{indent}import {table_module(table)} as {local_names[table]}")
-                    imported.add(table)
-                edits[call] = local_names[table]
+    for statement in tree.body:
+        first = first_line_of(statement)
+        if lines[first - 1][:statement.col_offset].strip():
+            continue  # it shares its line with another statement
+        for call in nodes_outside_functions(statement):
+            if not isinstance(call, ast.Call) or imports.action(call.func) != "load":
+                continue
+            table = fixed_table_name(call)
+            if table not in names.values():
+                continue
+            if table not in local_names:
+                preferred = table.replace(".", "_")
+                local_names[table] = reserve_import_name(preferred, preferred, taken)
+                before.setdefault(first, []).append(
+                    f"import {table_module(table)} as {local_names[table]}")
+            edits[call] = local_names[table]
     if not edits:
         return text
     _drop_unused_project_import(tree, edits)

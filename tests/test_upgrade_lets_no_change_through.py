@@ -371,7 +371,9 @@ def test_a_table_that_needs_the_logic_of_one_that_asks_the_warehouse_is_said_to_
     said = [" ".join(line.split()) for line in upgrade(asking, monkeypatch).splitlines()]
     [line] = [line for line in said if "mart.team_day" in line]
     assert "warehouse" in line
-    assert re.search(r"Hive (is to be read )?once", line)
+    assert re.search(r"[Rr]ead its Hive (once|there)", line)
+    assert any("mart.team_day" in box and "wasn't" in box
+               for box in checklist(asking).splitlines() if box.startswith("- [ ] "))
 
 
 # --- A value the proof can't read, and a reference's own value --------------------------------

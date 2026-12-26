@@ -688,6 +688,10 @@ def test_check_says_a_project_of_8_with_no_version_it_can_read_needs_one(
     assert "project.upgrade()" in line
     # Where to find the version to write. A guessed one could make the Upgrade skip a step.
     assert "admin/admin_log.md" in line
+    # The refusal, which a hurried user meets first, says the same.
+    monkeypatch.chdir(copy)
+    with pytest.raises(ValueError, match=r"admin/admin_log\.md[\s\S]*Don't guess"):
+        project.upgrade()
 
     version_file.write_bytes(whole)
     upgrading._upgrade_with_9(copy, monkeypatch)

@@ -289,7 +289,7 @@ Build cell, `built = project.build_run(statements, ...)`, builds once, as of tod
 cell, `results = built.run(query, execute)`, sends, stopping at the first Statement that fails.
 An Upgrade leaves it as it is, and it runs as before.
 
-First look for these three, which the loop would get wrong without a word:
+First look for these four, which the loop would get wrong without a word:
 
 - If a function of yours is called `first_day`, `last_day` or `days`, rename it, there and
   wherever it is used: the Days cell gives each of those names a day.
@@ -299,6 +299,9 @@ First look for these three, which the loop would get wrong without a word:
   change it to `today()` from sqlglot_composer. The loop moves only the Toolbox's `today()`, so
   the others would write the same day on every Run day. The checklist an Upgrade to 9 writes,
   admin/upgrade_9.0.md, names each table's file and Building block that calls one.
+- If your `project.build_run(...)` line gives a Run value one fixed day, as
+  `run_values={"period_end": RUN_DATE}` does, every Run day writes that day. In the loop, write
+  `run_values={"period_end": day}`, or `str(day)` for `day` if your function gives text.
 
 Then add the loop, by hand. Open the notebook in Jupyter:
 
@@ -306,7 +309,8 @@ Then add the loop, by hand. Open the notebook in Jupyter:
    from sqlglot_composer, beside what it imports. To catch up, import in its `# scheduled`
    cell the table the days start from, such as
    `from tables.ops.job_events import job_events`. Then 2.
-2. In place of its Build cell, write a Days cell. Then 3.
+2. Copy the `project.build_run(...)` line of its Build cell, for step 3. Then write a Days cell
+   in that cell's place. Then 3.
 
        # Days: where the loop starts and ends
        last_day = today_in("America/Chicago")  # your zone's today; or a parameter, or a date
@@ -315,12 +319,15 @@ Then add the loop, by hand. Open the notebook in Jupyter:
 
    If your tables use `today()`, write `last_day = today()`, and import `today` too: it keeps
    the days you had, where a zone of your own can be a day apart for part of the night. If your
-   scheduler passes the day in, such as RUN_DATE, write that name in place of `today_in(...)`:
-   with another day there, the loop would take no notice of the one passed in.
+   scheduler passes the day in, such as RUN_DATE, write
+   `last_day = RUN_DATE or today_in("America/Chicago")`, or `RUN_DATE or today()`: without
+   RUN_DATE there, the loop would take no notice of the day passed in, and with RUN_DATE alone
+   the run stops on a night that none is passed.
 
-3. In place of its Run cell, write a Loop cell, its `project.build_run(...)` line as the Build
-   cell had it, with your own `run_values=` and `leave_out=`. The empty ones below are the
-   Template's: with `leave_out=[]` the run writes a table yours leaves alone. Then 4.
+3. In place of its Run cell, write a Loop cell, with the line you copied as its
+   `project.build_run(...)` line: your own `leave_out=`, and your own `run_values=`, a fixed day
+   in it changed as above. The empty ones below are the Template's: with `leave_out=[]` the run
+   writes a table yours leaves alone. Then 4.
 
        # Loop: each Run day built and sent
        results = {}

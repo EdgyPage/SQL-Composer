@@ -277,6 +277,17 @@ def test_a_table_whose_write_does_not_build_is_named_with_its_error(root: Path) 
     assert _lines_naming(report, TEAM_DAYS, "write()", "gone")
 
 
+def test_a_table_that_asks_the_warehouse_before_it_is_connected_needs_no_change(root: Path
+                                                                                ) -> None:
+    project = _project(root)
+    _write(root, TEAM_DAYS, 'raise RuntimeError("No connection: call connect(...) first.")\n')
+    [line] = _lines_naming(project.check(), f"{TEAM_DAYS} doesn't import")
+    assert "needs no change" in line
+    assert "connect(...), as admin/workbench.ipynb does" in line
+    assert "Fix the file" not in line
+    assert ".." not in line.replace("(...)", "")
+
+
 # A stale pasted Toolbox folder
 
 

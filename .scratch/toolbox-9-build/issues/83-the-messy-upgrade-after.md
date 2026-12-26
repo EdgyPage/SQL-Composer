@@ -32,3 +32,28 @@ after. Each finding was run again by one who tried to refute it.
   the same over four nights. 12 findings, all real, and 6 more found while refuting, nearly all in what
   convert has misread since 8.10: ticket 94.
 - What is fixed is checked by replaying these scripts, not by a third round.
+
+### The fixes, replayed (2026-12-26, on 1afab4df)
+
+Two testers ran the scripts of both rounds against tickets 84 to 93, and the beginner reader read
+the new words and one upgraded Project's checklist. Another then ran each finding again, to refute it.
+
+- **The first round:** 78 faults, 55 gone and 23 told with a step that works; none is still there. 221
+  runs compared, 191 the same, and the 30 that differ told or explained. 87 new runs: 81 the same.
+- **The second round:** 41 faults, 10 gone, 30 told with a step that works. The one left, a day set through
+  `logic.write.__globals__`, is a form 8.10 never showed, and stays.
+- **18 findings, 12 real, all fixed here, each with a test where a test can hold it:**
+  - Wrong rows: a table whose function loads another with `project.load(...)` wrote the first call's
+    day again. The Upgrade had made that load an import. It now stays as it was (ADR 0022).
+  - The Table notebook box had the user write `logic.DAY = ...` in place of `DAY = ...`, so a cell that
+    gives its own day to a function wrote the file's day. It now keeps the line, and names what the logic
+    took from a Building block too.
+  - How-to 31's step for the loop: a fixed day in `run_values=` is the loop's day there, and
+    `last_day = RUN_DATE or today()`, as RUN_DATE alone stops a night with no date passed.
+  - `project.check()` called the Toolbox folder's own `.gitignore` missing, in every Project.
+  - Words: a table the Upgrade couldn't compare has a box, with the call that prints its Hive;
+    `project.upgrade()` says where to find a version that is gone; `check()` before `connect(...)` no longer
+    says to fix a file that is right; `git add -f` is run in the Project the commit came from; the `.h5`
+    box; the box for a pattern of `.hql` files; and a run a box names isn't said to run as it is.
+- Conversions were replayed on ticket 94's tree, below.
+
