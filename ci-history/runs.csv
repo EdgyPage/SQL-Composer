@@ -388,3 +388,36 @@ run,commit,date,workflow,configuration,shard,wall_minutes,conclusion,planned_min
 51989466565,b67c4e16aee90151149be3fd1112a431f9d2b74c,2026-12-26T18:24:43Z,dev,sqlglot 30.23.0,2,9.8,success,2.9,tests/test_sql_builder.py,8791,
 51989466565,b67c4e16aee90151149be3fd1112a431f9d2b74c,2026-12-26T18:24:43Z,dev,sqlglot 30.34.0,1,9.2,success,2.9,tests/test_older_conversions.py,7477,
 51989466565,b67c4e16aee90151149be3fd1112a431f9d2b74c,2026-12-26T18:24:43Z,dev,sqlglot 30.34.0,2,10.5,success,2.9,tests/test_sql_builder.py,8791,
+51997855291,fe95297d1cd94ad64d43d39caad0add96eb60b18,2026-12-26T19:34:22Z,dev,sqlglot 30.23.0,1,9.3,success,2.9,tests/test_older_conversions.py,7477,
+51997855291,fe95297d1cd94ad64d43d39caad0add96eb60b18,2026-12-26T19:34:22Z,dev,sqlglot 30.23.0,2,12.7,success,2.9,tests/test_sql_builder.py,8792,
+51997855291,fe95297d1cd94ad64d43d39caad0add96eb60b18,2026-12-26T19:34:22Z,dev,sqlglot 30.34.0,1,14.3,success,2.9,tests/test_older_conversions.py,7477,
+51997855291,fe95297d1cd94ad64d43d39caad0add96eb60b18,2026-12-26T19:34:22Z,dev,sqlglot 30.34.0,2,8.8,success,2.9,tests/test_sql_builder.py,8792,
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,coverage,1,25.6,success,,tests/test_older_conversions.py,7477,89.1
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,coverage,2,15.0,failure,,tests/test_sql_builder.py,8796,85.1
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,fresh,,0.1,success,,,,
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,sqlglot 30.19.0,1,14.5,failure,,tests/test_older_conversions.py,7477,
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,sqlglot 30.19.0,2,14.6,failure,,tests/test_sql_builder.py,8792,
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,sqlglot below 31,1,9.7,success,,tests/test_older_conversions.py,7477,
+52089873820,0364f7960e1fa265955b15e279b2e113b5e90ed9,2026-12-27T09:43:42Z,nightly,sqlglot below 31,2,11.8,failure,,tests/test_sql_builder.py,8796,
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,coverage,1,20.0,success,2.9,tests/test_older_conversions.py,7480,89.1
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,coverage,2,24.0,failure,2.9,tests/test_sql_builder.py,8796,85.1
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,fresh,,0.1,success,2.9,,,
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,sqlglot 30.19.0,1,14.2,success,2.9,tests/test_older_conversions.py,7480,
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,sqlglot 30.19.0,2,14.2,failure,2.9,tests/test_sql_builder.py,8796,
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,sqlglot below 31,1,13.6,failure,2.9,tests/test_older_conversions.py,7480,
+52119468047,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:53Z,nightly,sqlglot below 31,2,9.1,failure,2.9,tests/test_sql_builder.py,8796,
+52119469840,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:54Z,dev,sqlglot 30.23.0,1,14.6,success,2.9,tests/test_older_conversions.py,7480,
+52119469840,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:54Z,dev,sqlglot 30.23.0,2,10.7,failure,2.9,tests/test_sql_builder.py,8796,
+52119469840,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:54Z,dev,sqlglot 30.34.0,1,10.6,success,2.9,tests/test_older_conversions.py,7480,
+52119469840,26468943c3dcbb35c6dbc7aabae9ef0a9ca6cbfe,2026-12-27T14:00:54Z,dev,sqlglot 30.34.0,2,14.4,failure,2.9,tests/test_sql_builder.py,8796,
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,coverage,1,19.3,success,2.9,tests/test_older_conversions.py,7480,89.1
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,coverage,2,20.6,success,2.9,tests/test_sql_builder.py,8796,85.1
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,fresh,,0.1,success,2.9,,,
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,sqlglot 30.19.0,1,10.4,success,2.9,tests/test_older_conversions.py,7480,
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,sqlglot 30.19.0,2,10.6,success,2.9,tests/test_sql_builder.py,8796,
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,sqlglot below 31,1,9.7,success,2.9,tests/test_older_conversions.py,7480,
+52129122284,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:27Z,nightly,sqlglot below 31,2,8.2,success,2.9,tests/test_sql_builder.py,8796,
+52129122756,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:28Z,dev,sqlglot 30.23.0,1,14.6,success,2.9,tests/test_older_conversions.py,7480,
+52129122756,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:28Z,dev,sqlglot 30.23.0,2,8.4,success,2.9,tests/test_sql_builder.py,8796,
+52129122756,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:28Z,dev,sqlglot 30.34.0,1,9.3,success,2.9,tests/test_older_conversions.py,7480,
+52129122756,b9c83c739ec14995978694ff7812451bcfee9330,2026-12-27T15:19:28Z,dev,sqlglot 30.34.0,2,8.8,success,2.9,tests/test_sql_builder.py,8796,
