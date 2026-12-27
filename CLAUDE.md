@@ -6,7 +6,7 @@ gallery, the Workflows overview and the Example projects page, which dev writes 
 `docs/main/`, and beside them the Example projects' lineage pages; main holds no Example
 project and no Example database), a copy of the Copilot files (`copilot/`), its README,
 `CHANGES.md`, its license (`LICENSE`, MIT No Attribution), `requirements.txt` and the nightly
-run (`.github/workflows/nightly.yml`, which GitHub runs only from main), each as dev holds it,
+run (`.github/workflows/nightly.yml`, whose schedule GitHub runs only from main), each as dev holds it,
 generated from this branch by `.venv/Scripts/python tools/export_clean.py` and never
 edited or committed to by hand. Each export commits to `main` locally, replacing whatever it
 held (before the first export, the v1 draft), and never pushes; pushing `main` is the user's

@@ -29,8 +29,8 @@ It builds the Clean tree in a temporary folder, from what `dev` has committed:
   grouped by file, from each docstring's first line;
 - it copies `CHANGES.md`, what changed in each version, `LICENSE`, the MIT No Attribution
   license, `requirements.txt`, what the Toolbox needs beyond the standard library, and
-  `.github/workflows/nightly.yml`, the nightly run, which GitHub runs only from main and which
-  checks out dev, as dev holds them, with no stamp.
+  `.github/workflows/nightly.yml`, the nightly run, whose schedule GitHub runs only from
+  main and which checks out dev, as dev holds them, with no stamp.
 
 It then checks what it built:
 

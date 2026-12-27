@@ -82,8 +82,8 @@ COVERAGE = re.compile(r"\bTOTAL\s.*?(\d+(?:\.\d+)?)%")
 def download_commands() -> str:
     """The Git Bash commands that save each finished run not saved yet, as the module's
     docstring says, ready to paste from the repo's top: dev.yml's runs on dev, and
-    nightly.yml's, which run from main (ticket 05) and list nothing before it. They are the only
-    part of the history that reaches GitHub, and the maintainer runs them."""
+    nightly.yml's, whose schedule runs from main (ticket 05) and which runs on dev when asked.
+    They are the only part of the history that reaches GitHub, and the maintainer runs them."""
     folder = DOWNLOADS.relative_to(ROOT).as_posix()
     lines = [f'mkdir -p {folder} && cd {folder}',
              'for listed in "-w dev.yml -b dev" "-w nightly.yml"; do',
