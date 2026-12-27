@@ -562,8 +562,8 @@ any item is open.
 - [x] D551 | ed25604 | change-notes | `CHANGES.md` line 595-598 (9.0) says `convert` no longer guesses `COALESCE(total, 0.0)` and that it "is now a Decision line", but `convert` now gives it Hive's own decimal (`tests/test_convert_values_and_types.py`, `test_a_number_typed_with_a_point_beside_a_decimal_gives_hives_decimal`); keep the Decision line for the `TRUNC` of a number alone, and say the `COALESCE` gets the decimal - fixed by 633760c
 - [x] D552 | ed25604 | docstring | `SavedTable.remove`'s docstring (`sqlglot_composer/saved_tables.py` line 816-818) says it refuses a table another table's file, a Building block or a Scheduled run imports, "or that a Scheduled run loads by name", but `files_loading` now also refuses one that another table's file or a Building block loads by name, as `CHANGES.md` says; say "imports or loads by name" for all three - fixed by 633760c
 - [x] D553 | 633760c | change-notes | `CHANGES.md` line 158-160 and how-to 28 (step 2, with `docs/main/how_to.html`) now say that before the Upgrade each call of `project` in a run stops and only `project.check()` goes on, but `project.database_settings(...)` goes on too: it reads `admin/databases.py` and checks no version (`project_databases.database_settings`); name it beside `check()`, or say each call that needs your tables stops - fixed by 60d9e1d
-- [ ] D554 | a9f4944 | standing-docs | `CLAUDE.md` line 9 says of `.github/workflows/nightly.yml` that GitHub "runs [it] only from main", but `workflow_dispatch` now runs it on dev as pushed too (`gh workflow run nightly.yml --ref dev`); say GitHub runs its schedule only from main
-- [ ] D555 | a9f4944 | docstring | two docstrings still say the nightly runs from main alone: `tools/export_clean.py` line 32 ("which GitHub runs only from main") and `tools/ci_history.py` `download_commands` ("nightly.yml's, which run from main (ticket 05)"), though a run asked for is on dev; say its schedule runs from main, and a run asked for on dev
+- [x] D554 | a9f4944 | standing-docs | `CLAUDE.md` line 9 says of `.github/workflows/nightly.yml` that GitHub "runs [it] only from main", but `workflow_dispatch` now runs it on dev as pushed too (`gh workflow run nightly.yml --ref dev`); say GitHub runs its schedule only from main - closed by 28d115f
+- [x] D555 | a9f4944 | docstring | two docstrings still say the nightly runs from main alone: `tools/export_clean.py` line 32 ("which GitHub runs only from main") and `tools/ci_history.py` `download_commands` ("nightly.yml's, which run from main (ticket 05)"), though a run asked for is on dev; say its schedule runs from main, and a run asked for on dev - closed by 28d115f
 
 ## Reviewed commits
 
@@ -1530,3 +1530,4 @@ any item is open.
 - c210240: clean
 - 19a3d82: clean
 - a9f4944: D554, D555
+- 28d115f: clean
