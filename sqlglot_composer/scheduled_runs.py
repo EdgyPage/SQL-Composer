@@ -1,14 +1,19 @@
 """Scheduled runs: a notebook an outside scheduler runs top to bottom (Toolbox 8.6).
 
-It isn't brought by `from sqlglot_composer import *`, and isn't for you to call:
-project.build_run uses it. A Scheduled run's parameters cell, the code cell whose first line is
-# parameters, names each Parameter, a value the scheduler passes in, with its type hint and its
-default, such as RUN_DATE: datetime.date | None = None. A scheduler passes text, so each value
+project.build_run uses this module. A Scheduled run's Loop cell uses run_log from
+schedule/ to run each Run day and write its Run log.
+
+A Scheduled run's parameters cell, the code cell whose first line is # parameters, names
+each Parameter, a value the scheduler passes in, with its type hint and its default, such as
+RUN_DATE: datetime.date | None = None. A scheduler passes text, so each value
 is read by its hint before anything is built: "2026-11-01" given for a datetime.date is that
 date, and one that can't be read is refused, naming the parameter.
 
+The build first reads the Project's table files again, so what one works out
+at its top, such as DAY = run_value(today), is worked out for each Run day.
+
 The build then calls the run's statements() within the Run values run_values= gives, adds the
-writes of each Project table the Statements read, all the way up, as run_tables does, puts
+writes of each Project table the Statements read, all the way up, puts
 them in lineage order and prints each one's Hive, sending nothing: a BuiltRun. Its
 built.run(query, execute) sends them, in that order.
 """
@@ -16,32 +21,44 @@ built.run(query, execute) sends them, in that order.
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime
 import inspect
+import io
 import json
 import re
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import NamedTuple, NoReturn
+from typing import NamedTuple, NoReturn, TextIO
 
 import pandas as pd
 
-from . import kinds
-from .clauses import Statement
-from .lineage import caller_folder, calling_file, in_order, tables_read, tables_written
+from . import project, project_log, saved_tables, unchecked
+from .core import kinds
+from .core.clauses import Statement
+from .lineage.graph import (
+    KEPT_FROM_BEFORE, in_order, kept_order_note, reads_or_read, tables_or_name, tables_read,
+    tables_written,
+)
 from .notebooks import PARAMETERS, PARAMETERS_TAG, parameters_cell
-from .project import (LOGIC_FUNCTION, TableLogic, load, logic_functions_marked,
-                      project_folder, writes_of)
-from .project_files import SCHEDULED_RUN, TABLE_FOLDER, Registry
+from .schedule import logs
 from .python_steps import PythonStep, changed_rows, is_partitioned, saving_hive, step_rows
-from .refusals import GuardLetThrough, guards_warn_in, need_warehouse_call, refuse
-from .run_values import hivevars_given, values_given
-from .running import hive_to_show, run_execute, run_query, settings_needed, statement_text
-from .shared import (counted, in_words, items_of, python_literal, singular_or_plural,
-                     with_article)
+from .core.refusals import (
+    GuardLetThrough, callers_frame, guards_warn_in, need_warehouse_call, refuse,
+)
+from .core.run_values import (
+    HIVEVAR_IN_HIVE, HivevarsGiven, check_hivevar_value, hivevars_given, values_given,
+)
+from .running import (
+    hive_to_show, run_execute, run_query, settings_needed, statement_text, to_hive,
+)
+from .sql_builder.core.shared import (counted, in_words, items_of, possessive,
+                                      python_literal, singular_or_plural, with_article)
 from .unchecked import SessionSettings, UncheckedStatement, hive_settings
+from .table_logic import LOGIC_FUNCTION, arguments_needed, writes_of
 
 # How a list is passed: its items split at commas, or as a JSON list.
 LIST_PASSED_AS = 'its items split by commas, as "2026-11-01,2026-11-08", or a JSON list'
@@ -101,7 +118,7 @@ def use_parameters(notebook: Path, shown: str, names: dict[str, object],
                 why="The build reads each parameter of the parameters cell as the notebook "
                 "holds it, so that cell runs first.",
                 fix="Run the notebook's cells from the top, the parameters cell first, then "
-                "the Build cell.",
+                "the cell that calls project.build_run, the Loop cell.",
                 error=NameError,
             )
         value = _read_value(name, hint, names[name], call)
@@ -418,12 +435,16 @@ def _return_hint(function: Callable[..., object]) -> Hint | None:
 # --- The build --------------------------------------------------------------------------------
 
 # What statements() may give: each one a run sends, through query or execute. A write is any
-# of those run_tables writes with: a Statement that writes, create_table(...)'s and an upkeep
+# a Saved table's write() may give: a Statement that writes, create_table(...)'s and an upkeep
 # Statement, an Admin statement, an Unchecked statement and a Python step.
 GIVEN_KINDS = (kinds.READ, kinds.WRITE, kinds.CREATE, kinds.UPKEEP, kinds.ADMIN,
                kinds.UNCHECKED, kinds.PYTHON)
-# The parameter a rerun names the table to start from by, as a run that failed prints it.
+# The parameter a Scheduled run from before Toolbox 9 named the table to start a rerun from by.
+# An upgraded run's parameters cell still has it. "" sends the whole run; a name is refused.
 START_FROM = "START_FROM"
+# Why a build is refused outside its Scheduled run's own notebook.
+WHY_IN_ITS_NOTEBOOK = ("The build reads the parameters from the Scheduled run's own notebook, "
+                       "its # parameters cell, so it runs in that notebook.")
 
 
 class RunStep(NamedTuple):
@@ -443,15 +464,9 @@ class RunStep(NamedTuple):
         """Whether its Statement is a Python step, whose table the run writes from rows."""
         return kinds.kind(self.statement) == kinds.PYTHON
 
-    @property
-    def start_from_name(self) -> str | None:
-        """What START_FROM names it by, to start a rerun from it: the table it writes, or a
-        SELECT's name; None for a step with neither."""
-        return self.table or self.result
-
     def heading(self, position: int, count: int) -> str:
         """Its heading, such as 3 of 7: mart.team_days (read by week_totals): the build prints
-        it after --, above its Hive, and lists a step START_FROM passes over by it."""
+        it after --, above its Hive."""
         heading = f"{position} of {count}: {self.name}"
         if self.read_by:
             heading += f" (read by {in_words(self.read_by)})"
@@ -460,19 +475,23 @@ class RunStep(NamedTuple):
 
 class BuiltRun:
     """A Scheduled run, built by project.build_run: the parameters as used, each Statement in
-    the order it is sent, those START_FROM passes over, each table's Session settings, the
-    value each Run value run_values= named was given, as read for its function, and as
-    run_values= gave it, each Guard the run's own cell tripped, let through, and the value
-    hivevars= gave each Hivevar it named, as read, and as hivevars= gave it."""
+    the order it is sent, each table's Session settings, the value each Run value run_values=
+    named was given, as read for its function, and as run_values= gave it, each Guard the
+    run's own cell tripped, let through, and the value hivevars= gave each Hivevar it named,
+    as read, and as hivevars= gave it."""
 
     def __init__(self, parameters: list[Parameter], steps: list[RunStep],
-                 passed_over: list[RunStep], settings: dict[str, SessionSettings],
+                 settings: dict[str, SessionSettings],
                  run_values: dict[str, object], run_values_read_from: dict[str, object],
                  guards_let_through: list[GuardLetThrough],
-                 hivevars: dict[str, object], hivevars_read_from: dict[str, object]) -> None:
+                 hivevars: dict[str, object], hivevars_read_from: dict[str, object],
+                 project_root: Path, run_day: datetime.date | None = None) -> None:
+        # The Project whose admin/log.csv each send goes in.
+        self.project_root = project_root
+        # The Run day the Loop built it on, sent in place of Hive's own today; None outside one.
+        self.run_day = run_day
         self.parameters = parameters
         self.steps = steps
-        self.passed_over = passed_over
         self.settings = settings
         self.run_values = run_values
         self.run_values_read_from = run_values_read_from
@@ -491,16 +510,13 @@ class BuiltRun:
         """Send each Statement the build made, in its order, and give back each SELECT's rows.
 
         >>> import os
-        >>> from sqlglot_composer import project
-        >>> project.start()
-        Started a Project in the folder you're working in: admin/, references/,
-        building_blocks/, tables/, scheduled_runs/ and warehouse.py.
-        Next: at the top of each notebook, fill in connect(...) with your connection.
+        >>> from sqlglot_composer import Project
+        >>> _ = Project.start()
+        >>> project = Project(".")
         >>> project.new_scheduled_run("weekly")
-        Made scheduled_runs/weekly/: weekly.ipynb, from admin/templates/scheduled_run.py.
-        Fill in its <...>: its parameters, its connection and the Statements it runs.
+        Made scheduled_runs/weekly/weekly.ipynb.
+        Fill in your connection, Statements and Run days.
         >>> os.chdir("scheduled_runs/weekly")
-        >>> START_FROM = ""  # as the notebook's parameters cell sets it
         >>> def statements():
         ...     return {"failed_runs": statement(
         ...         SELECT(job_runs.run_id),
@@ -508,7 +524,7 @@ class BuiltRun:
         ...         WHERE(equals(job_runs.dt, "2026-09-24"), equals(job_runs.status, "FAILED")),
         ...     )}
         >>> built = project.build_run(statements)
-        Parameters, as this run uses them:
+        Parameters: none, as the parameters cell names none.
         ...
         >>> results = built.run(query, execute)
         1 of 1: failed_runs  worked: 1 row, in results["failed_runs"]
@@ -518,94 +534,208 @@ class BuiltRun:
            run_id
         0     102
 
-        It is the Run cell of a Scheduled run's notebook: results = built.run(query, execute),
-        your own two functions, from warehouse.py. Each Statement goes in the order the build
-        printed: a SELECT through run_query and your query, its rows kept in results by its
-        name; a write, an Admin statement or an Unchecked statement through run_execute and
-        your execute. It prints a line as each one works, numbered as the build numbered it.
+        It is called in the Loop cell of a Scheduled run's notebook, once for each Run day:
+        results[day] = built.run(query, execute), your own two functions, from warehouse.py.
+        Inside a `with log.day(day):` block its lines name the rows results[day] keeps, such as
+        results[day]["failed_runs"]. Each Statement goes in the order the build
+        printed. A SELECT goes through run_query and your query, its rows kept in results
+        by name. A write, an Admin statement such as admin.drop_partitions(...) or an Unchecked
+        statement goes through run_execute and your execute. Each send goes in admin/log.csv.
+        Change a Saved table's columns with its .change() method, which records the change.
+        It prints a line as each one works, numbered as the build numbered it.
         The Session setting "dynamic_partitions" is sent once, before the first write that fills
         Partitions from its rows, and a table's session_settings() before its first write, as
-        the build printed them.
+        the build printed them. A CURRENT_DATE or CURRENT_TIMESTAMP in a Statement's Hive is
+        sent as the Run day, or the start of it, as the build printed it.
 
         A Python step given rows= (help(python_step)) writes its table: its rows= SELECT is
         sent through your query, the function is given the DataFrame, and what it gives back
         is saved to its table through your execute, each value cast to its column's type. A
         Python step with no rows= is refused before anything is sent.
 
-        The first that fails stops the rest: it prints the tables this run wrote before it,
-        and the parameter that sends the rest, such as START_FROM = "mart.team_days", or a
-        SELECT's name, as START_FROM = "week_totals", for a SELECT that failed, so a rerun
-        sends no write before it again; then it raises the error your query or execute
-        raised, so the scheduler sees the notebook fail. Rerun with that START_FROM, or run it
-        all again: each write writes its table again. It writes no lineage and no file of its
-        own; an Admin or Unchecked statement is logged in the Admin log by run_execute, as
-        anywhere.
+        The first failure stops the rest of that day. In the Loop, log.done() lists the
+        failed days. A retry runs each whole day again. Check which writes succeeded first.
+        An append can add the same rows twice.
         """
         return run_built(self, query, execute)
 
 
 def build_scheduled_run(statements: Callable[[], object], run_values: dict[str, object],
                         hivevars: dict[str, object], leave_out: list[str], frame: FrameType,
-                        call: str) -> BuiltRun:
+                        call: str, this_project: project.Project) -> BuiltRun:
     """project.build_run's work, the caller's frame `frame`: the parameters read and printed,
     then the Statements built within the Run values given, each read for its function, and the
     Hivevars given, the writes of each Project table they read added, all put in lineage
-    order, and printed."""
-    notebook, root = _scheduled_run_notebook(frame, call)
+    order, and printed. A run made before 9 adds and orders what 8.10 did, and says where a run
+    made in 9 wouldn't."""
+    notebook, root = logs.scheduled_run_notebook(frame, call, WHY_IN_ITS_NOTEBOOK,
+                                                 project_root=this_project.root)
     parameters = use_parameters(notebook, _path_in_project(notebook, root), frame.f_globals,
                                 call)
+    _refuse_start_from(parameters, call)
     print("\n".join(parameter_lines(parameters)))
     hivevars_read = {name: _hivevar_read(value) for name, value in hivevars.items()}
+    # The tables are read last, so what they work out at their top takes the values given.
     with (values_given(run_values, partial(_run_value_read, call=call)) as run_values_given,
-          hivevars_given(hivevars_read) as hivevars_met):
-        given, guards_let_through = _given_by(statements, frame.f_globals)
+          hivevars_given(hivevars_read) as hivevars_met,
+          project.imported_tables_read_afresh(this_project)):
+        with _keeping_what_is_printed() as printed:
+            given, guards_let_through = _given_by(statements, frame.f_globals)
         steps = _given_steps(given, call)
-        added, settings = _added_writes(root, steps, leave_out, call)
+        added, settings = _added_writes(steps, leave_out, call, this_project)
+        _set_hand_written_hivevars(steps + added, hivevars_met, call)
+        _check_variables_are_set(steps, "".join(printed), this_project)
+        if not saved_tables.is_run_made_before_9():
+            _check_changes_no_table(steps + added, settings, call)
     _check_values_given_were_met(run_values, run_values_given.met, call)
     _check_hivevars_were_met(hivevars, hivevars_met.met, call)
     ordered = _steps_in_order(steps + added, call)
-    passed_over, sent = _split_at_start_from(ordered, _start_from(parameters), call)
-    built = BuiltRun(parameters, sent, passed_over, settings, run_values_given.used,
-                     run_values, guards_let_through, hivevars_read, hivevars)
+    _warn_about_repeated_rows(ordered)
+    built = BuiltRun(parameters, ordered, settings, run_values_given.used, run_values,
+                     guards_let_through, hivevars_read, hivevars, project_root=root,
+                     run_day=saved_tables.run_day_open())
     _print_build(built)
+    if saved_tables.is_run_made_before_9():
+        note = _note_on_what_9_would_change(steps, added, leave_out, this_project)
+        if note:
+            print(note)
     return built
+
+
+def _refuse_start_from(parameters: list[Parameter], call: str) -> None:
+    """Refuse a START_FROM that names a table or a SELECT. Before Toolbox 9 it left out the
+    Statements before the one it named: sent whole, a write before it would run again."""
+    for parameter in parameters:
+        value = parameter.value
+        if parameter.name == START_FROM and isinstance(value, str) and value:
+            refuse(
+                what=f"{call}: START_FROM is {python_literal(value)}, but a "
+                "Scheduled run no longer starts partway. Nothing was sent.",
+                why="Before Toolbox 9, START_FROM left out the Statements before the one it "
+                "named. A run now sends a whole day each time, and an append sent twice adds "
+                "its rows twice.",
+                fix='Set START_FROM to "", in the scheduler or the parameters cell. Check '
+                "which writes of the failed day worked, then run the whole day again. In a run "
+                "with a Loop cell, log.done() prints the failed days as a line to paste into "
+                'the Days cell, such as days = ["2026-09-24"].',
+                error=ValueError,
+            )
+
+
+# The Admin statements a Saved table's .change() makes, and records.
+_MADE_BY_CHANGE = ("admin.add_columns(", "admin.change_column(", "admin.drop_table(")
+
+
+def _check_changes_no_table(steps: list[RunStep], settings: dict[str, SessionSettings],
+                            call: str) -> None:
+    """Refuse an Admin statement that a Saved table's change() sends and records, one that adds
+    or changes a column or drops the table, from the run, an added write or a table's settings.
+    Any other, such as drop_partitions, is a nightly step like a write."""
+    statements = [step.statement for step in steps]
+    for statement in statements + list(settings.values()):
+        admin_call = getattr(statement, "_admin_call", None) or ""
+        if admin_call.startswith(_MADE_BY_CHANGE):
+            refuse(
+                what=f"{call} found {admin_call}, an Admin statement.",
+                why="The Project records changes to a Saved table in its log and Lineage. "
+                "Sending an Admin statement directly would skip those records.",
+                fix="Remove that Statement from the run or the table's file. Make the "
+                "change separately in admin/workbench.ipynb with the Saved table's .change() "
+                "method. For example, use help(job_days.change) for job_days.",
+                error=ValueError,
+            )
+
+
+def _set_hand_written_hivevars(steps: list[RunStep], hivevars: HivevarsGiven,
+                               call: str) -> None:
+    """Have each Statement whose Hive holds a ${hivevar:NAME} written by hand send the value
+    hivevars= gives NAME in a SET line just before it, as one hivevar(...) wrote does."""
+    written_by_the_toolbox = set(hivevars.met)
+    for step in steps:
+        if step.is_python_step:
+            continue
+        for name in HIVEVAR_IN_HIVE.findall(to_hive(step.statement)):
+            value = hivevars.given.get(name)
+            if value is None or name in written_by_the_toolbox:
+                continue
+            check_hivevar_value(call, name, str(value))
+            step.statement._hivevar_values[name] = str(value)
+            hivevars.met.append(name)
+
+
+class _Tee(io.TextIOBase):
+    """An output that also keeps what is written to it, in `kept`."""
+
+    def __init__(self, output: TextIO, kept: list[str]) -> None:
+        self._output, self._kept = output, kept
+
+    def write(self, text: str) -> int:
+        self._kept.append(text)
+        return self._output.write(text)
+
+    def flush(self) -> None:
+        self._output.flush()
+
+
+@contextlib.contextmanager
+def _keeping_what_is_printed() -> Iterator[list[str]]:
+    """While the block runs, what it prints is shown as ever, and kept in the list given."""
+    kept: list[str] = []
+    with contextlib.redirect_stdout(_Tee(sys.stdout, kept)):
+        yield kept
+
+
+def _check_variables_are_set(steps: list[RunStep], printed: str,
+                             this_project: project.Project) -> None:
+    """Refuse a write of a Project table, given by its file's own function, that reads a
+    variable nothing sets, as the table's logic.write() refuses it: sent, it would match no row
+    and could leave the table with none. A run made before 9 is warned, as the run may send the
+    SET line itself, but not again of what `printed` holds, as logic.write() warned of it."""
+    writes: dict[str, list[Statement | UncheckedStatement | PythonStep]] = {}
+    for step in steps:
+        if step.table is not None and not step.is_python_step:
+            writes.setdefault(step.table, []).append(step.statement)
+    project_tables = project.table_names_in(this_project)
+    for name, statements in writes.items():
+        table = this_project.table(name) if name in project_tables else None
+        if not isinstance(table, saved_tables.SavedTable):
+            continue
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            table._logic._checked_write(partial(list, statements))()
+        for line in said.getvalue().splitlines():
+            if line not in printed:
+                print(line)
+
+
+def _warn_about_repeated_rows(steps: list[RunStep]) -> None:
+    """Warn once per table for an append, skipping writes that add only new rows."""
+    tables = []
+    for step in steps:
+        statement = step.statement
+        if kinds.kind(statement) == kinds.WRITE:
+            if not statement._replaces_rows and not statement._only_new_rows:
+                tables.append(statement._write._name)
+        elif kinds.kind(statement) == kinds.UNCHECKED:
+            tables.extend(unchecked.tables_appended_to(statement._text))
+    for table in dict.fromkeys(tables):
+        print(f"Warning for {table}. This append write (INSERT INTO) can add the same rows "
+              "again if you rerun a day. Before retrying, check which rows the table already "
+              "holds. A replace_partition write replaces every row in each Partition it "
+              "writes. Any rows missing from the replacement would be lost.")
 
 
 def _hivevar_read(given: object) -> object:
     """A value hivevars= gives a Hivevar, read as a parameter's text is: a date written as
     text, such as "2026-11-01", as a scheduler passes it, is that date, so it stands in quotes
     where a bare tag stood; "", a parameter left empty, is None, which sends the default; any
-    other value is kept as it is. The Build cell's hivevars= is written before the build reads
-    the parameters, so it holds their text."""
+    other value is kept as it is. The hivevars= of the build_run call is written before the
+    build reads the parameters, so it holds their text."""
     if given == "":
         return None
     if isinstance(given, str) and _as_date(given) is not _UNREAD:
         return _as_date(given)
     return given
-
-
-def _scheduled_run_notebook(frame: FrameType, call: str) -> tuple[Path, Path]:
-    """The notebook of the Scheduled run the build runs in, and its Project's folder: the
-    calling notebook's folder, or else the folder you're working in, where a scheduler runs a
-    notebook. Refused when neither is a Scheduled run's folder holding its notebook."""
-    for folder in dict.fromkeys([caller_folder(calling_file(frame)).resolve(),
-                                 Path.cwd().resolve()]):
-        root = project_folder(folder)
-        is_a_run_folder = root is not None and folder.parent == root / SCHEDULED_RUN.folder
-        notebook = folder / f"{folder.name}.ipynb"
-        if is_a_run_folder and notebook.is_file():
-            return notebook, root
-    refuse(
-        what=f"{call} was run outside a Scheduled run: neither your notebook's folder nor the "
-        "folder you're working in is a Scheduled run's folder of a Project, such as "
-        "scheduled_runs/weekly/.",
-        why="The build reads the parameters from the Scheduled run's own notebook, its "
-        "# parameters cell, so it runs in that notebook.",
-        fix="Make one with project.new_scheduled_run(\"weekly\"), and run its cells from its "
-        "folder, as Jupyter does, or as a scheduler does from the notebook's folder, such as "
-        "papermill with --cwd scheduled_runs/weekly.",
-        error=FileNotFoundError,
-    )
 
 
 def _path_in_project(notebook: Path, root: Path) -> str:
@@ -615,18 +745,16 @@ def _path_in_project(notebook: Path, root: Path) -> str:
 
 def _given_by(statements: Callable[[], object], names: dict[str, object]
               ) -> tuple[object, list[GuardLetThrough]]:
-    """What statements() gives, each Statement a Table notebook's logic function gave it
-    through load marked with that function's name, LOGIC_FUNCTION; and each Guard let through
-    as it ran, tripped by code whose names are `names`, the Scheduled run's own notebook's."""
-    with logic_functions_marked(), guards_warn_in(names) as let_through:
+    """What statements() gives, and each Guard let through as it ran, tripped by code whose
+    names are `names`, the Scheduled run's own notebook's."""
+    with guards_warn_in(names) as let_through:
         return statements(), let_through
 
 
 def _given_steps(given: object, call: str) -> list[RunStep]:
     """Each Statement statements() gave, as a step: a dict names each by its key; a list
-    names each SELECT by the logic function it came from. Refused: anything else, a
-    Statement no run sends, two SELECTs by one name, and a SELECT in a list that came from no
-    Table notebook's logic, as it has no name."""
+    names each SELECT by the function project.load marked it with. Refused: anything else, a
+    Statement no run sends, two SELECTs by one name, and a SELECT in a list with no name."""
     if isinstance(given, dict):
         steps = []
         for key, value in given.items():
@@ -636,8 +764,8 @@ def _given_steps(given: object, call: str) -> list[RunStep]:
         _refuse_given(call, f"{given!r}, {with_article(type(given).__name__)}", given)
     steps = []
     for value in given:
-        steps += [_step_of(item, getattr(item, LOGIC_FUNCTION, None), call)
-                  for item in items_of(value)]
+        for item in items_of(value):
+            steps.append(_step_of(item, getattr(item, LOGIC_FUNCTION, None), call))
     _check_each_select_named(steps, call)
     return steps
 
@@ -667,17 +795,15 @@ def _step_of(item: object, name: str | None, call: str) -> RunStep:
     writes; refused if no run sends it."""
     if kinds.kind(item) not in GIVEN_KINDS:
         _refuse_given(call, f"{item!r}, which isn't a Statement a run sends", item)
-    written = tables_written(item)
+    written = tables_written(item, as_before_9=saved_tables.is_run_made_before_9())
     table = written[0] if written else None
     if kinds.kind(item) == kinds.READ:
         if name is None:
             refuse(
-                what=f"{call}: statements() gave a list holding a SELECT that came from no "
-                "Table notebook's logic, so it has no name.",
-                why="Each SELECT's rows come back in results by its name: in a list, by the "
-                "logic function it came from, such as week_totals.",
-                fix='Give statements() a dict, each Statement by its name, as '
-                '{"week_totals": ...}.',
+                what=f"{call}: statements() gave a SELECT in a list without a name.",
+                why="Each SELECT needs a name so you can find its rows in results[day].",
+                fix='In # scheduled, return a dict with a name for each SELECT, for '
+                'example {"runs": statement(SELECT(jobs.job_id), FROM(jobs))}.',
                 error=ValueError,
             )
         return RunStep(item, name, name, None, [])
@@ -705,72 +831,102 @@ def _refuse_given(call: str, gave: str, given: object) -> NoReturn:
     """Refuse what statements() gave, which a run can't send."""
     refuse(
         what=f"{call}: statements() gave {gave}.",
-        why="A run sends what statements() gives: a dict of Statements by name, or a list of "
-        "them, each a SELECT, a write, an Admin statement, an Unchecked statement or a Python "
-        "step, and each SELECT's rows come back in results by its name.",
-        fix='Have statements() return a dict, as {"week_totals": project.load('
-        '"mart.team_days").week_totals(FIRST_DAY, LAST_DAY)}. A function given with no '
-        "return gives None. "
-        "Session settings aren't sent by a run: a Table notebook's session_settings() are "
-        "sent before its writes.",
+        why="A run needs Statements to send. Each SELECT's name tells you where to find "
+        "its rows in results[day].",
+        fix='In # scheduled, have statements() return a dict of Statements, for example '
+        '{"jobs": statement(SELECT(jobs.job_id), FROM(jobs))} after importing jobs. '
+        "A function with no return gives None. Put Session settings in the table's "
+        "session_settings() so the run sends them before its writes.",
         given=given, call=call,
     )
 
 
-def _added_writes(root: Path, steps: list[RunStep], leave_out: list[str], call: str
+def _logic_for_run(table: str, this_project: project.Project,
+                   project_tables: list[str]) -> saved_tables.Logic | None:
+    """The logic, from its own file, of a Saved table a run writes for what reads it; None for
+    any other table, and for one whose file says another job writes it. Capitals make no
+    difference, as in Hive: tables/ops/jobs.py can hold OPS.jobs."""
+    if project.in_small_letters(table) not in map(project.in_small_letters, project_tables):
+        return None
+    found = this_project.table(table)
+    # found.logic is the column when the table has one by that name.
+    if isinstance(found, saved_tables.SavedTable) and found._logic.is_written_by_runs:
+        return found._logic
+    return None
+
+
+def _added_writes(steps: list[RunStep], leave_out: list[str], call: str,
+                  this_project: project.Project
                   ) -> tuple[list[RunStep], dict[str, SessionSettings]]:
-    """The writes of each Project table the steps read, all the way up, less `leave_out`,
-    each from its Table notebook's logic through load; and the Session settings of each
-    Project table the run writes. A `leave_out` name the build wouldn't add is refused,
-    naming those it would."""
-    project_tables = Registry(root).in_force(TABLE_FOLDER)
-    logics: dict[str, TableLogic] = {}
+    """Add the writes of the Saved tables read, all the way up, and take each written
+    table's Session settings. Read only files the run reaches. Build each write once."""
+    project_tables = project.table_names_in(this_project)
+    logics: dict[str, saved_tables.Logic | None] = {}
+    writes: dict[str, list[Statement | UncheckedStatement | PythonStep]] = {}
+
+    def logic_of(table: str) -> saved_tables.Logic | None:
+        if table not in logics:
+            logics[table] = _logic_for_run(table, this_project, project_tables)
+        return logics[table]
 
     def writes_of_table(table: str) -> list[Statement | UncheckedStatement | PythonStep]:
-        if table not in logics:
-            logics[table] = load(table)
-        return writes_of(table, logics[table], call)
+        if table not in writes:
+            writes[table] = writes_of(table, logics[table], call)
+        return writes[table]
 
-    every_table_read_up = _tables_read_up(steps, project_tables, [], writes_of_table)
-    unknown = [name for name in leave_out if name not in every_table_read_up]
-    if unknown:
-        _refuse_leave_out(call, unknown, list(every_table_read_up))
-    readers = _tables_read_up(steps, project_tables, leave_out, writes_of_table)
+    readers = _tables_read_up(steps, logic_of, leave_out, writes_of_table)
+    if any(name not in readers for name in leave_out):
+        # One omitted table might read another. Only then look past the ones left out.
+        all_readers = _tables_read_up(steps, logic_of, [], writes_of_table)
+        unknown = [name for name in leave_out if name not in all_readers]
+        if unknown:
+            _refuse_leave_out(call, unknown, list(all_readers))
     added = []
     for table, read_by in readers.items():
-        added += [RunStep(write, table, None, table, read_by)
-                  for write in writes_of_table(table)]
+        if table not in leave_out:
+            added += [RunStep(write, table, None, table, read_by) for write in writes[table]]
+    return added, _settings_for_writes(steps + added, logic_of)
+
+
+def _settings_for_writes(steps: list[RunStep],
+                         logic_of: Callable[[str], saved_tables.Logic | None]
+                         ) -> dict[str, SessionSettings]:
+    """Take Session settings once for each table the run writes, including its own steps."""
     settings = {}
-    for table in dict.fromkeys(step.table for step in steps + added):
-        if table in project_tables and table not in logics:
-            logics[table] = load(table)
-        if table in logics and hasattr(logics[table], "session_settings"):
-            settings[table] = logics[table].session_settings()
-    return added, settings
+    for table in dict.fromkeys(step.table for step in steps):
+        if table:
+            session_settings = getattr(logic_of(table), "session_settings", None)
+            if session_settings is not None:
+                settings[table] = session_settings()
+    return settings
 
 
-def _tables_read_up(steps: list[RunStep], project_tables: list[str], leave_out: list[str],
+def _tables_read_up(steps: list[RunStep],
+                    logic_of: Callable[[str], saved_tables.Logic | None],
+                    leave_out: list[str],
                     writes: Callable[[str], list[Statement | UncheckedStatement | PythonStep]]
                     ) -> dict[str, list[str]]:
     """Each Project table the steps read, and the tables their writes read, all the way up,
-    with what reads each, in the order they are met: none the steps write themselves, none
-    in `leave_out`, and none the Project holds no Table folder for, which are read only."""
+    with what reads each, in the order they are met. Pass over tables the steps write
+    themselves and stop at each table in `leave_out` without building its writes."""
+    as_before_9 = saved_tables.is_run_made_before_9()
     written: set[str] = set()
     for step in steps:
-        written.update(tables_written(step.statement))
+        written.update(tables_written(step.statement, as_before_9=as_before_9))
     readers: dict[str, list[str]] = {}
     to_read = [(step.name, step.statement) for step in steps]
     while to_read:
         reader, statement = to_read.pop(0)
-        for table in sorted(tables_read(statement)):
-            if table not in project_tables or table in written or table in leave_out:
+        for table in sorted(tables_read(statement, as_before_9=as_before_9)):
+            if table in written or logic_of(table) is None:
                 continue
             if table in readers:
                 if reader != table and reader not in readers[table]:
                     readers[table].append(reader)
                 continue
             readers[table] = [reader]
-            to_read += [(table, write) for write in writes(table)]
+            if table not in leave_out:
+                to_read += [(table, write) for write in writes(table)]
     return readers
 
 
@@ -787,7 +943,7 @@ def _refuse_leave_out(call: str, unknown: list[str], would_add: list[str]) -> No
         "add.",
         why="leave_out= leaves out a table of this Project the run's Statements read, whose "
         "writes the build would add before them; it can't leave out what the run's own "
-        "Statements write, or a table with no Table folder, which is only read.",
+        "Statements write, or a source table, which is only read.",
         fix=could,
         error=ValueError,
     )
@@ -842,71 +998,85 @@ def _steps_in_order(steps: list[RunStep], call: str) -> list[RunStep]:
     naming its tables."""
     named = [(step.statement, step.name) for step in steps]
     by_entry = {id(entry): step for entry, step in zip(named, steps)}
-    ordered = in_order(named, call=call, leave_one_out_with="leave_out=[...]")
+    ordered = in_order(named, call=call, leave_one_out_with="leave_out=[...]",
+                       lists=_lists_of(steps),
+                       as_before_9=saved_tables.is_run_made_before_9())
     return [by_entry[id(entry)] for entry in ordered]
 
 
-def _start_from(parameters: list[Parameter]) -> str:
-    """The START_FROM parameter's value, or "" when the parameters cell has none."""
-    for parameter in parameters:
-        if parameter.name == START_FROM and isinstance(parameter.value, str):
-            return parameter.value
+def _lists_of(steps: list[RunStep]) -> list[str]:
+    """The list each step was given in: the table whose write() gave it, for one the build
+    added, or "" for the run's own, which statements() gave."""
+    return [step.name if step.read_by else "" for step in steps]
+
+
+def _note_on_what_9_would_change(given: list[RunStep], added: list[RunStep],
+                                 leave_out: list[str], this_project: project.Project) -> str:
+    """What a run made before 9 prints where a run made in 9 would add another write, leave one
+    out or send another order, as 9 sees every table a query kept as Hive names: one line, or ""
+    where both send the same."""
+    written = set()
+    for step in given:
+        written.update(tables_written(step.statement))
+    for step in added:
+        if step.name in written:
+            return (f"{KEPT_FROM_BEFORE}{step.read_by[0]} reads {step.name}, so this run "
+                    f"adds {possessive(step.name)} own write. A run made in 9 would leave that "
+                    f"write out, because statements() gives one that writes {step.name}.")
+    steps = given + added
+    order_note = kept_order_note([(step.statement, step.name) for step in steps],
+                                 _lists_of(steps))
+    if order_note:
+        return order_note
+    written.update(step.name for step in added)
+    for step in steps:
+        seen_only_in_9 = (tables_read(step.statement)
+                          - tables_read(step.statement, as_before_9=True))
+        for table in sorted(seen_only_in_9 - written - set(leave_out)):
+            if _is_written_by_a_new_run(table, this_project):
+                reader = tables_or_name(step.statement, step.name)
+                return (f"{KEPT_FROM_BEFORE}{reader} {reads_or_read(step.statement)} {table}, "
+                        f"but this run doesn't write {table} first. A run made in 9 would.")
     return ""
 
 
-def _split_at_start_from(ordered: list[RunStep], start_from: str, call: str
-                         ) -> tuple[list[RunStep], list[RunStep]]:
-    """The steps before the one START_FROM names, passed over, and the rest, sent: the first
-    write of the table it names, or else the SELECT it names; with START_FROM empty, none
-    passed over. A name no step writes or gives its rows by is refused."""
-    if not start_from:
-        return [], ordered
-    for position, step in enumerate(ordered):
-        if step.table == start_from:
-            return ordered[:position], ordered[position:]
-    for position, step in enumerate(ordered):
-        if step.result == start_from:
-            return ordered[:position], ordered[position:]
-    names = list(dict.fromkeys(step.start_from_name for step in ordered
-                               if step.start_from_name))
-    if names:
-        fix = (f"Give it a table this run writes or one of its SELECTs, {in_words(names)}, or "
-               "\"\" to send them all.")
-    else:
-        fix = "This run writes no table and has no SELECT: give START_FROM \"\"."
-    refuse(
-        what=f"{call}: START_FROM is {python_literal(start_from)}, which no Statement of this "
-        "run writes and no SELECT of it is named.",
-        why="START_FROM names where a rerun starts, as a run that failed prints it: a table, "
-        "whose first write it starts from, or a SELECT, by its name; the Statements before it "
-        "are passed over.",
-        fix=fix,
-        error=ValueError,
-    )
+def _is_written_by_a_new_run(table: str, this_project: project.Project) -> bool:
+    """Whether a run made in 9 writes a table for what reads it. A run made before 9 that never
+    reads the table's file goes on where that file can't be run."""
+    try:
+        with project.files_read_afresh(this_project.root):
+            return _logic_for_run(table, this_project,
+                                  project.table_names_in(this_project)) is not None
+    # The user's own file, which may raise anything.
+    except Exception:  # noqa: BLE001
+        return False
 
 
-def step_texts(built: BuiltRun, *, with_hivevars: bool = True) -> list[str]:
+def step_texts(built: BuiltRun) -> list[str]:
     """Each Statement the built run sends, in order, as the build prints it: its heading, such
     as -- 3 of 7: mart.team_days (read by week_totals); the Session setting
     "dynamic_partitions", once, before the first step that fills Partitions from its rows, as
     built.run sends it; a table's Session settings before its first write, as
     settings_before_each says; and its Hive, as show_hive shows it, but a write's without the
-    Session setting it needs, sent once already. project.export_run_hive writes them, with
-    with_hivevars=False: with no SET hivevar line."""
-    count = len(built.passed_over) + len(built.steps)
+    Session setting it needs, sent once already. Each shows the
+    Run day it sends in place of Hive's own today."""
+    count = len(built.steps)
     settings_before = settings_before_each(built)
     first_filling = _first_filling_partitions(built)
     texts = []
     for index, step in enumerate(built.steps):
-        lines = [f"-- {step.heading(len(built.passed_over) + index + 1, count)}"]
+        lines = [f"-- {step.heading(index + 1, count)}"]
         if index == first_filling:
             lines.append(hive_to_show(hive_settings("dynamic_partitions"), None))
         if settings_before[index] is not None:
             lines.append(hive_to_show(settings_before[index], None))
         if kinds.kind(step.statement) == kinds.WRITE:
-            lines.append(statement_text(step.statement, with_hivevars=with_hivevars))
+            lines.append(statement_text(step.statement))
         else:
-            lines.append(hive_to_show(step.statement, None, with_hivevars=with_hivevars))
+            lines.append(hive_to_show(step.statement, None))
+        if built.run_day is not None:
+            # Each apart, as each is sent: a quote or a /* one leaves open ends with it.
+            lines = [project_log.with_today(line, built.run_day) for line in lines]
         texts.append("\n".join(lines))
     return texts
 
@@ -921,17 +1091,9 @@ def _first_filling_partitions(built: BuiltRun) -> int | None:
     return None
 
 
-def lines_before_steps(built: BuiltRun) -> list[str]:
-    """What the build prints before its first Statement: each parameter as used, the Run
-    values run_values= gave, and the Statements START_FROM passes over.
-    project.export_run_hive heads its file with them."""
-    return [*parameter_lines(built.parameters), *_lines_after_parameters(built)]
-
-
 def _lines_after_parameters(built: BuiltRun) -> list[str]:
     """What the build prints after the parameters, before its first Statement: the Run values
-    given, each as used and the value run_values= gave where that differs, then the steps
-    START_FROM passes over."""
+    and Hivevars given, each as used and the value given where that differs."""
     lines = []
     if built.run_values:
         lines.append("Run values given by run_values=, in place of what each one's function "
@@ -952,16 +1114,6 @@ def _lines_after_parameters(built: BuiltRun) -> list[str]:
         if value is None:
             line += ", so its default is sent"
         lines.append(line)
-    if built.passed_over:
-        start = built.steps[0]
-        before = "before its first write" if start.table else "before it"
-        lines.append(f"START_FROM is {python_literal(start.start_from_name)}: the "
-                     f"{counted(len(built.passed_over), 'Statement')} {before} "
-                     f"{singular_or_plural(len(built.passed_over), 'is', 'are')} passed over, "
-                     "as the run before sent them:")
-    count = len(built.passed_over) + len(built.steps)
-    for position, step in enumerate(built.passed_over, start=1):
-        lines.append(f"  {step.heading(position, count)}")
     return lines
 
 
@@ -975,7 +1127,7 @@ def _print_build(built: BuiltRun) -> None:
         print(text)
     _print_guards_let_through(built.guards_let_through)
     print(f"Built {counted(len(built.steps), 'Statement')} in order, and sent nothing: "
-          "results = built.run(query, execute) sends them.")
+          f"{results_name()} = {RUN_CALL} sends them.")
 
 
 def settings_before_each(built: BuiltRun) -> list[SessionSettings | None]:
@@ -1009,60 +1161,69 @@ def _print_guards_let_through(let_through: list[GuardLetThrough]) -> None:
 
 # --- The run ----------------------------------------------------------------------------------
 
-# The call, as the Run cell writes it and its messages name it.
+# The call, as the Loop cell writes it and its messages name it.
 RUN_CALL = "built.run(query, execute)"
+
+
+def results_name() -> str:
+    """What the run's rows are kept in, as its messages name it: results[day] inside a
+    `with log.day(day):` block, as the Loop cell keeps each Run day's rows, else results."""
+    return "results[day]" if logs.RUN_DAYS_OPEN else "results"
 
 
 def run_built(built: BuiltRun, query: Callable[[str], pd.DataFrame],
               execute: Callable[[str], None]) -> dict[str, pd.DataFrame]:
     """built.run's work: each step sent in the build's order, a line printed as each works,
     and each SELECT's rows given back by its name. The first that fails stops the rest, and
-    its error is raised again once the START_FROM that sends the rest is printed."""
-    _check_query_and_execute(query, execute)
+    its error is raised again."""
+    check_query_and_execute(RUN_CALL, query, execute)
     _check_python_steps_have_rows(built.steps)
     if not built.steps:
         print("Sent nothing: the build has no Statement to send.")
         return {}
     results: dict[str, pd.DataFrame] = {}
-    count = len(built.passed_over) + len(built.steps)
+    count = len(built.steps)
     width = max(len(step.name) for step in built.steps)
     settings_before = settings_before_each(built)
     first_filling = _first_filling_partitions(built)
     for index, step in enumerate(built.steps):
-        position = len(built.passed_over) + index + 1
-        shown = f"{position} of {count}: {step.name:<{width}}"
+        shown = f"{index + 1} of {count}: {step.name:<{width}}"
+        root, table = built.project_root, step.table or ""
+        logged_query = project_log.LoggedSend(root, table, query)
+        logged_execute = project_log.LoggedSend(root, table, execute)
+        logged_query = project_log.sends_as_of(built.run_day, logged_query)
+        logged_execute = project_log.sends_as_of(built.run_day, logged_execute)
         try:
             if index == first_filling:
-                run_execute(hive_settings("dynamic_partitions"), execute)
+                run_execute(hive_settings("dynamic_partitions"), logged_execute)
             if settings_before[index] is not None:
-                run_execute(settings_before[index], execute)
-            worked = _send_step(step, query, execute, results)
+                run_execute(settings_before[index], logged_execute)
+            worked = _send_step(step, logged_query, logged_execute, results)
         except Exception:
             print(f"{shown}  failed: see below. The Statements after it weren't sent.")
-            print("\n".join(_rerun_lines(built, index)))
             raise
         print(f"{shown}  {worked}")
     print(_run_end_line(built, results))
     return results
 
 
-def _check_query_and_execute(query: object, execute: object) -> None:
+def check_query_and_execute(call: str, query: object, execute: object) -> None:
     """Refuse a query or an execute that isn't a function, and the two given the other way
     round, before anything is sent."""
-    need_warehouse_call(RUN_CALL, "query", query,
+    need_warehouse_call(call, "query", query,
                         "A run sends each SELECT through your query, which gives back rows.")
-    need_warehouse_call(RUN_CALL, "execute", execute,
+    need_warehouse_call(call, "execute", execute,
                         "A run sends each write through your execute, which changes something.")
     is_swapped = (getattr(query, "__name__", "") == "execute"
                   or getattr(execute, "__name__", "") == "query")
     if is_swapped:
+        example = f"{results_name()} = {call}" if call == RUN_CALL else call
         refuse(
-            what=f"{RUN_CALL} was given your query and execute the other way round.",
+            what=f"{call} was given your query and execute the other way round.",
             why="It sends each SELECT through your query, which gives back rows, and each "
             "write through your execute: the other way round, each would get Hive it isn't "
             "for.",
-            fix="Pass your query first, then your execute: results = built.run(query, "
-            "execute).",
+            fix=f"Pass your query first, then your execute: {example}.",
         )
 
 
@@ -1079,10 +1240,9 @@ def _check_python_steps_have_rows(steps: list[RunStep]) -> None:
         why="A run writes a Python step's table itself: it sends the step's rows= SELECT "
         "through your query, gives the rows to the function, and saves what it gives back "
         "through your execute.",
-        fix="Give python_step the SELECT whose rows its function takes, such as its Table "
-        "notebook's rows(): python_step(add_margin, reads=[...], writes=margins, "
-        "rows=rows()). Or leave the table out of this run with leave_out=[...] in the Build "
-        "cell, and save its rows as its own notebook does.",
+        fix="Give python_step the SELECT whose rows its function takes, for example "
+        "python_step(add_margin, reads=[...], writes=margins, rows=rows()). If "
+        "another run writes this table, name it in leave_out in the Loop cell.",
         error=ValueError,
     )
 
@@ -1103,7 +1263,8 @@ def _send_step(step: RunStep, query: Callable[[str], pd.DataFrame],
     if kinds.kind(step.statement) == kinds.READ:
         rows = run_query(step.statement, query)
         results[step.result] = rows
-        return f"worked: {counted(len(rows), 'row')}, in results[{python_literal(step.result)}]"
+        return (f"worked: {counted(len(rows), 'row')}, in "
+                f"{results_name()}[{python_literal(step.result)}]")
     if step.is_python_step:
         rows = run_query(step_rows(step.statement), query)
         changed = changed_rows(step.statement, rows, RUN_CALL)
@@ -1116,45 +1277,43 @@ def _send_step(step: RunStep, query: Callable[[str], pd.DataFrame],
     return "worked"
 
 
-def _rerun_lines(built: BuiltRun, failed: int) -> list[str]:
-    """What the run prints when its step at `failed` failed: the tables it wrote before it,
-    and the START_FROM line that sends the rest from it. START_FROM names the failed step's
-    own table, or a SELECT's name, so the rerun sends no write before it again."""
-    failed_step = built.steps[failed]
-    written = list(dict.fromkeys(step.table for step in built.steps[:failed]
-                                 if step.table and step.table != failed_step.table))
-    if written:
-        lines = [f"This run wrote each table before it: {in_words(written)}."]
-    else:
-        lines = ["This run wrote no table before it."]
-    start_from = failed_step.start_from_name
-    if start_from is None:
-        start_from = _last_table_first_written_before(built, failed)
-    lines.append("To send it and the rest, run this notebook again with the parameter:")
-    lines.append(f"{START_FROM} = {python_literal(start_from)}")
-    return lines
-
-
-def _last_table_first_written_before(built: BuiltRun, failed: int) -> str:
-    """For a failed step START_FROM can't name, an Admin or Unchecked statement that writes no
-    table: the table whose first write comes last before it, which a rerun starts from and
-    writes again; "", which sends them all, when no table's first write comes before it."""
-    every = built.passed_over + built.steps
-    failed_at = len(built.passed_over) + failed
-    first_written: list[str] = []
-    for step in every[:failed_at]:
-        if step.table and step.table not in first_written:
-            first_written.append(step.table)
-    if not first_written:
-        return ""
-    return first_written[-1]
-
-
 def _run_end_line(built: BuiltRun, results: dict[str, pd.DataFrame]) -> str:
     """The run's last line: what it sent, and the names its SELECTs' rows are in results by."""
     line = f"Sent {counted(len(built.steps), 'Statement')} in order."
     if results:
         names = list(results)
-        line += (f" results holds the rows of {in_words(names)}, by name, as "
-                 f"results[{python_literal(names[0])}].")
+        kept_in = results_name()
+        line += (f" {kept_in} holds the rows of {in_words(names)}, by name, as "
+                 f"{kept_in}[{python_literal(names[0])}].")
     return line
+
+
+def build_run_in(this_project: project.Project, statements: Callable[[], object],
+                 run_values: dict[str, object] | None, leave_out: list[str] | None,
+                 hivevars: dict[str, object] | None) -> BuiltRun:
+    """Check the call before building in a Project."""
+    call = _build_run_call(statements, run_values, leave_out, hivevars)
+    if not callable(statements) or arguments_needed(statements):
+        refuse(
+            what=f"{call} was given {statements!r}, where the function statements goes.",
+            why="build_run takes the function itself, and calls it once it has read the "
+            "parameters, so the Statements are built with the values read.",
+            fix="Pass statements with no brackets after it, as project.build_run(statements), "
+            "and define it in the # scheduled cell, taking nothing.",
+            error=TypeError,
+        )
+    return build_scheduled_run(statements, run_values or {}, hivevars or {}, leave_out or [],
+                               callers_frame(), call, this_project)
+
+
+def _build_run_call(statements: object, run_values: dict[str, object] | None,
+                    leave_out: list[str] | None, hivevars: dict[str, object] | None) -> str:
+    """build_run's call as the Loop cell writes it, its keywords shown when given."""
+    shown = getattr(statements, "__name__", "statements")
+    if run_values:
+        shown += ", run_values={...}"
+    if leave_out:
+        shown += f", leave_out={leave_out!r}"
+    if hivevars:
+        shown += ", hivevars={...}"
+    return f"project.build_run({shown})"

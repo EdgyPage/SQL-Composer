@@ -1,12 +1,11 @@
-# Copilot file 10: labels, Hive functions, hand-written Hive and upkeep (sqlglot Composer 8.10)
+# Copilot file 10: labels, Hive functions and hand-written Hive (sqlglot Composer 9.0)
 
-**Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+**Follow the Steps below, then tick the Self-check. Add nothing the user didn't ask for.**
 
-Objective: label rows from a lookup or a chain of conditions, call a Hive function the
-Toolbox doesn't wrap, write a piece of Hive by hand, and keep a Saved table in order.
-Load this file when the user asks for a label column, a Hive function such as upper or
-datediff, Hive no Toolbox function writes, or dropping, repairing or counting a table.
+Objective: label rows from a lookup or conditions, call a Hive function the Toolbox
+doesn't wrap, or write a piece of Hive by hand.
+Load this file when the user asks for one, as upper or datediff. Changing, dropping or
+removing a Saved table: file 25.
 
 ## Patterns: when the user says X, do Y
 
@@ -16,12 +15,10 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 | P2 | "A when ..., else B" | `if_else(condition, "A", "B")` | R1 |
 | P3 | "A when ..., else B when ..., else C" | `first_match([...], otherwise="C")` | W2 |
 | P4 | "in capitals", "using Hive's f" | `hive_function("upper", t.c)` | W1 |
-| P5 | Hive no function writes | `unchecked_column("{m} DIV 60", m=t.minutes)` | R6 |
+| P5 | Hive no function writes | `unchecked_column(...)` | R6 |
 | P6 | a test no Condition writes | `unchecked_condition(...)` | R6 |
 | P7 | a whole statement by hand | `unchecked_hive("...")` | R6 |
-| P8 | "drop this day", "drop the table" | `admin.drop_partitions`, `admin.drop_table` | R8 |
-| P9 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R8 |
-| P10 | "add the new columns" | `admin.add_columns(t, query=query)` | R8 |
+| P8 | an ALTER no admin function writes | `unchecked_hive("ALTER TABLE ...")` | R8 |
 
 ## Terms
 
@@ -47,50 +44,49 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
   `unchecked_column("{m} DIV 60", m=t.minutes)`; `unchecked_condition("{s} RLIKE '^FAIL'",
   s=t.status)`; `unchecked_derived("parts", "SELECT ...", columns={"job_id": "bigint"})`,
   read as a table; `unchecked_hive("...")`, sent with run_query or run_execute.
-- **R7** `${hivevar:x}` is Hive as written, never a placeholder. A Script tag left as a
-  Hivevar is answered `hivevar(...)` (files 07 and 17); a day worked out when the Hive is
-  built is a Run value, written in by `hive_date(day)` (file 17).
-- **R8** Upkeep, each sent with `run_execute(..., execute)`, after `from sqlglot_composer
-  import admin`: `repair_partitions(t)` finds Partitions written outside Hive;
-  `compute_statistics(t, partition={"dt": day})` counts rows again;
-  `admin.drop_partitions(t, where=equals(t.dt, day))` and `admin.drop_table(t)` drop, only
-  when asked; `admin.add_columns(t, query=query)` adds the columns its reference gained.
-  Show each first with `show_hive(change)`; file 14's change_a_saved_table Workflow takes
-  one through as a whole job.
+- **R7** `${hivevar:x}` is Hive as written, never a placeholder; a Script tag's answers,
+  `hivevar(...)` and Run values, are file 07's.
+- **R8** **No admin function does it: `unchecked_hive`**, sent with `run_execute(...,
+  execute)`, such as a Partition's CONCATENATE, a view, or another team's table. Where a
+  file 25 admin function does it, such as `set_properties`, say so and name file 25.
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
@@ -103,23 +99,18 @@ datediff, Hive no Toolbox function writes, or dropping, repairing or counting a 
 - unchecked_condition(text, **columns)
 - unchecked_derived(name, text, columns, key=None)
 - unchecked_hive(text)
-- repair_partitions(t)
-- compute_statistics(t, partition=None, columns=False)
-- admin.drop_table(t)
-- admin.drop_partitions(t, *, where)
-- admin.add_columns(t, *, query=None)
 - run_execute(s, execute=None)
 - show_hive(*statements)
 
 ## Worked patterns
 
-### W1: each job with the city of its region, and its name in capitals
+### W1: each job's region's city, and its name in capitals
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, hive_function, mapped, statement
-from references.ops__jobs import jobs
+from tables.ops.jobs import jobs
 
-CITY_BY_REGION = {"LON": "London", "PAR": "Paris", "NYC": "New York"}
+CITY_BY_REGION = {"LON": "London", "PAR": "Paris"}
 
 s = statement(
     SELECT(jobs.job_id,
@@ -129,11 +120,11 @@ s = statement(
 )
 ```
 
-### W2: a chain of conditions, the first that holds giving the label
+### W2: a chain of conditions, the first that holds winning
 
 ```python
 from sqlglot_composer import AS, FROM, SELECT, WHERE, equals, first_match, is_in, statement
-from references.ops__job_events import job_events
+from tables.ops.job_events import job_events
 
 s = statement(
     SELECT(job_events.event_id,
@@ -154,12 +145,21 @@ s = statement(
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences,
-naming each hand-written piece.
+One ```python block for a notebook cell, then a few plain sentences naming each
+hand-written piece.
+
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
 
 ## Self-check
 
-- [ ] **C1** Each label has AS; a long lookup is a constant; no if_else is nested.
-- [ ] **C2** A `mapped` dict's keys are values the column holds.
-- [ ] **C3** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
-- [ ] **C4** Upkeep goes to run_execute; a drop only if the user asked.
+- [ ] **C1** Each label has AS; a long lookup is a constant, its keys values the column
+  holds; no if_else is nested.
+- [ ] **C2** Hand-written Hive is the smallest piece, each column a `{name}` placeholder.
+- [ ] **C3** An ALTER is unchecked_hive only where file 25 has no admin function for it.

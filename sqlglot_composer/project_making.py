@@ -1,0 +1,219 @@
+"""What a Project action makes in a Project: warehouse.py, a Building block and a Scheduled
+run's notebook, each from its Template, and the names and imports checked before one is made or
+archived.
+"""
+
+from __future__ import annotations
+
+import keyword
+import re
+from pathlib import Path
+
+from .core.refusals import refuse
+from .sql_builder.core.shared import in_words, python_literal, singular_or_plural, with_article
+from .notebooks import template_cells, write_notebook
+from .project_files import (
+    BUILDING_BLOCK, SCHEDULED_RUN, files_importing, text_to_edit, without_encoding_comment,
+)
+from .project_shared import ProjectReport, filled_template
+
+WAREHOUSE = "warehouse.py"
+# The Template a Building block is made from, in admin/templates/.
+BLOCK_TEMPLATE = "building_block"
+# The Template a Scheduled run's notebook is made from (Toolbox 8.6).
+SCHEDULED_RUN_TEMPLATE = "scheduled_run"
+# What a refusal says when a Template of admin/templates/ is missing.
+_RESTORE_TEMPLATE = ("From the Project's top folder, run "
+                     "`from sqlglot_composer import Project` and then `Project.start()`. "
+                     "It adds only what the Project is missing and writes over nothing.")
+WAREHOUSE_TEXT = r'''"""warehouse - connect, which takes your connection, and its two calls.
+
+Why: every notebook in the Project reaches the warehouse through query and execute, so a change
+to how you reach it is made here, once.
+
+Each notebook runs on its own, so each gives its connection at its top, in its setup cell, with
+connect(your_connection), before it calls query or execute; until it does, they refuse. Your
+connection is an object whose query(sql) runs Hive that gives back rows and gives them back as
+a pandas DataFrame, and whose execute(sql) runs Hive that changes something: whatever it gives
+back, execute drops. You pick which of query and execute sends each Statement, by calling
+run_query(s, query) for what gives back rows, as a SELECT does, or run_execute(s, execute)
+for what changes something, as a write does; a Scheduled run's Run cell,
+built.run(query, execute), picks for each of its Statements the same way. You edit nothing
+here, unless your connection names its two calls another way: then change the calls query and
+execute make below, and the names connect checks for, ("query", "execute"), to yours. Let your
+connection's two calls share one session, so a Session setting sent through execute holds for
+what is sent after it; and let each raise when the warehouse reports a failure, since the
+Toolbox knows a step failed only when your connection raises. Keep it importing nothing from
+building_blocks/ or tables/, so any notebook or script of yours can import it.
+"""
+
+from typing import NoReturn
+
+import pandas as pd
+
+# The connection this notebook gave connect(...): None until it connects.
+_connection = None
+
+
+def connect(connection: object) -> None:
+    """Set the connection query and execute pass each Hive string to, such as connect(conn),
+    where conn is your team's connection: an object with a query(sql) and an execute(sql)."""
+    global _connection
+    missing = [call for call in ("query", "execute")
+               if not callable(getattr(connection, call, None))]
+    if missing:
+        calls = " or ".join(f"{call}(sql)" for call in missing)
+        _refuse(
+            what=f"The connection given to connect(...), a {type(connection).__name__}, "
+            f"has no {calls} to call.",
+            why="query passes each Hive string that gives back rows to your connection's "
+            "query(sql), and execute each one that changes something to its execute(sql), "
+            "so your connection needs both.",
+            fix="Pass connect(...) the connection itself, the object with both, such as "
+            "connect(conn), where conn is your team's connection. If yours names them another "
+            "way, change the functions in your Project's warehouse.py: the names connect "
+            "checks for, (\"query\", \"execute\"), and the calls query and execute make.",
+            error=TypeError,
+        )
+    _connection = connection
+
+
+def query(hive: str) -> pd.DataFrame:
+    """Run a Hive string that gives back rows, and give them back as a pandas DataFrame."""
+    _check_connected("query")
+    return _connection.query(hive)
+
+
+def execute(hive: str) -> None:
+    """Run a Hive string that changes something, such as a write, and give back nothing."""
+    _check_connected("execute")
+    _connection.execute(hive)
+
+
+def _check_connected(call: str) -> None:
+    """Refuse a call to query or execute made before this notebook connected."""
+    if _connection is None:
+        _refuse(
+            what=f"No connection: call connect(...) first. {call}(...) was called before this "
+            "notebook gave warehouse.py its connection.",
+            why="Each notebook runs on its own, in a Python of its own, so each connects at "
+            "its top: a connection given in another notebook, or before this one's kernel "
+            "restarted, isn't this one's.",
+            fix="In this notebook's setup cell, at its top, fill in the line connect(...) "
+            "under its from warehouse import line with your connection, such as connect(conn), "
+            "where conn is your team's connection, then run that cell again.",
+            error=RuntimeError,
+        )
+
+
+def _refuse(what: str, why: str, fix: str, error: type[Exception]) -> NoReturn:
+    """Stop, with the four parts every refusal of the Toolbox has."""
+    raise error(f"\n  What happened:  {what}"
+                f"\n  Why it matters: {why}"
+                f"\n  Usual fix:      {fix}"
+                "\n  Opt-out:        none - this one can't be switched off.")
+'''
+
+
+def write_building_block(root: Path, name: str, call: str) -> ProjectReport:
+    """Make a Building block from the Project's Template after checking its name."""
+    shown = BUILDING_BLOCK.shown(name)
+    template = _project_template(root, BLOCK_TEMPLATE, call, "Building block")
+    # A Template from before 7.0 also has <BLOCK_NAME>, the name in quotes.
+    fills = {"<BLOCK>": name, "<BLOCK_NAME>": python_literal(name)}
+    try:
+        with open(BUILDING_BLOCK.path(root, name), "x", encoding="utf-8") as block:
+            block.write(filled_template(template, fills))
+    except FileExistsError:
+        refuse(what=f"{call} found {shown} already in this Project.",
+               why="Making this Building block again would write over your file.",
+               fix=f"Open {shown} or give the new Building block a name of its own.",
+               error=FileExistsError)
+    return ProjectReport([f"Wrote {shown}, from admin/templates/{BLOCK_TEMPLATE}.py:",
+                          "fill in its <...> and TODO lines."])
+
+
+def check_no_block_imports(root: Path, name: str, call: str) -> None:
+    """Refuse to archive a Building block while another file imports it."""
+    importers = [path.relative_to(root).as_posix() for path in
+                 files_importing(root, f"{BUILDING_BLOCK.folder}.{name}")]
+    if importers:
+        refuse(
+            what=f"{call}: {in_words(importers)} still "
+            f"{singular_or_plural(len(importers), 'imports', 'import')} "
+            f"{BUILDING_BLOCK.shown(name)}.",
+            why="Without the Building block, each would stop at its import.",
+            fix=f"In each file, replace the code that uses {name} and remove its import. "
+            f"Then run {call} again.",
+            error=ValueError,
+        )
+
+
+def check_block_name(name: object, call: str) -> None:
+    """Refuse a Building block's name that Python couldn't import it by."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        refuse(
+            what=f"{call}: {name!r} isn't a name Python can import a Building block by.",
+            why="A notebook imports a Building block by its file's name, as from "
+            "building_blocks.runs_per_job import runs_per_job, so the name is letters, digits "
+            "and _, not starting with a digit.",
+            fix='Write it like "runs_per_job".',
+            error=ValueError,
+        )
+    if keyword.iskeyword(name) or (name.startswith("__") and name.endswith("__")):
+        refuse(
+            what=f"{call}: {name} is a name Python keeps for itself.",
+            why="A notebook imports a Building block by its name, and Python can't import "
+            "one named so.",
+            fix=f'Name it something else, such as "{name.strip("_")}_block".',
+            error=ValueError,
+        )
+
+
+def write_scheduled_run_notebook(root: Path, name: str, call: str) -> None:
+    """Make a new folder and notebook from the Project's own Scheduled run Template."""
+    folder = SCHEDULED_RUN.path(root, name)
+    template = _project_template(root, SCHEDULED_RUN_TEMPLATE, call, "Scheduled run")
+    text = filled_template(template, {"<NAME>": name})
+    folder.mkdir(parents=True)
+    write_notebook(folder / f"{name}.ipynb", template_cells(text))
+
+
+def _project_template(root: Path, name: str, call: str, kind: str) -> str:
+    """Read the Project's own Template, or say how to put it back."""
+    template = root / "admin" / "templates" / f"{name}.py"
+    if not template.is_file():
+        subject = with_article(kind)
+        refuse(
+            what=f"{call}: there is no admin/templates/{name}.py to make it from.",
+            why=f"{subject[0].upper()}{subject[1:]} is made from the Project's own Template, "
+            "which start() wrote into admin/templates/.",
+            fix=_RESTORE_TEMPLATE,
+            error=FileNotFoundError,
+        )
+    # What is made from it is written in UTF-8.
+    return without_encoding_comment(text_to_edit(template)).replace("\r\n", "\n")
+
+
+def check_scheduled_run_name(name: object, call: str) -> None:
+    """Refuse a Scheduled run's name that Python couldn't import, as its folder and notebook
+    are named by it."""
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        refuse(
+            what=f"{call}: {name!r} isn't a name Python can import, which a Scheduled run's "
+            "name is.",
+            why="Its folder and its notebook are named by it, as scheduled_runs/weekly/"
+            "weekly.ipynb, so the name is letters, digits and _, not starting with a digit, as "
+            "a scheduler and Python read a name.",
+            fix='Write it like "weekly" or "team_days_weekly".',
+            error=ValueError,
+        )
+    if keyword.iskeyword(name) or (name.startswith("__") and name.endswith("__")):
+        refuse(
+            what=f"{call}: {name} is a name Python keeps for itself, so it can't name a "
+            "Scheduled run.",
+            why="Its folder and its notebook are named by it, and Python can't import a name "
+            "it keeps for itself.",
+            fix=f'Name it something else, such as "{name.strip("_")}_run".',
+            error=ValueError,
+        )

@@ -1,102 +1,101 @@
-# Copilot file 01: imports and the Project (sqlglot Composer 8.10)
+# Copilot file 01: imports and the Project (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the worked pattern it names, change only the tables,
 columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
 
 Objective: set up a Project, import what Toolbox code needs, and run a Statement.
-Load this file when the user starts a Project, asks what to import, or asks how to run
-something and see its rows.
+Load this file when asked to start or upgrade a Project, import names, or run something.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "start a Project" | `project.start()` in the Project's folder | R1 |
-| P2 | "read ... from ops.jobs" | `from references.ops__jobs import jobs` | W1 |
-| P3 | "my Database module", `from references import ops` | `ops.job_runs.dt` | W2 |
-| P4 | "run it", "with my query" | `rows = run_query(s, query)` | W1 |
-| P5 | "count ... for each X" | AS a count, GROUP_BY X | W3 |
-| P6 | "send this write", a CREATE or SET | `run_execute(s, execute)` | A7 |
-| P7 | "show me the Hive" | `print(to_hive(s))`, or `show_hive(s)` laid out | W1 |
-| P8 | "add a table to read" | the references Workflow | R3 |
-| P9 | "a new Saved table" | the new_table Workflow | R4 |
-| P10 | "what next?" | `project.check()`, then `project.do_next()` | R5 |
-| P11 | code passing `send=` | `query` or `execute` in its place | R6 |
-| P12 | a notebook in a subfolder | the Project's folder on `sys.path` first | R7 |
+| P1 | "start a Project" | `Project.start()` in the Project's folder | W2 |
+| P2 | "read ... from ops.jobs" | `from tables.ops.jobs import jobs` | W1 |
+| P3 | "run it", "with my query" | `rows = run_query(s, query)` | W1 |
+| P4 | "count ... for each X" | AS a count, GROUP_BY X | W1 |
+| P5 | "send this write", a CREATE or SET | `run_execute(s, execute)` | A7 |
+| P6 | "show me the Hive" | `print(to_hive(s))`, or `show_hive(s)` | W1 |
+| P7 | "my table's Hive, its rows" | `project.table("mart_dev.job_days")` | W3 |
+| P8 | "add a table to read" | `onboarding.add_table(...)` | R4 |
+| P9 | "what next?" | `project.check()` | W3 |
+| P10 | "list every table's columns" | `project.refresh_reference_sheet()` | R6 |
+| P11 | "a new Toolbox copied in" | `project.upgrade()` | R7 |
+| P12 | code passing `send=` | `query` or `execute` in its place | R8 |
+| P13 | a notebook in a subfolder | the Project's folder on `sys.path` | W3 |
 
 ## Terms
 
-- **Toolbox**: sqlglot Composer 8.10, which writes Hive from Python.
-- **Project**: a folder holding the Toolbox's folder, `sqlglot_composer/`, and the user's
-  notebooks.
-- **Statement**: one Hive query, built with `statement(...)`.
-- **Table reference**: a file in references/ describing one table: its columns, types,
-  partitions and Key, the columns that tell one row from another.
-- **Saved table**: a table the user's own notebook writes; a **Workflow**, a job's steps,
-  run from its notebook in admin/workflows/.
+- **Toolbox**: sqlglot Composer 9.0, which writes Hive from Python.
+- **Project**: a folder holding `sqlglot_composer/` and the user's tables.
+- **Statement**: one Hive query, from `statement(...)`.
+- **A table's file**: tables/<database>/<table>.py. A source table's holds its `Table(...)`; a
+  **Saved table**'s, a table the user writes, its `SavedTable(...)`, Decision lines and logic.
+- **Decision line**: a line of that file in capitals, such as `KIND = "history"`, which only
+  the user answers.
 
 ## Rules
 
-- **R1** The Project is any folder of the user's, such as my_project/, with
-  `sqlglot_composer/` copied in whole. There, `from sqlglot_composer import project`, then
-  `project.start()`, writes admin/, references/, building_blocks/, tables/ and warehouse.py.
-- **R2** warehouse.py holds `connect(connection)`, which each notebook's setup cell calls
-  first; `query(hive)`, giving a pandas DataFrame; and `execute(hive)`, which changes
-  something. Imports: the Toolbox's, then the Table references, then warehouse's.
-- **R3** A table to read: the references Workflow runs
-  `project.add_references(["ops.job_runs"], query=query)`, writing
-  references/ops__job_runs.py, its Key proposed for the user to accept.
-- **R4** A Saved table: the new_table Workflow runs `project.new_table("mart.job_day_runs")`,
-  writing its notebook and Table reference (file 06).
-- **R5** `project.check()` names each Workflow notebook's next step; `project.do_next()` runs
-  those it can. A Table reference's `# TODO` line blocks nothing.
-- **R6** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes;
-  never `query(s)` or `query(to_hive(s))`.
-- **R7** In a subfolder, such as tables/mart__job_day_runs/: `import pathlib`, `import sys`,
-  then `sys.path.insert(0, str(pathlib.Path.cwd().parents[1]))`.
-- **R8** A Windows path is typed with forward slashes, `"C:/work/my_project"`.
+- **R1** The Project is any folder of the user's with `sqlglot_composer/` copied in whole.
+  There, `Project.start()` writes admin/, tables/, building_blocks/, scheduled_runs/ and
+  warehouse.py.
+- **R2** warehouse.py holds `connect(connection)`, which each notebook calls first;
+  `query(hive)`, giving a pandas DataFrame; and `execute(hive)`, which changes something.
+- **R3** One import per table, from its file: `from tables.ops.job_runs import job_runs`.
+- **R4** A table to read has a file first: `onboarding.add_table("ops.job_runs", query)`
+  writes it (file 02). A Saved table: file 06.
+- **R5** `project.check()` lists what waits on the user, each with its file and line: they
+  edit that line, save and check again. The Toolbox reads a table's file, and what it
+  imports, as last saved: an edit needs no restart, except to use, in a cell, a name you
+  imported before it.
+- **R6** `project.refresh_reference_sheet()` writes tables/reference_sheet.csv, a row per
+  column of every table.
+- **R7** A new Toolbox: copy its `sqlglot_composer/` in place of the old, restart the kernel,
+  run `project.upgrade()` once, then `project.check()`. It sends nothing.
+- **R8** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)` writes;
+  never `query(s)`.
+- **R9** Type a Windows path with forward slashes, `"C:/work/my_project"`.
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
-- project.start()
-- project.add_references(names, *, query=None)
-- project.new_table(name, template='saved_table', queries=None, *, query=None)
-- project.check(*, query=None)
-- project.do_next(workflow=None)
 - statement(*clauses, returns_all_rows=False)
 - SELECT(*columns)
 - FROM(table, reads_all_partitions=False)
@@ -109,44 +108,21 @@ something and see its rows.
 - run_execute(s, execute=None)
 - to_hive(s)
 - show_hive(*statements)
+- Project(root)
+- Project.start()
+- project.check(query=None)
+- project.table(name)
+- project.refresh_reference_sheet(name=None)
+- project.upgrade()
 
 ## Worked patterns
 
-### W1: one day's rows, the Hive shown, then run
-
-```python
-from sqlglot_composer import FROM, SELECT, WHERE, equals, run_query, statement, to_hive
-from references.ops__job_runs import job_runs
-from warehouse import query
-
-s = statement(
-    SELECT(job_runs.run_id, job_runs.job_id, job_runs.status),
-    FROM(job_runs),
-    WHERE(equals(job_runs.dt, "2026-09-24"), equals(job_runs.status, "FAILED")),
-)
-print(to_hive(s))
-rows = run_query(s, query)
-```
-
-### W2: through `from references import ops`
-
-```python
-from sqlglot_composer import FROM, SELECT, WHERE, equals, statement
-from references import ops
-
-s = statement(
-    SELECT(ops.job_runs.run_id, ops.job_runs.status),
-    FROM(ops.job_runs),
-    WHERE(equals(ops.job_runs.dt, "2026-09-24")),
-)
-```
-
-### W3: a count for each value, run
+### W1: a count for each value of one day, the Hive shown, then run
 
 ```python
 from sqlglot_composer import (AS, FROM, GROUP_BY, SELECT, WHERE, count_rows, equals,
-                              run_query, statement)
-from references.ops__job_runs import job_runs
+                              run_query, statement, to_hive)
+from tables.ops.job_runs import job_runs
 from warehouse import query
 
 s = statement(
@@ -155,25 +131,51 @@ s = statement(
     WHERE(equals(job_runs.dt, "2026-09-24")),
     GROUP_BY(job_runs.status),
 )
+print(to_hive(s))
 rows = run_query(s, query)
+```
+
+### W2: start a Project, in a notebook in its folder
+
+```python
+from sqlglot_composer import Project
+
+Project.start()
+```
+
+### W3: a notebook in admin/: what waits, then one table's Hive and rows
+
+```python
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path.cwd().parent))  # the Project's folder
+from sqlglot_composer import Project
+from warehouse import query
+
+project = Project("..")
+print(project.check())
+table = project.table("mart_dev.job_day_facts")
+table.hive()
+table.preview(query)
 ```
 
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
+1. **Find.** Match each part of the request to a Patterns row.
 2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+   values; import every name.
+3. **Check.** Tick each Self-check line, fix failures, then reply as Output says.
 
 ## Output
 
-1. **Code**: one ```python block to paste into a notebook cell.
+1. **Code**: one ```python block for a notebook cell.
 2. **Notes**: a few plain sentences: what it gives, each opt-out and why.
 
 ## Self-check
 
-- [ ] **C1** Every name is imported by name and is this file's or the user's.
-- [ ] **C2** Each table is a Table reference's name, such as `job_runs`, never text.
-- [ ] **C3** Each partitioned table read is bounded on its partition column (A5).
-- [ ] **C4** Each calculation has AS; the other SELECT columns are in GROUP_BY, if any.
+- [ ] **C1** Every name is imported and is this file's or the user's.
+- [ ] **C2** Each table is a name imported from its file, such as `job_runs`, never text.
+- [ ] **C3** Each partitioned table read is bounded on its partition (A5).
+- [ ] **C4** Each calculation has AS; other SELECT columns are in GROUP_BY, if any.
 - [ ] **C5** Asked to run it: `rows = run_query(s, query)`.

@@ -1,142 +1,135 @@
-# Copilot file 06: saving a table (sqlglot Composer 8.10)
+# Copilot file 06: a Saved table's file (sqlglot Composer 9.0)
 
-**Find the request in Patterns, copy the worked pattern it names, change only the tables,
-columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
+**Find the request in Patterns, copy the worked pattern it names with the user's names
+and values, then tick the Self-check. Add nothing else.**
 
-Objective: write a Saved table from a Statement, in its Table notebook. Load this file when
-the user saves rows into their own table or writes a logic cell.
+Objective: write or change a Saved table's file, and save its rows. Load this file when
+asked for either.
 
 ## Patterns: when the user says X, do Y
 
 | ID | The user says | Do | Copy |
 |---|---|---|---|
-| P1 | "write ... into my Saved table, replacing that day" | `INSERT_OVERWRITE(t)` first | W1 |
-| P2 | "add ... to it, keeping what it holds" | `INSERT_INTO(t)` first | R2 |
-| P3 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition={"dt": D})` | R3 |
-| P4 | a table with a Key | one row per Key | R4 |
-| P5 | "the logic cell", create(), write() | the logic cell's shape | W2 |
-| P6 | "rows(day)", "for DAY" | rows takes the day; DAY a constant | R6 |
-| P7 | "several days a run", "the run's period" | `write_days(first_day, last_day)` | R7 |
-| P8 | "send it myself, now" | create, Session setting, write | R8 |
-| P9 | "show me first", "preview" | `show_hive(...)`, `run_query(preview(), query)` | R9 |
-| P10 | "make its notebook", "the Hive in a file" | file 14; the `export_hive()` cell | R10 |
+| P1 | "a new Saved table", "save this query" | its whole file | W1 |
+| P2 | "write into my Saved table, replacing that day" | `INSERT_OVERWRITE(t)` first | R2 |
+| P3 | "add to it, keeping its rows" | `INSERT_INTO(t)` first | R2 |
+| P4 | "write the Partition dt = D" | `INSERT_OVERWRITE(t, partition=...)` | R3 |
+| P5 | a table with a Key | one row per Key | R4 |
+| P6 | "today's day each run" | `DAY = run_value(today)` | R6 |
+| P7 | "several days a run", "the run's period" | `write_days(first, last)` | R7 |
+| P8 | "make it", "show me first" | hive, preview, create, write | W2 |
+| P9 | "use this in many tables" | a Building block | R9 |
+| P10 | "an empty file" | `onboarding.add_table("mart_dev.x")` | R8 |
+| P11 | "as Parquet" | `stored_as="PARQUET"` | R11 |
 
 ## Terms
 
-- **Saved table**: a table of the user's that a Statement writes; its Table reference (file
-  02) lists its columns, Partitions, Key and location.
-- **Partition**: the rows sharing one value of each partition column. **Key**: the columns
-  whose values name one row.
-- **Table notebook**: tables/<db>__<table>/<db>__<table>.ipynb; its **logic cell**, first
-  line `# logic`, holds only imports, constants and functions.
-- **Session setting**: a Hive SET a write may need first, from `hive_settings(...)`.
+- **Saved table**: a table the user's Statements write. Its file,
+  tables/<database>/<table>.py, holds its `SavedTable(...)`, its **Decision lines**, `KIND`
+  and `WRITE`, which only the user answers, then create(), preview() and write().
+- **Partition**: rows sharing one value of each partition column. **Key**: the columns naming
+  one row.
 
 ## Rules
 
-- **R1** A write's SELECT gives exactly the table's columns, by name, in order, the
-  partition column last; each calculation is named after its column:
-  `AS(count_rows(), "runs")`.
-- **R2** Each Partition the rows hold replaced: INSERT_OVERWRITE. Rows added to what is
-  there: INSERT_INTO; a rerun adds them twice.
-- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, its column left
-  out of SELECT.
-- **R4** A table with a Key gets one row per Key, by GROUP_BY over the Key or
-  SELECT_DISTINCT, or the write is refused. `unproven_key=True` only if the user says why.
-- **R5** The logic cell has W2's shape, `PARTITIONED_BY = []` for none, and calls no
-  run_query or run_execute.
-- **R6** Asked for `rows(day)`: rows takes `day` and bounds its read with
-  `equals(t.dt, day)`; a constant `DAY = "2026-09-24"` sits above; `preview()` returns
-  `statement(*rows(DAY))` and `write()` `statement(INSERT_OVERWRITE(t), *rows(DAY))`.
-- **R7** Several days a run, or a Scheduled run's period (file 18):
-  `rows(first_day, last_day)` bounds its read with `between(...)`;
-  `write_days(first_day, last_day)` is `statement(INSERT_OVERWRITE(t), *rows(first_day,
-  last_day))`; `write()` returns `write_days(...)` with its own days.
-- **R8** Sent by hand: `run_execute(create(), execute)` once, then
-  `run_execute(hive_settings("dynamic_partitions"), execute)`, then
-  `run_execute(write(), execute)`.
-- **R9** Otherwise the next cell runs `show_hive([create(), write()])` and
-  `run_query(preview(), query)`; `project.run_tables(execute=execute)` sends the writes.
-- **R10** `project.new_table(...)` (file 14) makes the notebook; its `export_hive()` cell
-  writes its .hql.
-- **R11** Kind (file 14): `"history"` if a write keeps the rows there, else `"rebuilt"`.
+- **R1** A write's SELECT gives the table's exact columns, in order, the partition column
+  last; name each calculation for its column (A3).
+- **R2** Replace each Partition the rows hold: INSERT_OVERWRITE. Add to what is there:
+  INSERT_INTO (a rerun adds twice).
+- **R3** One named Partition: `INSERT_OVERWRITE(t, partition={"dt": day})`, dt out of SELECT.
+- **R4** A table with a Key gets one row per Key, by GROUP_BY over it or SELECT_DISTINCT, or
+  is refused; `unproven_key=True` only if the user says why.
+- **R5** `KIND = "rebuilt"`, `WRITE = None`: each write replaces the whole table.
+  `KIND = "history"`: it keeps the rows before, and WRITE says how, write() matching:
+  `"replace_partition"`, INSERT_OVERWRITE; `"append"`, INSERT_INTO; `"new_rows"`,
+  `INSERT_INTO(t, only_new_rows=True)`; `"newest_version"`,
+  `INSERT_OVERWRITE(t, newest_version=s.version_n)`. Not said: ask.
+- **R6** A fixed day: `DAY = "2026-09-24"`. Each run's day: `DAY = run_value(today)`, both
+  imported: today, or, in a scheduler's notebook (file 18), the day it is run for.
+- **R7** Several days a run: `rows(first, last)` bounds its read with `between(...)`;
+  `write_days(first, last)` is `statement(INSERT_OVERWRITE(t), *rows(first, last))`, which
+  write() calls.
+- **R8** `from sqlglot_composer import onboarding`; `onboarding.add_table("mart_dev.x")`,
+  no query, writes the file, each `<...>` to fill in.
+- **R9** A Building block, code several tables import: `project.new_block("runs_per_job")` makes
+  building_blocks/runs_per_job.py, a function giving a named subquery.
+- **R10** The file calls no run_query or run_execute: W2 sends. `.export()` writes its .hql,
+  to read, never edit; run it after each edit.
+- **R11** `stored_as=`: `"ORC"`, or `"PARQUET"` if the user asks. Choose before
+  create(execute): a later edit changes no table. For each new table: `"stored_as": "PARQUET"`
+  in admin/databases.py's DEV.
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
-- project.new_table(name, template='saved_table', queries=None, *, query=None)
-- project.load(name)
-- project.run_tables(*, execute=None, tables=None)
+- SavedTable(name, columns, **arguments)
 - create_table(t, may_exist=False)
-- INSERT_OVERWRITE(table, unproven_key=False, partition=None)
+- INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - INSERT_INTO(table, unproven_key=False, partition=None, only_new_rows=False, reads_whole_table=False)
-- hive_settings(*names, sets=None)
-- run_query(s, query=None)
-- run_execute(s, execute=None)
-- show_hive(*statements)
+- run_value(function, *arguments, **keywords)
+- today(utc_offset_hours=0)
+- onboarding.add_table(name, query=None, *, overwrite=None)
 
 ## Worked patterns
 
-### W1: one day's rows written into a Saved table, replacing the day
+### W1: tables/mart_dev/job_day_events.py, a day a write (Key job_id, dt)
 
 ```python
-from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE,
-                              count_rows, equals, statement)
-from references.mart__job_day_events import job_day_events
-from references.ops__job_events import job_events
-
-s = statement(
-    INSERT_OVERWRITE(job_day_events),
-    SELECT(job_events.job_id, AS(count_rows(), "events"), job_events.dt),
-    FROM(job_events),
-    WHERE(equals(job_events.dt, "2026-09-24")),
-    GROUP_BY(job_events.job_id, job_events.dt),
-)
-```
-
-### W2: mart.job_day_events's logic cell (Key job_id and dt)
-
-```python
-# logic
 from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause,
-                              Statement, count_rows, create_table, equals, statement)
-from references.mart__job_day_events import job_day_events
-from references.ops__job_events import job_events
+                              SavedTable, Statement, count_rows, create_table, equals,
+                              statement)
+from tables.ops.job_events import job_events
 
-READS = equals(job_events.dt, "2026-09-24")
-PARTITIONED_BY = ["dt"]
+job_day_events = SavedTable(
+    "mart_dev.job_day_events",
+    columns={"job_id": "bigint", "events": "bigint", "dt": "string"},
+    partitioned_by=["dt"],
+    key=["job_id", "dt"],
+    stored_as="ORC",  # or "PARQUET"
+    location="/data/your_team/dev/mart_dev.db/job_day_events",
+)
+
+KIND = "history"
+WRITE = "replace_partition"
+
+DAY = "2026-09-24"
 
 
 def create() -> Statement:
@@ -147,7 +140,7 @@ def rows() -> list[Clause]:
     return [
         SELECT(job_events.job_id, AS(count_rows(), "events"), job_events.dt),
         FROM(job_events),
-        WHERE(READS),
+        WHERE(equals(job_events.dt, DAY)),
         GROUP_BY(job_events.job_id, job_events.dt),
     ]
 
@@ -160,20 +153,30 @@ def write() -> Statement:
     return statement(INSERT_OVERWRITE(job_day_events), *rows())
 ```
 
+### W2: admin/workbench.ipynb, after its first cell
+
+```python
+from warehouse import execute, query
+
+job_day_events = project.table("mart_dev.job_day_events")
+job_day_events.hive()
+job_day_events.preview(query)
+job_day_events.create(execute)  # once
+job_day_events.write(execute)
+job_day_events.export()
+```
+
 ## Steps
 
-1. **Find.** Match each part of the request to a Patterns row. Then step 2.
-2. **Copy.** Copy the worked pattern or rule it names, with the user's tables, columns and
-   values. Done when every name is imported; then step 3.
-3. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+1. **Copy** what Patterns names, with the user's names. Then step 2.
+2. **Check.** Tick the Self-check, fix failures, reply as Output says.
 
 ## Output
 
-One ```python block the user can paste into a notebook cell, then a few plain sentences.
+One ```python block, its file's path above it; then a few sentences.
 
 ## Self-check
 
 - [ ] **C1** The write clause comes first; SELECT gives the table's columns, in order.
-- [ ] **C2** Replacing is INSERT_OVERWRITE; adding, INSERT_INTO.
-- [ ] **C3** A Key is proved by GROUP_BY over it; each read is bounded.
-- [ ] **C4** A logic cell calls no run_query or run_execute.
+- [ ] **C2** KIND and WRITE match write().
+- [ ] **C3** A Key is proved by GROUP_BY over it; each read is bounded; no run_query.

@@ -1,0 +1,166 @@
+# Copilot file 25: change and clean up a Saved table (sqlglot Composer 9.0)
+
+**Find the request in Patterns, copy the call it names, with the user's table, columns and
+values, then tick the Self-check. Add nothing else.**
+
+Objective: change one of the user's Saved tables, or remove what they no longer need.
+Load this file when asked to drop, alter, rename, move, repair or remove a table, a column
+or a Partition.
+
+## Patterns: when the user says X, do Y
+
+| ID | The user says | Do | Copy |
+|---|---|---|---|
+| P1 | "rename column a to b", "make x bigint" | `t.change(execute, rename=...)`, `retype=` | W1 |
+| P2 | "add a column to my table" | `t.change(execute, add_columns=...)` | R2 |
+| P3 | "carry the new column to every table" | `project.change_column(...)` | W2 |
+| P4 | "add this day's Partition" | `t.change(execute, add_partitions=...)` | R2 |
+| P5 | "drop this day" | `admin.drop_partitions` | W3 |
+| P6 | "drop the table" | `t.change(execute, drop_table=True)` | R4 |
+| P7 | "remove this table", "start over" | `t.remove()` | R5 |
+| P8 | "set its properties", "point it at its folder" | `admin.set_properties`, `admin.set_location` | R6 |
+| P9 | "move it to its own folder" | `admin.move_to_own_folder`, then `admin.check_the_copy` | R7 |
+| P10 | "repair", "count its rows again" | `repair_partitions`, `compute_statistics` | R6 |
+| P11 | CONCATENATE, a view, another team's table | `unchecked_hive` | R8 |
+| P12 | "rename the table" | A12's line | R9 |
+
+## Terms
+
+- **Saved table**: a table the user writes; its file, tables/<database>/<table>.py, holds its
+  columns, `location=` and logic. A **Partition**: the rows sharing one value of a partition
+  column.
+- **Admin statement**: a Statement, from an `admin` function, changing a Saved table's
+  definition or deleting its data.
+
+## Rules
+
+- **R1** `t.change(execute, ...)` shows the Hive, sends each ALTER and writes the columns in
+  the table's file. Tell the user to edit preview() and write() too: each call reads
+  the file as last saved.
+- **R2** Its changes, one or several in a call: `add_columns={"fails": "bigint"}`,
+  `rename={"events": "event_count"}`, `retype={"minutes": "bigint"}` (no undo) and
+  `add_partitions=equals(t.dt, "2026-09-25")`. Rows already written read NULL in a new column.
+- **R3** `project.change_column("status", "string", from_table="ops.job_runs",
+  to="mart_dev.all_runs")` shows the change in each table on the way, sending nothing;
+  `change.run(query, execute, days=[...])` does it and writes those days again. Stopped at a
+  Decision line: the user edits the SELECTs it names, answers True and runs both cells again.
+  `project.cancel_column_change()` gives up.
+- **R4** A drop only when asked. `drop_table=True` goes alone and keeps the file.
+- **R5** `t.remove()` moves the table's files to admin/removed/ and sends nothing, refused
+  while another file imports it. Drop it first (R4) if its rows go too. Converting again: file
+  07. A Building block: `project.remove_block("name")`. Never delete files by hand.
+- **R6** An admin function gives a Statement: show it with `show_hive(change)`, then send it
+  with `run_execute(change, execute)`. `admin.set_properties(t)`, from its file;
+  `admin.set_location(t)`, no Partitions; `repair_partitions(t)`;
+  `compute_statistics(t, partition={"dt": day})`.
+- **R7** Moving is two lists, each sent in turn: `admin.move_to_own_folder(t, query=query)`,
+  then `admin.check_the_copy(t, query=query)`; never a DROP first.
+- **R8** **Nothing above does it: `unchecked_hive("...")`**, such as `ALTER TABLE t
+  CONCATENATE`, or a table that isn't the user's. For TRUNCATE, drop its Partitions.
+- **R9** No call renames a table: make one of the new name (file 06), then R4 and R5.
+
+## Always: A1 to A10, named rules, A11, A12
+
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
+- **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
+  Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
+- **A6** Give every ORDER_BY a LIMIT.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
+- **A11** Read each Derived table once; SELECT in it only what is read after; filter and
+  group before joining; fix rows a join repeats by its whole Key or a total first, not
+  SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
+
+## Names for this objective, with their arguments
+
+- admin.drop_partitions(t, *, where)
+- unchecked_hive(text)
+- run_execute(s, execute=None)
+- show_hive(*statements)
+- t.change(execute, *, add_columns=None, rename=None, retype=None, add_partitions=None, drop_table=False)
+- t.remove()
+- project.change_column(column, column_type=None, *, from_table, to, remove=False, leave_out=None)
+
+## Worked patterns
+
+### W1: rename column events to event_count
+
+```python
+from tables.mart_dev.job_day_events import job_day_events
+from warehouse import execute
+
+job_day_events.change(execute, rename={"events": "event_count"})
+# then rename it in preview() and write()
+```
+
+### W2: a source's new column, two cells
+
+```python
+change = project.change_column("status", "string", from_table="ops.job_runs",
+                               to="mart_dev.all_runs")
+
+# In the next cell, once read:
+from sqlglot_composer import days_between
+from warehouse import execute, query
+
+change.run(query, execute, days=days_between("2026-09-23", "2026-09-24"))
+```
+
+### W3: drop three days
+
+```python
+from sqlglot_composer import admin, between, run_execute, show_hive
+from tables.mart_dev.job_day_events import job_day_events
+from warehouse import execute
+
+change = admin.drop_partitions(job_day_events,
+                               where=between(job_day_events.dt, "2026-09-01", "2026-09-03"))
+show_hive(change)
+# Read it first: a drop can't be undone.
+run_execute(change, execute)
+```
+
+## Steps
+
+1. **Find** each part of the request in Patterns. Then step 2.
+2. **Copy** the call it names, with the user's table and values. Then step 3.
+3. **List** each step end to end, marked as A12 says. Then step 4.
+4. **Check.** Tick the Self-check, fix failures, reply as Output says.
+
+## Output
+
+One ```python block for a cell, then every step, in order, marked as A12 says, and what can't
+be undone.
+
+## Self-check
+
+- [ ] **C1** Each change is `t.change`'s or an admin function's if one does it.
+- [ ] **C2** An Admin statement is shown, then sent with run_execute; a drop if asked.
+- [ ] **C3** Removing is `t.remove()`, never files deleted by hand.
+- [ ] **C4** Each step is marked; Hive by hand has A12's line first.

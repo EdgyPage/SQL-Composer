@@ -1,0 +1,4 @@
+# Git reads these lines after your own .gitignore, so a line there such as *.xlsx leaves no
+# file of the Toolbox out of your commit.
+!*
+__pycache__/

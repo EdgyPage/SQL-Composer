@@ -15,9 +15,10 @@ from typing import NoReturn
 
 import pandas as pd
 
-from . import kinds
-from .clauses import Statement, read_bounds
-from .refusals import (
+from .core import kinds
+from .core.clauses import Statement, read_bounds
+from .core.compared_hive import normalised_query, query_columns, rows_compared
+from .core.refusals import (
     kind_name,
     need_warehouse_call,
     refuse,
@@ -26,11 +27,11 @@ from .refusals import (
 )
 from .running import (hive_without_automatic_limit, need_statement, send_logged,
                       statement_tree, statements_within, with_hivevar_values)
-from .script_tags import readable_tags
-from .shared import counted, in_words, singular_or_plural
-from .tables import Column, Table, Verdict, literal, python_text
-from .trees import unchecked_calls
-from .writing import hive_text, normalised_query, query_columns, rows_compared
+from .core.script_tags import readable_tags
+from .sql_builder.core.shared import counted, in_words, singular_or_plural
+from .core.tables import Column, Table, Verdict, literal, python_text
+from .sql_builder.core.trees import unchecked_calls
+from .sql_builder.core.writing import hive_text
 
 _THE_SAME = "once both are written out the same way"
 
@@ -477,7 +478,8 @@ def _rows_verdict(result: pd.DataFrame, columns: list[str], where: str, call: st
             what=f"{call}: your query gave back {counted(len(result.columns), 'column')} and "
             f"{counted(len(result), 'row')}, where the comparison gives "
             f"{wanted} columns and at least 1 row.",
-            why="It reads the counts and the rows that differ from what comes back, by place.",
+            why="It reads the counts and the rows that differ from what comes back, by "
+            "position.",
             fix="Make your query return the warehouse's answer as it is, every column and row.",
             error=ValueError,
         )

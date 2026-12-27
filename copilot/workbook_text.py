@@ -1,4 +1,4 @@
-# sqlglot Composer 8.10 - copy it, then edit your copy
+# sqlglot Composer 9.0 - copy it, then edit your copy
 """Write an Excel workbook as text for a Copilot chat: its Tables, formulas, PivotTables and
 Power Queries, and the order in which each piece reads the others.
 
@@ -35,9 +35,9 @@ that order.
 A loop, such as a query reading a Table whose formulas read that query's own Table, has no
 such order. The script names each link of it, writes nothing, and exits with 1.
 
-It reads the workbook with the Toolbox's own reader, sqlglot_composer/workbook_reader.py:
-keep the sqlglot_composer folder beside the copilot folder that holds this script, as the
-download holds them. It needs nothing installed but Python, reads only the workbook you name,
+It reads the workbook with the Toolbox's own reader,
+sqlglot_composer/sql_builder/workbooks/reader.py: keep the sqlglot_composer folder beside the
+copilot folder that holds this script, as the download holds them. It needs nothing installed but Python, reads only the workbook you name,
 and writes only the .txt beside it. It runs nothing the workbook holds.
 """
 
@@ -48,24 +48,25 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-# The reader is loaded alone, from the Toolbox's folder beside this one, and never through the
-# Toolbox's own import, which needs sqlglot; the folder is on the path only while it loads.
-TOOLBOX = str(Path(__file__).resolve().parent.parent / "sqlglot_composer")
-sys.path.insert(0, TOOLBOX)
+# The reader is loaded alone, from the Toolbox's sql_builder/workbooks/, and never through the
+# Toolbox's own import, which needs sqlglot; workbooks/ is on the path only while it loads.
+WORKBOOKS = str(Path(__file__).resolve().parent.parent / "sqlglot_composer" / "sql_builder"
+                / "workbooks")
+sys.path.insert(0, WORKBOOKS)
 try:
-    import workbook_reader
-    from workbook_reader import (LoopError, Piece, PivotCell, PivotField, PivotFilter,
-                                 PivotLine, PivotSource, PivotTable, PivotValue, Sheet, Slicer,
-                                 Table, Timeline, Workbook)
+    import reader as workbook_reader
+    from reader import (LoopError, Piece, PivotCell, PivotField, PivotFilter, PivotLine,
+                        PivotSource, PivotTable, PivotValue, Sheet, Slicer, Table, Timeline,
+                        Workbook)
 except ModuleNotFoundError:
     sys.exit("workbook_text.py can't find the workbook reader, "
-             "sqlglot_composer/workbook_reader.py.\n"
+             "sqlglot_composer/sql_builder/workbooks/reader.py.\n"
              "Why: it reads your workbook with the Toolbox's reader, which it looks for in "
-             f"{TOOLBOX}.\n"
-             "Usual fix: put the download's sqlglot_composer folder there, beside the copilot "
-             "folder that holds this script; nothing needs installing.")
+             f"{WORKBOOKS}.\n"
+             "Usual fix: put the download's whole sqlglot_composer folder beside the "
+             "copilot folder that holds this script; nothing needs installing.")
 finally:
-    sys.path.remove(TOOLBOX)
+    sys.path.remove(WORKBOOKS)
 
 # The title the Formula workbook's Steps sheet starts with, which the text shows in one line.
 STEPS_TITLE = "Formula workbook: how to fill it in"

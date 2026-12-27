@@ -1,4 +1,4 @@
-# Copilot file 24: a PivotTable's Pivot filters into Hive (sqlglot Composer 8.10)
+# Copilot file 24: a PivotTable's Pivot filters into Hive (sqlglot Composer 9.0)
 
 **Use this file as reference while you follow file 15's steps and write each PivotTable by
 file 20: find each Pivot filter in Patterns, then write the condition its rule gives.**
@@ -24,7 +24,7 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   **slicer** (a box of a field's items, on each pivot connected to it), a **Timeline** (the
   same of dates), a value filter (Top or Bottom).
 - **Blank item**: the pivot's `(blank)`, the rows where f is NULL.
-- **A Decision in convert**: a question convert's notebook asks you, here whether to keep
+- **A Decision in convert**: a line in the table's file which you answer, here whether to keep
   the filter, fold it into the grain or write a table or batch per value (file 22).
 
 ## Rules: Pivot filters
@@ -40,8 +40,13 @@ file 11 (formulas), file 12 (Power Query) and file 20 (PivotTables).
   WHERE item_rank <= n); Bottom ASC. Its second read stays.
   - If the pivot shows f's blank item: `f IS NULL OR` before it, as NULL is in no IN list.
 - Each goes in the WHERE of the source's read, at every level. **On the line above each
-  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), its kind
-  Report filter, hidden items, slicer, Timeline or value filter; and in the map's Marks.
+  condition, write `-- Pivot filter: <kind> <field>`** (in a CASE, before its WHEN), and in the
+  map's Marks. The kinds, each by its rule:
+  Report filter PF1, hidden items PF2, slicer PF3, Timeline PF4, value filter PF5.
+
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Worked patterns
 
@@ -61,6 +66,15 @@ SUM(duration_mins)) AS item_rank FROM <database>.job_runs WHERE status IS NULL O
 status <> 'TEST' GROUP BY status) r WHERE item_rank <= 2))
 GROUP BY status
 ```
+
+## Convertible Hive
+
+Unless the user says "plain Hive", write Hive that convert takes without a guess:
+- Alias each column in each Staging table and the final SELECT, or it is named `_c0`.
+- The final SELECT is the target's columns in order, or the write is refused.
+- No `SELECT *` from a Staging table, or convert guesses its columns.
+- Each Staging table written once, before it's read, or the read is refused.
+Self-check: Every column has a name; the final SELECT is the target's columns in order.
 
 ## Self-check
 

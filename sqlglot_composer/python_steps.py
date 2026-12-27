@@ -18,13 +18,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import kinds
-from .clauses import Statement
-from .refusals import kind_name, refuse
-from .shared import in_words, with_article
-from .tables import COMPARABLE_VALUES, Column, Table, literal, type_family, value_family
+from .core import kinds
+from .core.clauses import Statement
+from .core.refusals import kind_name, refuse
+from .sql_builder.core.shared import in_words, with_article
+from .core.tables import (
+    COMPARABLE_VALUES, Column, Table, literal, table_node, type_family, value_family,
+)
+from .sql_builder.core.trees import Node
 from .unchecked import UncheckedStatement
-from .writing import hive_text
+from .sql_builder.core.writing import hive_text
+from .project_files import logic_notebook
+from .project_log import project_on_either_layout
 
 # What a refusal's usual fix shows a call as.
 _EXAMPLE = "python_step(add_margin, reads=[sales.price, sales.cost], writes=margins)"
@@ -103,8 +108,7 @@ def python_step(function: Callable[..., object], *, reads: list[Column | Table],
     Where the function lives is read from the function itself: its file, from your Project's
     folder (or, outside a Project, the folder it is in), its name and its first line. Keep it
     in a file of building_blocks/, which project.new_block(...) makes, so its line stays put;
-    one defined in a Table notebook's logic cell, as project.load runs it, is named by that
-    notebook; one defined in a cell you run is named by its notebook when JupyterLab tells the
+    one defined in a cell you run is named by its notebook when JupyterLab tells the
     Toolbox the notebook's name, and otherwise as "in a notebook"; its line is a line of the
     cell.
     A lambda, or anything else that isn't a function written with def, is refused, since it
@@ -113,12 +117,11 @@ def python_step(function: Callable[..., object], *, reads: list[Column | Table],
     It sends nothing. export_lineage draws it as one step it can't see inside, from the columns
     it read to the table it wrote, with a section of the report naming the function, such as
     "changed in Python by `building_blocks/margins.py:add_margin`, line 12". show_hive prints
-    comment lines saying what it is, run_query and run_execute refuse it, and a Table notebook's
-    write() may give it beside its Statements: project.run_tables passes over it, but still puts
-    it in order.
+    comment lines saying what it is, run_query and run_execute refuse it, and a Saved table's
+    write() may give it beside its Statements: a Scheduled run puts it in order with them.
 
-    `rows` is the SELECT whose rows the function takes, such as the rows() of its Table
-    notebook's logic: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given
+    `rows` is the SELECT whose rows the function takes, such as the rows() of its Saved
+    table's file: python_step(add_margin, reads=[...], writes=margins, rows=rows()). Given
     it, a Scheduled run writes the table itself: built.run(query, execute) sends rows through
     your query, gives the DataFrame to the function, and saves what it gives back to `writes`
     through your execute, overwriting each Partition its rows fill. Without it, the step is
@@ -229,10 +232,13 @@ def saving_hive(step: PythonStep, rows: pd.DataFrame, call: str) -> str | None:
         values = [_saved_value(value, table._column(name), call)
                   for value, name in zip(row, columns)]
         lines.append("  " + ", ".join(values))
-    partition = f" PARTITION ({', '.join(partitioned_by)})" if partitioned_by else ""
-    return (f"INSERT OVERWRITE TABLE {table._name}{partition}\n"
+    names = [hive_text(Node("Column", name=name)) for name in columns]
+    partition = ""
+    if partitioned_by:
+        partition = f" PARTITION ({', '.join(names[-len(partitioned_by):])})"
+    return (f"INSERT OVERWRITE TABLE {hive_text(table_node(table._name))}{partition}\n"
             f"SELECT stack({len(lines)},\n" + ",\n".join(lines)
-            + f"\n) AS ({', '.join(columns)})")
+            + f"\n) AS ({', '.join(names)})")
 
 
 def _check_rows_saved(step: PythonStep, rows: object, call: str) -> None:
@@ -300,7 +306,7 @@ def _check_rows(rows: object) -> None:
         "function takes.",
         why="A Scheduled run pulls the step's rows by sending it through your query, then "
         "gives them to the function.",
-        fix="Pass a Statement that reads, such as the rows() of the Table notebook's logic: "
+        fix="Pass a Statement that reads, such as the rows() of the Saved table's file: "
         "python_step(add_margin, reads=[...], writes=margins, rows=rows()).",
         given=rows, call="python_step",
     )
@@ -311,11 +317,10 @@ def _check_rows(rows: object) -> None:
 
 def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     """A function's file, as Lineage shows it, and whether it was defined in a notebook cell."""
-    from .lineage import file_of  # lineage.py imports this file
-    from .project import logic_notebook, project_folder  # project.py imports this file
+    from .lineage.graph import file_of  # lineage.py imports this file
 
     loaded = logic_notebook(function.__module__ or "")
-    if loaded is not None:  # defined in a Table notebook's logic cell, run by project.load
+    if loaded is not None:  # defined in an 8.x Table notebook's logic cell
         return loaded, True
     filename = function.__code__.co_filename
     found = file_of(filename)
@@ -325,7 +330,7 @@ def _where_it_lives(function: Callable[..., object]) -> tuple[str | None, bool]:
     if not found.is_absolute():
         return found.as_posix(), in_notebook
     found = found.resolve()
-    project = project_folder(found.parent)
+    project = project_on_either_layout(found.parent)
     if project is None:
         return f"{found.parent.name}/{found.name}", in_notebook
     return found.relative_to(project).as_posix(), in_notebook

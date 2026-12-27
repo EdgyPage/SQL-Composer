@@ -1,4 +1,4 @@
-# Copilot file 22: Pivot filters at scale, and batched inserts (sqlglot Composer 8.10)
+# Copilot file 22: Pivot filters at scale, and batched inserts (sqlglot Composer 9.0)
 
 **Find the request in Patterns, copy the rule or worked pattern it names, change only the
 tables, columns and values, then tick the Self-check. Add nothing the user didn't ask for.**
@@ -6,8 +6,8 @@ tables, columns and values, then tick the Self-check. Add nothing the user didn'
 Objective: answer the Pivot filters of a table convert made from a PivotTable, each answer's
 table count said first, and make pivots that differ only in their filter one table.
 Load this file when a user asks what to do with a Pivot filter, how many tables it makes,
-or for one table of several pivots, with files 06 (saving a table) and 17 (Run values and
-the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
+or for one table of several pivots, with file 06 (a Saved table's file), whose rules it uses.
+Other add-ons: file 21.
 
 ## Patterns: when the user says X, do Y
 
@@ -18,39 +18,36 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 | P3 | "a table for each region" | "tables", its count first | F5 |
 | P4 | "how many tables would that make?" | each layer's count, and the product | F5 |
 | P5 | "only what the PivotTable showed" | "keep" | F2 |
-| P6 | check() says a Key or a tag is proposed | accept it, or answer another | D2 |
+| P6 | check() names a tag or a filter | its line, in the table's file | D2 |
 | P7 | two pivots the same but their filter | one table, a Partition each | B1 |
 | P8 | "write one region a run" | one Partition a write | B2 |
 
 ## Terms
 
-- **Pivot filter**: what a PivotTable left out: a Report filter, hidden items, a slicer, a
-  Timeline (dates) or a value filter (Top 10). Each is a **Decision** of its table, answered
-  by its field under "pivot_filters" in the convert notebook's **decisions cell**,
-  DECISIONS, then `project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))`.
+- **Pivot filter**: what a PivotTable left out, answered in `convert_workbook`'s
+  `filters=`, by its PivotTable's name, then its field. A Timeline is of dates, a value
+  filter a Top 10. The kinds:
+  Report filter, hidden items, slicer, Timeline, value filter.
 - **Layer**: each field a table is filtered on. **Partition**: the rows sharing one value of
-  a partition column. **Script tag**: a value a run fills in, answered under "tags".
+  a partition column. **Script tag**: a value a run fills in.
+- **Decision line**: a line in capitals in the table's file, tables/<database>/<table>.py,
+  only the user's to answer, such as `PIVOT_FILTER_1`.
 
 ## Rules: the four answers
 
-- **F1** Say each answer's table count before giving it; check() and the table's checklist
-  give each layer's, from the values the PivotTable's cache held, "at least".
+- **F1** Say each answer's table count before giving it. The comment under the table's
+  `PIVOT_FILTER_1` line gives each layer's, from the values the PivotTable's cache held, "at
+  least".
 - **F2** "keep", proposed: 1 table, the selection as last saved. Pick it when that one
   selection is all anyone needs.
 - **F3** "fold", like dragging the field from Filters to Rows: 1 table, every value, the
   field a column and part of what one row is. Pick it to slice later, as with a slicer.
 - **F4** "batch": 1 table partitioned on the field, a Partition per value, each run writing
-  one value's rows, its value a Script tag whose answer is proposed. Pick it for a value a
-  run. **Answer "batch" alone, with no tag**: its tag is a Decision only once "batch" is
-  written, and write_decisions refuses a tag answered before it. **Reply with that cell
-  alone, no tag in any cell**: once it runs, check() prints a DECISIONS with the tag's
-  proposal, to paste over the cell's DECISIONS and run again, the proposal kept to accept
-  it. The proposal:
-  - if the field is a partition column of a table it reads, as a Timeline's day: a Run
-    value, `project.new_run_value("latest_dt", latest_partition="ops.job_runs.dt")`, then
-    `"DT": latest_dt` under "tags"; accept it for a day each run works out;
-  - else a Hivevar, `"STATUS": hivevar("STATUS", default="FAILED")`, the first value kept;
-    accept it when your scheduler gives each run its value.
+  one value's rows, its value a Script tag. Pick it for a value a run. The tag is a new
+  Decision line in the table's file, answered there after the call, never in `filters=`:
+  - if one value: `TEAM = "finance"`, no quotes of its own;
+  - if a day each run works out: a function above the line, `DT = run_value(run_day)`;
+  - if your scheduler gives it: `TEAM = hivevar("TEAM", default="finance")`, imported.
 - **F5** "tables", like Show Report Filter Pages: a table per value, `<table>_<value>` in
   snake case (a blank `_blank`, a day `_2026_09_23`, a clash `_2`), at least one per value
   the cache held. Two layers answered "tables" make one per pair, their counts multiplied:
@@ -60,28 +57,29 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
   them first.
 - **F6** A value filter (Top 10) has only "keep" or "fold", as its ranks change with the
   rows.
-- **F7** A filter of a Copilot .hql converted without its workbook has no count, so not
-  "tables": answer "fold" or "batch", or convert the .hql beside its workbook.
+- **F7** A filter in a .hql Copilot wrote takes only "keep", on its line: for other rows, edit
+  its condition in the file first, or convert the workbook itself (W1).
 
 ## Rules: answering
 
-- **D1** "fold" and "batch" are refused for a filter in a step, a CTE other parts of the
-  query read: answer "keep" or "tables", or move the filter out of the step.
-- **D2** A Key you answered is kept while it still fits; else a Key is proposed again,
-  open: `"key": "proposed"` accepts it.
-- **D3** Once the table is created in dev, another answer is refused.
-- **D4** Answering again with another answer undoes "tables": its other tables go, and the
-  first is renamed back.
+- **D1** A pivot a formula reads takes only "keep" or "tables" for its slicer.
+- **D2** To accept "keep", write `PIVOT_FILTER_1 = "keep"`. Any other answer is the call again
+  with `filters=`: **editing the line changes no rows**. Then `project.check()`.
+- **D3** The call stops at files already there: paste the OVERWRITE it prints, "overwrite" for
+  both the table's .py and .hql, or the old logic stays. Edits made in the .py go.
+- **D4** After "tables", the one table's files stay: the user removes it, `t.remove()`
+  (file 25).
 
-## Rules: what no Decision does
+## Rules: what no answer does
 
-- **B1** **Pivots the same but for their filter's values are one table**, its Table
-  reference partitioned on the field (`PARTITIONED_BY`); rows() keeps each pivot's values
-  with `is_in`, the field last in SELECT and in GROUP_BY. One write fills each Partition,
-  a pivot's rows each; a reader of one pivot reads its Partition, `equals(t.region, "us")`.
-- **B2** A Partition a write: rows(region) bounded by `equals(t.region, region)`, write()
-  `statement(INSERT_OVERWRITE(t, partition={"region": REGION}), *rows(REGION))`, the field
-  out of SELECT, REGION a constant or a Run value (file 17).
+- **B1** **Pivots the same but for their filter's values are one table**, partitioned on the
+  field, `partitioned_by=["region"]`; rows() keeps each pivot's values with `is_in`, the field
+  last in SELECT and in GROUP_BY. One write fills each Partition, a pivot's rows each; a
+  reader of one pivot reads its Partition, `equals(t.region, "us")`.
+- **B2** A Partition a write: REGION a constant or a Run value; rows() bounded by
+  `equals(region_costs.region, REGION)`, the field out of SELECT; write()
+  `statement(INSERT_OVERWRITE(t, partition={"region": REGION}), *rows())`; `KIND = "history"`,
+  `WRITE = "replace_partition"`.
 
 ## Always
 
@@ -89,37 +87,54 @@ the decisions cell), whose functions and rules it uses. Other add-ons: file 21.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 
 ## Names for this objective, with their arguments
 
-- project.write_decisions(answers, tables=None, *, query=None)
-- project.batch_tables(name, seeded=False)
-- project.new_run_value(name, *, latest_partition, query=None)
-- hivevar(name, *, default)
-- INSERT_OVERWRITE(table, unproven_key=False, partition=None)
+- SavedTable(name, columns, **arguments)
+- INSERT_OVERWRITE(table, unproven_key=False, partition=None, newest_version=None)
 - is_in(column, values)
+- run_value(function, *arguments, **keywords)
+- hivevar(name, *, default)
+- onboarding.convert_workbook(file, *, database='default', query=None, rename=None, sources=None, filters=None, overwrite=None)
 
 ## Worked patterns
 
-### W1: the decisions cell: status folded, a table per region
+### W1: status folded, a table per region, in admin/onboarding.ipynb
 
 ```python
-DECISIONS = {
-    "mart_dev.runs_pivot": {"pivot_filters": {"status": "fold"}},
-    "mart_dev.costs_pivot": {"pivot_filters": {"region": "tables"}},
-}
+from sqlglot_composer import onboarding
 
-project.write_decisions(DECISIONS, tables=project.batch_tables(NAME))
+OVERWRITE = {}
+onboarding.convert_workbook("costs.xlsx", database="ops", overwrite=OVERWRITE,
+                            filters={"PivotTable1": {"status": "fold"},
+                                     "PivotTable2": {"region": "tables"}})
 ```
 
-### W2: two pivots, eu and us costs, one table partitioned by region
+### W2: two pivots, eu and us costs, one table: tables/mart_dev/costs_pivot.py
 
 ```python
-# logic
-from sqlglot_composer import AS, FROM, GROUP_BY, SELECT, WHERE, Clause, is_in, sum_of
-from references.ops__region_costs import region_costs
+from sqlglot_composer import (AS, FROM, GROUP_BY, INSERT_OVERWRITE, SELECT, WHERE, Clause,
+                              SavedTable, Statement, create_table, is_in, statement, sum_of)
+from tables.ops.region_costs import region_costs
 
-PARTITIONED_BY = ["region"]
+costs_pivot = SavedTable(
+    "mart_dev.costs_pivot",
+    columns={"job_id": "bigint", "cents": "bigint", "region": "string"},
+    partitioned_by=["region"],
+    key=["job_id", "region"],
+    stored_as="ORC",  # "ORC" or "PARQUET": choose before create()
+    location="/data/your_team/dev/mart_dev.db/costs_pivot",
+)
+
+KIND = "history"
+WRITE = "replace_partition"
+
+
+def create() -> Statement:
+    return create_table(costs_pivot, may_exist=True)
 
 
 def rows() -> list[Clause]:
@@ -130,6 +145,14 @@ def rows() -> list[Clause]:
         WHERE(is_in(region_costs.region, ["eu", "us"])),
         GROUP_BY(region_costs.job_id, region_costs.region),
     ]
+
+
+def preview() -> Statement:
+    return statement(*rows())
+
+
+def write() -> Statement:
+    return statement(INSERT_OVERWRITE(costs_pivot), *rows())
 ```
 
 ## Steps
@@ -142,9 +165,9 @@ def rows() -> list[Clause]:
 
 ## Output
 
-1. **Code**: one ```python block: the decisions cell and its write, or the logic cell.
-2. **Notes**: a few plain sentences: how many tables each answer makes, what check() asks
-   next, such as a proposed tag.
+1. **Code**: one ```python block: the call, or the table's file.
+2. **Notes**: a few plain sentences: how many tables each answer makes, the line to answer
+   next, such as a tag's.
 
 ## Self-check
 

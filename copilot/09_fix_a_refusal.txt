@@ -1,11 +1,11 @@
-# Copilot file 09: fixing a refusal (sqlglot Composer 8.10)
+# Copilot file 09: fixing a refusal (sqlglot Composer 9.0)
 
 **Find the message's What happened in Patterns, write the fix its rule gives, then tick the
 Self-check. Keep the user's columns, tables and days; add nothing else.**
 
-Objective: fix code the Toolbox refused, keeping what the user asked for.
-Load this file when the user pastes code and a message from the Toolbox, such as a
-GuardRefused, a LoadRefused, a TypeError or a RepeatedRowsWarning.
+Objective: fix code the Toolbox refused.
+Load this file when the user pastes code and a Toolbox message (GuardRefused, LoadRefused,
+TypeError, RepeatedRowsWarning).
 
 ## Patterns: when the message says X, fix with Y
 
@@ -18,7 +18,7 @@ GuardRefused, a LoadRefused, a TypeError or a RepeatedRowsWarning.
 | P5 | "a calculation with no name" | `AS(..., "name")` | R5 |
 | P6 | "which GROUP_BY leaves out" | the column added to GROUP_BY | R6 |
 | P7 | "counts or adds up rows and has no GROUP_BY" | `GROUP_BY(...)` added | R7 |
-| P8 | "the logic cell ... calls run_query" | the call moved to the next cell | R8 |
+| P8 | "still to fill in", "for the Script tag" | the line it names answered | R8 |
 | P9 | "compares with None" | `is_null(...)`, `is_not_null(...)` | R9 |
 | P10 | "clauses out of SQL order" | the clauses in order | R10 |
 | P11 | "has no ON=" | ON=, or `CROSS_JOIN(t)` | R11 |
@@ -27,102 +27,101 @@ GuardRefused, a LoadRefused, a TypeError or a RepeatedRowsWarning.
 | P14 | "adds up ..., which is an average" | the parts added up, then divided | R14 |
 | P15 | RepeatedRowsWarning, "told apart only by its Key" | join on the whole Key | R15 |
 | P16 | a write refused for its columns or Key | the table's columns; one row per Key | R16 |
-| P17 | "was given send=" | `run_query(s, query)`, `run_execute(s, execute)` | R17 |
+| P17 | "was given send=" | `run_query(s, query)`, `run_execute(s, execute)` | A7 |
+| P18 | "would write over" | the OVERWRITE it prints | R17 |
+| P19 | "it no longer imports" | the table's file fixed | R18 |
+| P20 | "No connection", "neither your Dev nor" | connect; DEV | R19 |
 
 ## Terms
 
-- **Refusal**: the Toolbox's message stopping code that would give a wrong answer or read
-  too much; a **Warning**, such as RepeatedRowsWarning, lets it run but says why a number
-  may be wrong. Each has four parts: What happened, Why it matters, Usual fix, Opt-out.
+- **Refusal**: a Toolbox message stopping code that would give a wrong answer or read too
+  much; a **Warning** lets it run but says why a number may be wrong. Parts: What happened,
+  Why it matters, Usual fix, Opt-out.
 - **Opt-out**: a keyword, such as `many_matches=True`, saying the user checked what it
-  refuses. Use one only when the user says so, never to make an error go away.
+  refuses.
 - **Condition**: a test on rows, such as `equals(...)`. **Partition**: the rows sharing one
   value of each partition column. **Key**: the columns whose values name one row.
-- **Derived table**: a Statement named with `derived(...)`, read like a table.
 
 ## Rules
 
 - **R1** `equals(t.status, "FAILED")`, `more_than(...)`, `all_of(...)`, `any_of(...)`.
-- **R2** Add `WHERE(equals(job_runs.dt, "2026-09-24"))`, or between, is_in, last_n_days,
-  with the day the user asked for. For a LEFT_JOIN, SEMI_JOIN or ANTI_JOIN, inside ON=.
-  Matching `t.dt` to another table's dt is no bound. Every day, asked for:
-  `reads_all_partitions=True`.
-- **R3** A top n: `LIMIT(n)` after the ORDER_BY. A whole result: no ORDER_BY, and sort the
-  DataFrame, `run_query(s, query).sort_values("minutes")`.
+- **R2** Add A5's bound, such as `WHERE(equals(job_runs.dt, "2026-09-24"))`, on the
+  user's day. Every day wanted: `reads_all_partitions=True`.
+- **R3** `LIMIT(n)` after it, or no ORDER_BY and the DataFrame's `.sort_values(...)`.
 - **R4** Move it into `LEFT_JOIN(job_owners, ON=all_of(..., ...))`, beside the join's own
   Condition.
 - **R5** `AS(count_rows(), "runs")`.
 - **R6** Add it to GROUP_BY, or count or add it up.
-- **R7** `GROUP_BY(job_runs.job_id)`. For each group's whole latest row instead:
-  `row_number(...)` in a Derived table, kept at 1 (file 05).
-- **R8** The logic cell keeps imports and functions that build Statements; run_query and
-  run_execute go in the next cell.
+- **R7** `GROUP_BY(job_runs.job_id)`; for each group's whole latest row, `row_number(...)`
+  in a Derived table, kept at 1 (file 05).
+- **R8** In the table's file, write the user's value on the line it names, such as
+  `PERIOD_END = "'2026-09-24'"` (file 07's R6) or `location=`: ask for it.
 - **R9** `is_null(t.status)`, never `equals(t.status, None)`.
-- **R10** SELECT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT; a write's clause
-  first.
+- **R10** A2's order.
 - **R11** `JOIN(t, ON=equals(...))`, or `CROSS_JOIN(t)` for every row with every row.
-- **R12** There is no RIGHT_JOIN: swap the two tables and use LEFT_JOIN.
+- **R12** Swap the tables, use LEFT_JOIN.
 - **R13** `j2 = AS(jobs, "j2")`, then `j2.job_id`.
 - **R14** Add up a sum and a count and divide; `adds_up=True` only when it truly adds up.
 - **R15** Join on the joined table's whole Key, or a Derived table grouped to one row per
-  value; `many_matches=True` only when the repeats are wanted.
-- **R16** SELECT exactly the Saved table's columns, by name, the partition column last; one
+  value; `many_matches=True` only if repeats are wanted.
+- **R16** SELECT exactly the Saved table's columns, the partition column last; one
   row per Key by GROUP_BY over the Key, SELECT_DISTINCT, or a row_number kept at 1.
-- **R17** `send=` went in 7.0: `run_query(s, query)` reads, `run_execute(s, execute)`
-  writes.
+- **R17** Paste it above the call, `"keep"` for each file to leave, and pass
+  `overwrite=OVERWRITE`.
+- **R18** Fix the import or `<...>` it names, save, retry: it is read as
+  last saved.
+- **R19** `connect(your_connection)` first in each notebook; DEV in admin/databases.py.
 
-## Always: rules A1 to A11
+## Always: A1 to A10, named rules, A11, A12
 
-- **A1** Import each name you use, by name: `from sqlglot_composer import FROM, SELECT,
-  statement`, never `import *`. Write only Toolbox names this file or the user's code shows:
-  there is no COUNT, SUM, AND, CASE or ALIAS function.
-- **A2** One `statement(...)`, its Clause functions in SQL order: a write's INSERT_OVERWRITE
-  or INSERT_INTO first, then SELECT or SELECT_DISTINCT, FROM, the joins, WHERE, GROUP_BY,
-  HAVING, ORDER_BY, LIMIT.
-- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs
-  none. `+ - * /` work on Columns; comparisons are A4's.
+- **A1** Import each name used, `from sqlglot_composer import FROM, SELECT, statement`,
+  never `import *`; only Toolbox names this file or the user's code shows: no COUNT, SUM, AND,
+  CASE or ALIAS function.
+- **A2** One `statement(...)`, Clauses in SQL order: a write's INSERT_OVERWRITE or
+  INSERT_INTO, SELECT or SELECT_DISTINCT, FROM, joins, WHERE, GROUP_BY, HAVING, ORDER_BY, LIMIT.
+- **A3** Name every calculation with AS: `AS(count_rows(), "runs")`; a plain column needs none.
 - **A4** Write each Condition with a function, never Python's ==, <, >, and, or, not on a
   Column: equals, not_equals, more_than, less_than, at_least, at_most, between, is_in,
-  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) keeps rows where both hold.
-- **A5** **Bound every read of a partitioned table** with a value for one of its partition
-  columns, such as `equals(t.dt, "2026-09-24")`, `between(...)`, `is_in(...)` or
-  `last_n_days(t.dt, 7)`: in WHERE for FROM, JOIN and CROSS_JOIN; inside ON= for LEFT_JOIN,
-  SEMI_JOIN and ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. Matching it to another
-  table's column bounds nothing. A table with no partitions needs no bound.
+  is_not_in, is_null, is_not_null, all_of, any_of. WHERE(a, b) means both hold.
+- **A5** Bound every read of a partitioned table by a partition column, as `equals(t.dt,
+  "2026-09-24")`: in WHERE for FROM, JOIN and CROSS_JOIN; in ON= for LEFT_JOIN, SEMI_JOIN and
+  ANTI_JOIN; for FULL_JOIN, in a Derived table it reads. A match to another table's column
+  bounds nothing; no partitions, no bound.
 - **A6** Give every ORDER_BY a LIMIT.
-- **A7** Run a read with `run_query(s, query)` and a write with `run_execute(s, execute)`,
-  after `from warehouse import query, execute`. Never call query or execute yourself.
-- **A8** Add an opt-out, such as `reads_all_partitions=True`, only when the user asks for
-  what it allows, and say why in a comment.
-- **A9** Reach a column as `table.column`, from the user's Table reference:
-  `from references.ops__job_runs import job_runs`, then `job_runs.dt`.
-- **A10** If this file doesn't cover the request, say so and name the file to load in a new
-  chat: 01 the Project, 02 Table references, 03 a Statement, 04 joins, 05 windows and
-  subtotals, 06 saving a table, 07 converting Hive, 08 checks, 09 a refusal, 10 labels and
-  Hive by hand, 13 convert, 14 new tables and upkeep, 16 promote, 17 Run values and seeds, 18
-  a Scheduled run, 19 a Metric request; an Excel workbook, 15 with 11 and 12.
+- **A7** After `from warehouse import query, execute`, never call those two: run a read with
+  `run_query(s, query)`, a write with `run_execute(s, execute)`.
+- **A8** Opt out (`reads_all_partitions=True`) only if the user asks for what it allows; comment why.
+- **A9** Reach a column from its table, imported from the table's file:
+  `from tables.ops.job_runs import job_runs`, then `job_runs.dt`.
+- **A10** Not here: in a new chat load 01 Projects, 02 source tables, 03 Statements, 04
+  joins, 05 windows/subtotals, 06 Saved tables, 07 converting Hive, 08 checks, compare and
+  promote, 09 refusals, 10 labels/Hive by hand, 18 Scheduled runs, 19 Metric requests, 25
+  ALTER and removing; Excel to Hive: 15+11+12; in no file, A12.
+- **Only what's asked**: give back each touched cell or script whole, other lines unchanged; rename or reorder nothing.
+- **Brief**: any A12 part, then a file's Output, else code and at most 3 sentences besides steps.
+- **Keeps what worked**: on a refusal or correction, change only what's named; recheck each Self-check line your last reply met.
 - **A11** Read each Derived table once; SELECT in it only what is read after; filter and
   group before joining; fix rows a join repeats by its whole Key or a total first, not
   SELECT_DISTINCT.
+- **A12** Before a step this file lacks (raw Hive an admin call does, a file deleted, a
+  step skipped), write "Outside the Toolbox: <what>, because <no call / Toolbox refuses>. The
+  supported way: <call or file>, or: there is none." Then, before any code, list every step
+  in order, each marked: [Toolbox], its call; [by hand], what only the user does; [Copilot's
+  own], the line's step, never refused, naming its package or commands.
+  Give the supported way's code. End "Shall I write it?"
 
 ## Names for this objective, with their arguments
 
 - equals(column, value)
 - more_than(column, value)
 - between(column, low, high)
-- last_n_days(column, n)
-- is_in(column, values)
 - is_null(column)
-- is_not_null(column)
 - all_of(*conditions)
 - any_of(*conditions)
 - AS(expression, name)
 - count_rows(where=None, over=None)
 - GROUP_BY(*columns)
-- LIMIT(n)
 - LEFT_JOIN(table, ON=None, keeps_only_matches=False, many_matches=False, reads_all_partitions=False, broadcast=False)
-- CROSS_JOIN(table, reads_all_partitions=False)
-- SELECT_DISTINCT(*columns)
 - derived(name, statement)
 - row_number(*, PARTITION_BY=None, ORDER_BY=None, over=None)
 - run_query(s, query=None)
@@ -130,11 +129,11 @@ GuardRefused, a LoadRefused, a TypeError or a RepeatedRowsWarning.
 
 ## Worked patterns
 
-### W1: refused with "A column was used with Python's ==.", then bounded on its day
+### W1: refused for Python's ==
 
 ```python
 from sqlglot_composer import FROM, SELECT, WHERE, equals, statement
-from references.ops__job_runs import job_runs
+from tables.ops.job_runs import job_runs
 
 s = statement(
     SELECT(job_runs.run_id),
@@ -146,11 +145,10 @@ s = statement(
 ## Steps
 
 1. **Find.** Match the message's What happened to a Patterns row. Then step 2.
-2. **Fix.** Write the rule's fix, keeping the user's columns, tables, days and names. Then
-   step 3.
-3. **Read again.** Read the code against rules A1 to A11; fix each other refusal it would
+2. **Fix.** Write the rule's fix, keeping the user's code. Then step 3.
+3. **Read again.** Read the code against A1 to A11; fix each other refusal it would
    meet. Then step 4.
-4. **Check.** Tick each Self-check line; fix any that fails, then reply as Output says.
+4. **Check.** Tick each Self-check line; fix failures, reply as Output says.
 
 ## Output
 
@@ -161,5 +159,5 @@ The fixed code in one ```python block, then a sentence on what changed and why.
 - [ ] **C1** The fix is the rule's, and the code passes each of A1 to A11.
 - [ ] **C2** The user's columns, tables, days and order are kept.
 - [ ] **C3** An opt-out appears only where the user asked for it.
-- [ ] **C4** Names the user's own code defines, such as `write()`, are kept.
+- [ ] **C4** Names the user's code defines, such as `write()`, are kept.
 - [ ] **C5** A sentence says what changed, and why.
