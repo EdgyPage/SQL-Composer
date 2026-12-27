@@ -73,7 +73,7 @@ from sqlglot_composer.core.refusals import (
     UncheckedWarning,
     WholeTableReadWarning,
 )
-from conftest import FOLDER, toolbox_folder
+from conftest import FOLDER, toolbox_folder, without_the_newer_note
 
 DAYS = between(job_runs.dt, "2026-09-23", "2026-09-24")
 
@@ -511,7 +511,7 @@ def test_a_repeated_rows_warning_shows_under_python_dash_c() -> None:
          "print('joined')"],
         cwd=toolbox_folder().parent, capture_output=True, text=True)
     assert joined.returncode == 0, joined.stderr
-    assert joined.stdout == "joined\n"
+    assert without_the_newer_note(joined.stdout) == "joined\n"
     assert "RepeatedRowsWarning" in joined.stderr and "many_matches=True" in joined.stderr
 
 

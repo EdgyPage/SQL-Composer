@@ -347,6 +347,12 @@ def previewed_days(module: TableLogic, days: list[str]) -> pd.DataFrame:
                      ignore_index=True)
 
 
+def without_the_newer_note(printed: str) -> str:
+    """What a new Python printed as it imported the Toolbox or SQL Builder, without the note
+    that its sqlglot is newer than any tested: the nightly runs the newest release."""
+    return re.sub(r"\ANote: sqlglot \S+ is newer than any version [^\n]*\n", "", printed)
+
+
 def import_stop(what: str, why: str, fix: str, folder: str | None = None) -> str:
     """The last line of an import stop: the four parts, with no opt-out. It names the Toolbox's
     folder, or `folder`, when that is the one that stopped."""

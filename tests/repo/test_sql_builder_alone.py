@@ -28,6 +28,7 @@ import export_clean
 import sqlglot_composer
 import toolbox_registry
 from builder_notebook import run_work
+from conftest import without_the_newer_note
 from sqlglot_composer.sql_builder import checks, files
 from sqlglot_composer.sql_builder.workbooks.hive import hive_texts, workbook_hive
 from sqlglot_composer.sql_builder.workbooks.reader import read_workbook
@@ -61,7 +62,7 @@ def printed_alone(at: Path, code: str) -> str:
     """What `code` prints in a new Python started in `at`, which can't see the Toolbox."""
     done = export_clean.fresh_python(at, UNSEEN + code)
     assert done.returncode == 0, done.stderr
-    return done.stdout.rstrip("\n")
+    return without_the_newer_note(done.stdout).rstrip("\n")
 
 
 # --- On its own, in a new Python --------------------------------------------------------------
@@ -415,7 +416,7 @@ def import_alone(at: Path) -> tuple[str, str]:
     with."""
     done = export_clean.fresh_python(
         at, UNSEEN + "import sql_builder; print(sql_builder.VERSION)")
-    return done.stdout.strip(), done.stderr
+    return without_the_newer_note(done.stdout).strip(), done.stderr
 
 
 def test_an_exported_folder_alone_checks_itself_and_imports(tmp_path: Path) -> None:

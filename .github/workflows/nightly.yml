@@ -88,7 +88,7 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - run: pip install --upgrade "sqlglot<31"
-      - run: python tools/run_tests.py newest
+      - run: python -B tools/run_tests.py newest
       - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
 
   coverage:

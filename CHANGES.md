@@ -627,6 +627,9 @@ code: your Scheduled runs, and the helpers and scripts beside them, keep the cal
 - **Read SQL keeps a column a variable names in its table.** `A.${kind}`, of `FROM ops.runs A`,
   lost its table where the alias is in capitals. A variable in a name before an alias, as in
   `ops.runs_${day} r`, is now named in the message that asks for the real name.
+- **An Unchecked piece with `DIV` in it builds on sqlglot 30.38.0 and later.** There sqlglot
+  writes brackets of its own round `DIV`, so `60 * unchecked_column("{x} DIV 60", x=...)` stopped
+  with "wrote Hive that doesn't read back the same". It gives the Hive it gives on 30.23.0.
 
 ### Gone, with nothing to do
 

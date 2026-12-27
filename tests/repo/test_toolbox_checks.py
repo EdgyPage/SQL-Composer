@@ -832,9 +832,10 @@ def test_the_nightly_runs_the_ranges_bottom_and_the_newest_release_in_two_shards
     nightly, engine = _nightly(), _engine()
     lowest = ".".join(str(n) for n in engine._LOWEST)
     assert f"sqlglot=={lowest}" in nightly
+    # -B: a compiled file it left in the Toolbox's folder fails the offline policy's read.
     # Without --upgrade pip keeps the pin requirements-dev.txt installed, which is below 31.
     assert f'pip install --upgrade "sqlglot<{engine._BELOW[0]}"' in nightly
-    assert "python tools/run_tests.py newest" in _nightly_jobs()["newest"]
+    assert "python -B tools/run_tests.py newest" in _nightly_jobs()["newest"]
     assert "python-version: \"3.13\"" in nightly
     assert "--shard ${{ matrix.shard }}/2" in nightly
     assert re.search(r"^\s+shard: \[1, 2\]$", nightly, re.MULTILINE)

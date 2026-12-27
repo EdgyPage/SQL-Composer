@@ -84,6 +84,12 @@ def _null_safe_equals_hive(generator: sqlglot.Generator, equals: exp.NullSafeEQ)
     return generator.binary(equals, "<=>")
 
 
+def _whole_division_hive(generator: sqlglot.Generator, division: exp.IntDiv) -> str:
+    """a DIV b with the brackets the tree holds and no others: from 30.38.0 sqlglot adds its
+    own, which would change what an Unchecked piece written without them gives."""
+    return generator.binary(division, "DIV")
+
+
 # What marks a reserved word, in its meta, to be written with no backticks, as it was given.
 _STAYS_BARE = "stays_bare"
 
@@ -137,10 +143,11 @@ def _hive_with_hints() -> sqlglot.Dialect:
     whatever sqlglot version runs; and keeps each variance's meaning and Hive's name for it.
     sqlglot's Hive writes VAR_SAMP as VARIANCE, which Hive reads as the population variance,
     and VAR_POP as VARIANCE_POP, which Hive hasn't got; and reads VARIANCE as the sample one.
-    Where SORT_ARRAY reads as ArraySort, it writes SORT_ARRAY's second argument as given. A
-    name that starts with an underscore, or is a word Hive reserves, is in backticks, and a
-    LATERAL VIEW's alias keeps its own. CHAR(n) and VARCHAR(n) keep their lengths, as Hive cuts
-    a value cast to one: sqlglot's Hive reads each as STRING, for Spark, which cuts nothing.
+    DIV gets no brackets of sqlglot's own. Where SORT_ARRAY reads as ArraySort, it writes
+    SORT_ARRAY's second argument as given. A name that starts with an underscore, or is a word
+    Hive reserves, is in backticks, and a LATERAL VIEW's alias keeps its own. CHAR(n) and
+    VARCHAR(n) keep their lengths, as Hive cuts a value cast to one: sqlglot's Hive reads each
+    as STRING, for Spark, which cuts nothing.
     """
     sorting = {}
     if sort_array_class() is exp.ArraySort:
@@ -156,6 +163,7 @@ def _hive_with_hints() -> sqlglot.Dialect:
             exp.Variance: _sample_variance_hive,
             exp.VariancePop: _population_variance_hive,
             exp.NullSafeEQ: _null_safe_equals_hive,
+            exp.IntDiv: _whole_division_hive,
             exp.Identifier: _name_hive,
             exp.Lateral: _lateral_hive,
             **sorting,

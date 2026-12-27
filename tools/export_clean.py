@@ -744,11 +744,11 @@ def run_date(run: list[dict[str, str]]) -> str:
 
 def is_as_tested(repo: Path, commit: str) -> bool:
     """Whether dev holds what `commit` held, but for what no job tests."""
-    changed = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", commit, "HEAD", "--"],
-        capture_output=True, text=True, encoding="utf-8")
-    return changed.returncode == 0 and all(
-        path.startswith(NOTHING_TESTED) for path in changed.stdout.splitlines())
+    try:
+        changed = git(repo, "diff", "--name-only", commit, "HEAD", "--")
+    except ExportRefused:
+        return False  # a commit this repo doesn't hold
+    return all(path.startswith(NOTHING_TESTED) for path in changed.splitlines())
 
 
 def refusal_before_export(repo: Path) -> str | None:

@@ -22,7 +22,7 @@ import export_clean
 import sqlglot_composer
 import toolbox_registry
 from sqlglot_composer.sql_builder import checks
-from conftest import FOLDER, PRODUCT, import_stop, toolbox_folder
+from conftest import FOLDER, PRODUCT, import_stop, toolbox_folder, without_the_newer_note
 
 TOOLBOX = toolbox_folder()
 VERSION = sqlglot_composer.TOOLBOX_VERSION
@@ -224,7 +224,8 @@ def test_an_exported_copy_says_when_it_was_exported(tmp_path: Path) -> None:
     import_copy(tmp_path, shown)
     done = subprocess.run([sys.executable, "show.py"], cwd=tmp_path, capture_output=True,
                           text=True)
-    assert done.stdout.strip() == f"{PRODUCT} {VERSION}, exported 2026-10-02 14:05"
+    assert without_the_newer_note(done.stdout).strip() == (
+        f"{PRODUCT} {VERSION}, exported 2026-10-02 14:05")
 
 
 def test_a_previewed_copy_says_when_it_was_built(tmp_path: Path) -> None:
