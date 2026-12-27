@@ -51,7 +51,12 @@ It then checks what it built:
 Only then does it commit the tree to `main`, as one new commit on top of the old `main`. It
 never checks `main` out and never pushes: pushing `main` is your step.
 
-It refuses, and leaves `main` as it was, while `.scratch/drift.md` has an open item.
+It refuses, and leaves `main` as it was, while `.scratch/drift.md` has an open item, and until
+`ci-history/runs.csv` records a nightly run of what dev holds with every job passed: the oldest
+and the newest sqlglot, on Linux. Commits since that run may change `.scratch/` and
+`ci-history/` alone. Run one on dev as pushed, then record it with `tools/ci_history.py`:
+
+    gh workflow run nightly.yml --ref dev
 
 To look at the Clean tree without committing anything, build it into an empty folder; this
 builds what the checkout holds, and runs while a drift item is open:
@@ -76,12 +81,15 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import ci_history
 import toolbox_registry
 import offline_policy
 import local_paths
 
 ROOT = Path(__file__).resolve().parent.parent
 DRIFT_LIST = ".scratch/drift.md"
+# Where a commit since the nightly run may change dev: no job tests what these hold.
+NOTHING_TESTED = (".scratch/", "ci-history/")
 README = ".github/README.md"
 README_TEMPLATE = "docs/clean-branch-readme.md"
 # The files main holds as dev holds them, unchanged and unstamped: at its root the change notes,
@@ -712,6 +720,37 @@ def git(repo: Path, *args: str, **options: dict[str, str]) -> str:
     return done.stdout.strip()
 
 
+def passed_nightlies(rows: list[dict[str, str]]) -> list[str]:
+    """The commit of each nightly run in `rows`, runs.csv's rows, whose every job passed, the
+    newest first. A run GitHub's schedule starts names main's commit, never dev's."""
+    jobs: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        if row["workflow"] == "nightly":
+            jobs.setdefault(row["run"], []).append(row)
+    passed = [run for run in jobs.values() if every_job_passed(run)]
+    return [run[0]["commit"] for run in sorted(passed, key=run_date, reverse=True)]
+
+
+def every_job_passed(run: list[dict[str, str]]) -> bool:
+    """Whether a run's every job passed, and it tested: the job that reads dev's age is one row
+    alone where it skipped the rest."""
+    return len(run) > 1 and all(row["conclusion"] == "success" for row in run)
+
+
+def run_date(run: list[dict[str, str]]) -> str:
+    """When a run started, as runs.csv holds it."""
+    return run[0]["date"]
+
+
+def is_as_tested(repo: Path, commit: str) -> bool:
+    """Whether dev holds what `commit` held, but for what no job tests."""
+    changed = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--name-only", commit, "HEAD", "--"],
+        capture_output=True, text=True, encoding="utf-8")
+    return changed.returncode == 0 and all(
+        path.startswith(NOTHING_TESTED) for path in changed.stdout.splitlines())
+
+
 def refusal_before_export(repo: Path) -> str | None:
     """Why `dev` can't be exported as it stands, or None if it can."""
     if git(repo, "rev-parse", "--abbrev-ref", "HEAD") != "dev":
@@ -723,6 +762,11 @@ def refusal_before_export(repo: Path) -> str | None:
     if still_open:
         return (f"Drift items {', '.join(still_open)} are still open in {DRIFT_LIST}. Fix them "
                 "on dev first: drift never reaches main.")
+    nightlies = passed_nightlies(ci_history.read_runs(repo / "ci-history" / "runs.csv"))
+    if not any(is_as_tested(repo, commit) for commit in nightlies):
+        return ("No nightly run that passed has tested what dev holds, on the oldest and the "
+                "newest sqlglot. Push dev, run `gh workflow run nightly.yml --ref dev`, and "
+                "once it passes record it with tools/ci_history.py.")
     if "branch refs/heads/main" in git(repo, "worktree", "list", "--porcelain").splitlines():
         return ("main is checked out in one of this repo's worktrees. Check out another "
                 "branch there first, since the export moves main.")

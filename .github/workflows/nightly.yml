@@ -3,9 +3,14 @@
 # holds it, and each job checks out dev to test it.
 # Once a night, unless dev's last commit is over a day old: the job `fresh` reads its age, and
 # every other job needs it and runs only if it says dev changed.
+# It also runs when asked, on dev as pushed, whatever dev's age:
+#   gh workflow run nightly.yml --ref dev
+# tools/export_clean.py refuses until ci-history/runs.csv records such a run of what it exports,
+# every job passed.
 # Its jobs, on Python 3.13, each in the two shards dev.yml's jobs run (ticket 04):
 # - sqlglot 30.19.0, the bottom of the range the Toolbox supports, which push runs don't test;
-# - the newest sqlglot release below 31, the range's top;
+# - the newest sqlglot release below 31, the range's top; it stops where the sqlglot installed is
+#   older than engine.py's _NEWEST_TESTED, as it was while pip kept the pin;
 # - coverage, line and branch, of the Toolbox's folder at sqlglot's pin, with pytest-cov: its
 #   figure, to a tenth of a point, goes to the job's log, where tools/ci_history.py reads it,
 #   and to its summary. A shard fails more than 0.5 points below the last figure
@@ -20,6 +25,7 @@ name: nightly
 on:
   schedule:
     - cron: "0 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,7 +42,8 @@ jobs:
       - id: age
         run: |
           last=$(git log -1 --format=%ct)
-          if [ $(( $(date +%s) - last )) -le 86400 ]; then changed=true; else changed=false; fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ $(( $(date +%s) - last )) -le 86400 ]
+          then changed=true; else changed=false; fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
   bottom:
@@ -80,8 +87,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
-      - run: pip install "sqlglot<31"
-      - run: python -c "import sqlglot; print('sqlglot', sqlglot.__version__)"
+      - run: pip install --upgrade "sqlglot<31"
+      - run: python tools/run_tests.py newest
       - run: python tools/run_tests.py push --shard ${{ matrix.shard }}/2 --durations=0
 
   coverage:

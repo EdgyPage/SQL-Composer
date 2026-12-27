@@ -29,14 +29,17 @@ whole suite also fails on a hash no test made: something a user saw is gone.
 
 Writing a snapshot again is a deliberate act, which its commit message says, never part of a
 refactor: run the whole suite, every test passing, with `SNAPSHOT_WRITE=1` set, on the sqlglot
-whose snapshot it is; it writes that one file. A run of part of the suite, one with a failure,
-or one on a sqlglot CI doesn't test is refused, since it would write only what it made.
+whose snapshot it is; it writes that one file. A test that made a text holding the computer's
+own date fails then, since a snapshot of it would hold for that day alone. A run of part of
+the suite, one with a failure, or one on a sqlglot CI doesn't test is refused, since it would
+write only what it made.
 """
 
 from __future__ import annotations
 
 import builtins
 import contextlib
+import datetime
 import functools
 import hashlib
 import importlib
@@ -175,6 +178,22 @@ def nothing_shown() -> Iterator[None]:
         del texts_made_by_this_test[before:]
 
 
+@contextlib.contextmanager
+def the_real_day_left_out() -> Iterator[None]:
+    """While it lasts, no Hive that holds the computer's own date is kept, as a snapshot of it
+    would hold for that day alone: for a test whose files ask Python for the day, which the
+    suite's fixed today can't move. Every other text is kept."""
+    before = len(texts_made_by_this_test)
+    days = {datetime.date.today().isoformat()}
+    try:
+        yield
+    finally:
+        days.add(datetime.date.today().isoformat())
+        texts_made_by_this_test[before:] = [
+            (kind, text) for kind, text in texts_made_by_this_test[before:]
+            if kind != "hive" or not any(day in text for day in days)]
+
+
 def versions_ci_tests() -> tuple[str, str]:
     """The sqlglots CI runs the whole suite at, as engine.py names them: its pin, then the
     newest it is tested on."""
@@ -231,14 +250,19 @@ def why_no_snapshot_is_checked() -> str | None:
 
 def take_unknown_texts(known: set[str] | None) -> list[str]:
     """Take what this test made, keep each hash for the run, and give back each text the
-    snapshot doesn't know, with the kind of place that made it: none, when the snapshot is
-    being written, or where this sqlglot has none (`known` is None)."""
+    snapshot doesn't know, with the kind of place that made it: when the snapshot is being
+    written, only those that hold today's date, which it would know for one day; none where
+    this sqlglot has none (`known` is None)."""
     found = []
+    today = datetime.date.today().isoformat()
     for kind, text in texts_made_by_this_test:
         digest = hash_of(kind, text)
         hashes_made_in_this_run.add(digest)
         if known is not None and digest not in known and not WRITING:
             found.append(f"A {kind} text:\n{text_as_kept(kind, text)}")
+        elif WRITING and today in text_as_kept(kind, text):
+            found.append(f"A {kind} text holding today's date, {today}, which no other day "
+                         f"makes:\n{text_as_kept(kind, text)}")
     texts_made_by_this_test.clear()
     return found
 

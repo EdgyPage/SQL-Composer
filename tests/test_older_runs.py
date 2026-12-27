@@ -25,6 +25,7 @@ from unittest import mock
 import how_to_page
 import notebook_runner
 import pytest
+import snapshot_recorder
 from conftest import project_on_the_path
 
 import sqlglot_composer
@@ -1967,7 +1968,8 @@ def test_the_checklist_names_each_file_whose_day_the_loop_cant_move(
     run = _add_run(old, "nightly", PARAMETERS, SETUP, (
         "def statements() -> list[Statement]:\n"
         '    return [project.load("mart.daily").write()]\n'), BUILD, RUN)
-    checklist = _upgrade(old)
+    with snapshot_recorder.the_real_day_left_out():
+        checklist = _upgrade(old)
 
     [said] = [item for item in _said_of_the_runs(checklist) if "tables/mart/daily.py" in item]
     assert "building_blocks/days.py" in said

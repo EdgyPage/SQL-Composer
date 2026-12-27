@@ -169,7 +169,7 @@ JOB = re.compile(r"^  (?P<name>\S[^:\n]*):\n(?P<body>(?:(?:   .*)?\n)*)", re.MUL
 MATRIX_LIST = r"^\s+{key}: \[(?P<values>[^\]]*)\]"
 # The sqlglot a job installs over requirements-dev.txt's, as pip names it: "30.19.0", "<31", or
 # its matrix's.
-INSTALLS = re.compile(r'pip install "sqlglot(?:==)?(?P<version>[^"]+)"')
+INSTALLS = re.compile(r'pip install (?:--upgrade )?"sqlglot(?:==)?(?P<version>[^"]+)"')
 # The shards a job runs: `--shard ${{ matrix.shard }}/2`.
 SHARDS = re.compile(r"--shard \$\{\{ matrix\.shard \}\}/(?P<count>\d+)")
 
@@ -247,6 +247,14 @@ def unrun_files(workflows: list[str]) -> list[str]:
     planned = {(shard, shards) for _, shard, shards in all_runs(workflows)}
     ran = set().union(*(run_tests.shard_files(shard, shards) for shard, shards in planned))
     return sorted(set(run_tests.suite_files()) - ran)
+
+
+def test_a_sqlglot_older_than_the_newest_tested_is_not_the_newest() -> None:
+    # The nightly's first run tested 30.23.0, the pin, as the newest.
+    assert "30.23.0 is installed, older than 30.34.0" in run_tests.why_not_newest(
+        "30.23.0", (30, 34, 0))
+    assert run_tests.why_not_newest("30.34.0", (30, 34, 0)) is None
+    assert run_tests.why_not_newest("30.41.0", (30, 34, 0)) is None
 
 
 HAND_MADE = """name: hand-made

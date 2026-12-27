@@ -26,6 +26,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import ci_history  # noqa: E402
 import export_clean  # noqa: E402
 import toolbox_registry  # noqa: E402
 from conftest import left_unchanged  # noqa: E402
@@ -350,7 +351,22 @@ def make_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copy: Callable[..
     (folder / ".scratch" / "drift.md").write_text(DRIFT_TEXT.replace("- [ ] D5", "- [x] D5"))
     git(folder, "add", "-A")
     git(folder, "commit", "-q", "-m", "dev")
+    record_nightly(folder)
     return folder
+
+
+def record_nightly(folder: Path, newest: str = "success") -> None:
+    """Commit, on dev, a nightly run of dev as it stands, whose newest job ended `newest`."""
+    commit = git(folder, "rev-parse", "HEAD")
+    rows = [dict(dict.fromkeys(ci_history.COLUMNS, ""), run="1", commit=commit, shard=shard,
+                 date="2026-12-27T03:00:00Z", workflow="nightly", configuration=name,
+                 conclusion=conclusion)
+            for name, shard, conclusion in (("sqlglot 30.19.0", "1", "success"),
+                                            ("sqlglot below 31", "1", newest))]
+    (folder / "ci-history").mkdir(exist_ok=True)
+    ci_history.write_runs(rows, folder / "ci-history" / "runs.csv")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "ci history")
 
 
 def test_the_export_commits_the_clean_tree_on_top_of_main(repo: Path) -> None:
@@ -386,6 +402,23 @@ def test_the_export_refuses_while_a_drift_item_is_open(repo: Path) -> None:
     with pytest.raises(export_clean.ExportRefused, match="D5"):
         export_clean.export(repo, WHEN)
     assert git(repo, "rev-parse", "main") == old_main
+
+
+def test_the_export_refuses_what_no_nightly_tested(repo: Path) -> None:
+    (repo / "CHANGES.md").write_text("changed since the nightly\n")
+    git(repo, "commit", "-q", "-am", "a change")
+    with pytest.raises(export_clean.ExportRefused, match="--ref dev"):
+        export_clean.export(repo, WHEN)
+
+
+def test_the_export_refuses_when_a_job_of_the_nightly_failed(repo: Path) -> None:
+    record_nightly(repo, newest="failure")
+    with pytest.raises(export_clean.ExportRefused, match="No nightly run that passed"):
+        export_clean.export(repo, WHEN)
+
+
+def test_a_nightly_of_a_commit_this_repo_lacks_tests_nothing(repo: Path) -> None:
+    assert not export_clean.is_as_tested(repo, "0" * 40)
 
 
 def dev_copy(folder: Path) -> Path:
@@ -538,6 +571,7 @@ def test_the_export_ships_what_dev_committed_not_ignored_leftovers(repo: Path) -
     (repo / ".gitignore").write_text("*.log\n")
     git(repo, "add", ".gitignore")
     git(repo, "commit", "-q", "-m", "ignore logs")
+    record_nightly(repo)
     (repo / "copilot" / "run.log").write_text("left behind\n")
     export_clean.export(repo, WHEN)
     assert "copilot/run.log" not in git(repo, "ls-tree", "-r", "--name-only", "main")

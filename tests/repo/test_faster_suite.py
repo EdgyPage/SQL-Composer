@@ -9,6 +9,7 @@ changed, but never on CI. The code audit's own memo is tested beside it, in
 from __future__ import annotations
 
 import ast
+import datetime
 import re
 from pathlib import Path
 
@@ -145,6 +146,29 @@ def test_an_output_whose_inputs_are_unchanged_is_not_regenerated(memo_world: Pat
     # The snapshot's hashes the test made when it regenerated are made in this run too.
     assert snapshot_recorder.hashes_made_in_this_run == {
         snapshot_recorder.hash_of("hive", "SELECT 1")}
+
+
+def test_a_snapshot_is_never_written_with_todays_date(memo_world: Path,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    # A test whose text held the real date passed the day its hash was written, and no other.
+    monkeypatch.setattr(snapshot_recorder, "WRITING", True)
+    assert snapshot_recorder.take_unknown_texts(set()) == []
+    today = datetime.date.today().isoformat()
+    snapshot_recorder.texts_made_by_this_test.extend(
+        [("hive", f"SELECT '{today}'"), ("printed", f"Written {today} 03:00")])
+    [found] = snapshot_recorder.take_unknown_texts(set())
+    assert f"SELECT '{today}'" in found
+
+
+def test_the_real_day_is_left_out_of_the_hive_alone(memo_world: Path) -> None:
+    snapshot_recorder.texts_made_by_this_test.clear()
+    today = datetime.date.today().isoformat()
+    with snapshot_recorder.the_real_day_left_out():
+        snapshot_recorder.texts_made_by_this_test.extend(
+            [("hive", f"SELECT '{today}'"), ("hive", "SELECT 1"), ("printed", today)])
+    kept = list(snapshot_recorder.texts_made_by_this_test)
+    snapshot_recorder.texts_made_by_this_test.clear()
+    assert kept == [("hive", "SELECT 1"), ("printed", today)]
 
 
 @pytest.mark.parametrize("changed", ["source.txt", "made.txt"])

@@ -781,11 +781,13 @@ def _nightly() -> str:
     return NIGHTLY.read_text(encoding="utf-8")
 
 
-def test_the_nightly_is_named_nightly_and_runs_on_a_schedule_alone() -> None:
+def test_the_nightly_is_named_nightly_and_runs_on_a_schedule_or_when_asked() -> None:
     # ci_history.py's workflow column reads GitHub's workflow name: dev or nightly.
     nightly = _nightly()
     assert re.search(r"^name: nightly$", nightly, re.MULTILINE)
     assert re.search(r"^  schedule:\n    - cron: \"[^\"]+\"$", nightly, re.MULTILINE)
+    assert re.search(r"^  workflow_dispatch:$", nightly, re.MULTILINE)
+    assert '"$GITHUB_EVENT_NAME" = workflow_dispatch' in nightly
     assert not re.search(r"^  (push|pull_request):", nightly, re.MULTILINE)
 
 
@@ -830,7 +832,9 @@ def test_the_nightly_runs_the_ranges_bottom_and_the_newest_release_in_two_shards
     nightly, engine = _nightly(), _engine()
     lowest = ".".join(str(n) for n in engine._LOWEST)
     assert f"sqlglot=={lowest}" in nightly
-    assert f'pip install "sqlglot<{engine._BELOW[0]}"' in nightly
+    # Without --upgrade pip keeps the pin requirements-dev.txt installed, which is below 31.
+    assert f'pip install --upgrade "sqlglot<{engine._BELOW[0]}"' in nightly
+    assert "python tools/run_tests.py newest" in _nightly_jobs()["newest"]
     assert "python-version: \"3.13\"" in nightly
     assert "--shard ${{ matrix.shard }}/2" in nightly
     assert re.search(r"^\s+shard: \[1, 2\]$", nightly, re.MULTILINE)

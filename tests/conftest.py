@@ -45,6 +45,7 @@ import pytest
 from xdist.workermanage import WorkerController
 
 import toolbox_registry as registry
+import lowest_sqlglot
 import offline_trap
 import snapshot_recorder
 import workers
@@ -530,8 +531,12 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Mark each test that uses a costly fixture with its group, for `--dist loadgroup`: first,
-    before a worker reads the marks into each test's id, which says where it runs."""
+    before a worker reads the marks into each test's id, which says where it runs. Skip each
+    test the run's sqlglot can't run, near the bottom of the supported range."""
+    skipped = lowest_sqlglot.why_skipped(toolbox_module)
     for item in items:
+        if item.nodeid in skipped:
+            item.add_marker(pytest.mark.skip(reason=skipped[item.nodeid]))
         group = workers.group_of(item)
         if group:
             item.add_marker(pytest.mark.xdist_group(name=group))

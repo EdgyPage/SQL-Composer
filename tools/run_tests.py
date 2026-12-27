@@ -5,6 +5,7 @@ Run from the repo's top:
     .venv/Scripts/python tools/run_tests.py plan              # each shard's files, minutes
     .venv/Scripts/python tools/run_tests.py measure <logs>    # rewrite file_seconds.json
     python tools/run_tests.py push --shard 1/2 --durations=0  # what a push job runs
+    python tools/run_tests.py newest                          # is this sqlglot the newest?
 
 - **The plan.** Each test file under `tests/` goes whole to one shard, and the files that
   `tests/workers.py`'s `GROUPS` keeps on one worker go to one shard together. The longest file
@@ -18,6 +19,9 @@ Run from the repo's top:
 - **Push.** `push --shard I/N` runs pytest, in this process, on shard I's files of N, on
   `ci_history.RUNNER_WORKERS` workers, with any further options passed on: no option that
   leaves a test out. The shards of a configuration together run every test the suite runs.
+- **Newest.** `newest`, which the nightly's job on the newest sqlglot runs first, prints the
+  sqlglot installed, and fails where it is older than engine.py's `_NEWEST_TESTED`: pip kept
+  the pin once, and the job tested that.
 
 Locally, `.venv/Scripts/python -m pytest` runs the whole suite as before.
 """
@@ -25,6 +29,7 @@ Locally, `.venv/Scripts/python -m pytest` runs the whole suite as before.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import statistics
 import sys
@@ -34,7 +39,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
-sys.path[:0] = [str(ROOT / "tools"), str(TESTS)]
+sys.path[:0] = [str(ROOT / "tools"), str(TESTS), str(ROOT)]
 
 import ci_history  # noqa: E402
 import workers  # noqa: E402
@@ -140,8 +145,19 @@ def shard_and_count(text: str) -> tuple[int, int]:
     return shard, shards
 
 
+def why_not_newest(installed: str, newest_tested: tuple[int, ...]) -> str | None:
+    """Why `installed`, a sqlglot such as "30.41.0", isn't the newest release, as far as
+    `newest_tested`, the newest the Toolbox was tested on, shows; None where it may be."""
+    if tuple(int(part) for part in installed.split(".")[:3]) >= newest_tested:
+        return None
+    return (f"sqlglot {installed} is installed, older than "
+            f"{'.'.join(str(part) for part in newest_tested)}, which push runs test: this job "
+            "tests the newest release, so pip has to upgrade it.")
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run the action `argv` names, `plan`, `measure` or `push`, and return its exit code."""
+    """Run the action `argv` names, `plan`, `measure`, `push` or `newest`, and return its exit
+    code."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     actions = parser.add_subparsers(dest="action", required=True)
     plan_parser = actions.add_parser(
@@ -150,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     measure_parser = actions.add_parser("measure",
                                         help="rewrite tests/file_seconds.json from logs")
     measure_parser.add_argument("logs", type=Path, nargs="+")
+    actions.add_parser("newest", help="fail unless the newest sqlglot is installed")
     push_parser = actions.add_parser("push", help="run one shard's files")
     push_parser.add_argument("--shard", type=shard_and_count, required=True)
     # `push` passes on any pytest option, such as --durations=0, which argparse can't list:
@@ -164,6 +181,15 @@ def main(argv: list[str] | None = None) -> int:
         measure(arguments.logs)
         print(f"Wrote {ci_history.SECONDS_FILE}.")
         return 0
+    if arguments.action == "newest":
+        from sqlglot_composer.sql_builder.core import engine
+
+        installed = importlib.metadata.version("sqlglot")
+        print(f"sqlglot {installed}")
+        why = why_not_newest(installed, engine._NEWEST_TESTED)
+        if why:
+            print(why, file=sys.stderr)
+        return int(why is not None)
     shard, shards = arguments.shard
     return int(pytest.main(push_args(shard, shards, pytest_options)))
 

@@ -147,13 +147,17 @@ out dev (ticket 05): the range's bottom, 30.19.0, its top, the newest sqlglot be
 Toolbox's line and branch coverage, each in two shards, unless dev's last commit is over a day
 old. A coverage shard fails more than half a point below its last figure, the coverage floor
 `tools/ci_history.py floor` prints. `tests/repo/test_run_tests.py` fails when no job runs a test
-file or a supported sqlglot end (ticket 06).
+file or a supported sqlglot end (ticket 06). It also runs when asked, on dev as pushed: `gh
+workflow run nightly.yml --ref dev`. The tests the lowest sqlglots can't run are skipped by
+`tests/lowest_sqlglot.py`'s list, each with its reason.
 
 `ci-history/` records every CI run on dev, push and nightly, job by job: save each run's files
 with the commands `.venv/Scripts/python tools/ci_history.py commands` prints, then `add` writes
 them into `ci-history/runs.csv` and `report` draws `ci-history/report.html`. The tool never runs
 `gh` itself. `.claude/hooks/drift_gate.py` refuses a push from dev while the newest nightly it records failed.
-Export only a commit whose CI jobs passed: the export doesn't check the gallery.
+Export only a commit whose CI jobs passed: the export doesn't check the gallery. The export
+refuses until `ci-history/runs.csv` records a passed nightly run of what dev holds, but for
+commits since that change `.scratch/` or `ci-history/` alone.
 
 What no test can hold is in `docs/agents/standards.md`, which the code reviewer reads.
 
